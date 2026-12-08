@@ -29,3 +29,14 @@ adb shell am instrument -w -r im.sevenlink.demo.test/androidx.test.runner.Androi
 The SDK coverage report is at `android/sdk/build/reports/coverage/test/debug/index.html`. The JVM tests exercise the HTTP and WebSocket contracts. Emulator tests cover incoming-call notification registration, expiry, and duplicates.
 
 To validate device delivery, configure FCM on the server and place the same Firebase project's `google-services.json` for `im.sevenlink.demo` in `android/demo/`. Rebuild, sign in, and select **Enable notifications**. Tapping a call notification opens its conversation. The demo checks that the call is still ringing before showing accept and decline actions.
+
+To run the live messaging instrumentation test, provision a tenant on a test
+Mercury server with guest sessions enabled. Pass the server origin and tenant
+slug to the runner. On the standard emulator, use `10.0.2.2` for the host.
+
+~~~sh
+adb shell am instrument -w -r \
+  -e mercuryEndpoint http://10.0.2.2:24960 \
+  -e mercuryTenant android-test \
+  im.sevenlink.demo.test/androidx.test.runner.AndroidJUnitRunner
+~~~
