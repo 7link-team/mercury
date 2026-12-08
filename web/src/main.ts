@@ -54,6 +54,9 @@ function renderConversationLabels() {
     "aside h1": "conversations",
     "label[for=tenant]": "tenant",
     "#guest button": "guest",
+    "#requester-entry": "requesterEntry",
+    "label[for=requester-token]": "requesterToken",
+    "#requester button": "requesterLogin",
     "label[for=token]": "agentToken",
     "#agent button": "agentLogin",
     "label[for=subject]": "subject",
@@ -348,6 +351,13 @@ document.addEventListener("visibilitychange", () => {
 onSubmit("guest", async (data) => {
   const session = await new SupportClient().openGuest(String(data.get("tenant")).trim());
   start(session.token, session.actor_id, false);
+});
+onSubmit("requester", async (data) => {
+  const token = String(data.get("token")).trim();
+  const requester = await new SupportClient(token).identity();
+  if (requester.role !== "guest") throw new Error(labelFor("requesterTokenError"));
+  element<HTMLInputElement>("requester-token").value = "";
+  start(token, requester.actor_id, false);
 });
 onSubmit("agent", async (data) => {
   const token = String(data.get("token")).trim();

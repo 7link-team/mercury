@@ -12,6 +12,14 @@
       <h1>会话</h1>
       <section id="login">
         <form id="guest"><label for="tenant">租户标识</label><input id="tenant" name="tenant" required value="demo" maxlength="63"><button>以访客进入</button></form>
+        <details>
+          <summary id="requester-entry">使用客户会话令牌</summary>
+          <form id="requester">
+            <label for="requester-token">客户会话令牌</label>
+            <input id="requester-token" name="token" type="password" required autocomplete="off" maxlength="43">
+            <button>进入客服会话</button>
+          </form>
+        </details>
         <form id="staff-login">
           <label for="staff-tenant" data-account-label="tenant">租户标识</label><input id="staff-tenant" name="tenant" required maxlength="63">
           <label for="staff-login-name" data-account-label="username">坐席账号</label><input id="staff-login-name" name="login" required autocomplete="username" maxlength="64">

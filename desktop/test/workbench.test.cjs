@@ -21,6 +21,10 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
     }
     if (path.startsWith("/v1/")) {
       if (request.headers.authorization !== "Bearer demo-token") return response.writeHead(401).end();
+      if (path === "/v1/session") {
+        return response.writeHead(200, { "Content-Type": "application/json" })
+          .end(JSON.stringify({ actor_id: session.actor_id, role: "guest", admin: false }));
+      }
       if (path === "/v1/capabilities") {
         if (++capabilitiesRequests === 1) {
           return response.writeHead(503, { "Content-Type": "application/json" })
@@ -73,4 +77,17 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   assert.equal(await screen.evaluate(() => typeof globalThis.require), "undefined");
   assert.equal(await screen.evaluate(() => window.open("https://example.test") === null), true);
   assert.equal(new URL(screen.url()).origin, origin);
+  await screen.locator("#logout").click();
+  await screen.locator("#staff-language").selectOption("en-US");
+  await screen.setViewportSize({ width: 375, height: 760 });
+  await screen.getByText("Use a customer session token", { exact: true }).click();
+  const requesterToken = screen.getByLabel("Customer session token");
+  await requesterToken.fill("expired-token");
+  await requesterToken.press("Enter");
+  await error.waitFor({ state: "visible" });
+  await requesterToken.fill(session.token);
+  await requesterToken.press("Enter");
+  await screen.locator("#create").waitFor({ state: "visible" });
+  assert.equal(await requesterToken.inputValue(), "");
+  assert.equal(await error.textContent(), "");
 });
