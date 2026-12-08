@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"errors"
@@ -76,11 +75,15 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key st
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	attachment := stagedAttachment{Attachment: meta, objectID: rand.Text(), digest: sha256.Sum256(data)}
+	attachment := stagedAttachment{Attachment: meta, digest: sha256.Sum256(data)}
 	// Resolve retries and permission failures before writing an object.
 	message, err := s.checkAttachmentRequest(ctx, caller, id, key, &attachment)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return message, err
+	}
+	attachment.objectID, err = s.nextID()
+	if err != nil {
+		return Message{}, err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO conversation_attachments
         (object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest)

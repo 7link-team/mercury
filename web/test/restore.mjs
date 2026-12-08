@@ -174,6 +174,17 @@ try {
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);
+    if (sourceBinary !== binary) {
+      const created = await api(url, "/v1/conversations", {
+        method: "POST", token: guest.token, body: { subject: "After upgrade", request_key: randomUUID() },
+      });
+      assert.equal(typeof created.id, "string");
+      assert.match(created.id, /^[1-9][0-9]{0,18}$/);
+      assert.ok(BigInt(created.id) <= 9223372036854775807n);
+      const conversations = await api(url, "/v1/conversations", { token: guest.token });
+      assert.ok(conversations.some((room) => room.id === created.id));
+      assert.ok(conversations.some((room) => path === "/v1/conversations/" + room.id));
+    }
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
   if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");

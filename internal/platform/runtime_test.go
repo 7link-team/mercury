@@ -61,7 +61,7 @@ func TestMySQLPlatformRuntime(t *testing.T) {
 	if _, err := secondLocker.TryLock(ctx, name); !errors.Is(err, dlock.ErrNotAcquired) {
 		t.Fatalf("contended lock returned %v", err)
 	}
-	if err := held.Unlock(ctx); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE dlocks SET expires_at = 0 WHERE name = ?", name); err != nil {
 		t.Fatal(err)
 	}
 	takeover, err := secondLocker.TryLock(ctx, name)
@@ -69,4 +69,10 @@ func TestMySQLPlatformRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer takeover.Unlock(ctx)
+	if err := held.Unlock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := firstLocker.TryLock(ctx, name); !errors.Is(err, dlock.ErrNotAcquired) {
+		t.Fatalf("stale unlock released the new owner's lease: %v", err)
+	}
 }

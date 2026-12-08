@@ -1,3 +1,5 @@
+//go:build cgo && platform_sqlite
+
 package gormx
 
 import (

@@ -1,4 +1,4 @@
-//go:build cgo
+//go:build cgo && platform_sqlite
 
 package gormx
 

@@ -106,8 +106,12 @@ func TestMigrateMySQL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	for range 2 {
-		if err := Migrate(ctx, dsn); err != nil {
+	results := make(chan error, 2)
+	for range cap(results) {
+		go func() { results <- Migrate(ctx, dsn) }()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
 			t.Fatal(err)
 		}
 	}
