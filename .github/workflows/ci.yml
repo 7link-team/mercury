@@ -444,7 +444,7 @@ jobs:
           tar -czf release/mercury-test-reports.tar.gz -C artifacts \
             go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report mysql-tls-report \
             desktop-test-win32-x64 desktop-test-darwin-arm64 desktop-test-darwin-x64 desktop-test-linux-x64
-          tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
+          tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/compose.rds-tls.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
           (cd release && sha256sum * > SHA256SUMS)
       - name: Upload and verify GitHub Release

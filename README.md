@@ -103,7 +103,7 @@ IM_REDIS_PREFIX=mercury-production
 
 All replicas share a database and Redis key prefix. Use a different prefix per environment. Allow each replica to reach the addresses announced by the Redis nodes. Add `tls_enabled=true` to the Redis URL when the cluster requires TLS.
 
-For RDS with a private CA, mount the PEM file read-only at the same path in the migration container and every Go replica. Set `IM_MYSQL_TLS_CA_FILE` to that path, for example `/run/certs/rds-ca.pem`. For command-line provisioning, use a path readable by that process. Use the certificate hostname in the DSN. With a CA file configured, the connection requires TLS 1.2 or later and verifies the certificate chain and hostname.
+For RDS with a private CA, set `IM_RDS_CA_FILE` to the host path of the PEM and add `-f deploy/compose.rds-tls.yml` after `-f deploy/compose.yml` in each command. The override mounts the CA read-only in the migration container and both Go replicas. Use the certificate hostname in the DSN. For command-line provisioning outside Docker, set `IM_MYSQL_TLS_CA_FILE` to a path readable by that process. With a CA file configured, the connection requires TLS 1.2 or later and verifies the certificate chain and hostname.
 
 ~~~sh
 docker compose -f deploy/compose.yml --profile tools run --rm --build migrate

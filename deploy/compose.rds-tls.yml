@@ -1,0 +1,18 @@
+x-rds-tls: &rds-tls
+  environment:
+    IM_MYSQL_TLS_CA_FILE: /run/certs/rds-ca.pem
+  volumes:
+    - type: bind
+      source: ${IM_RDS_CA_FILE:?Set IM_RDS_CA_FILE to the host path of the RDS CA PEM}
+      target: /run/certs/rds-ca.pem
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  migrate:
+    <<: *rds-tls
+  im-a:
+    <<: *rds-tls
+  im-b:
+    <<: *rds-tls
