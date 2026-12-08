@@ -78,7 +78,7 @@ type actor struct {
 	id               string
 	role             string
 	admin            bool
-	requesterQueueID string
+	requesterQueueID guid.ID
 	expiresAt        time.Time
 	tokenHash        [32]byte
 }
@@ -169,7 +169,7 @@ func (s *Service) authenticate(ctx context.Context, authorization string) (actor
 	hash := sha256.Sum256([]byte(token))
 	caller := actor{tokenHash: hash}
 	err := s.db.QueryRowContext(ctx, `SELECT a.tenant_id, a.id, a.role, a.is_admin, t.expires_at,
-		COALESCE(t.requester_queue_id, '') FROM chat_sessions AS t
+		t.requester_queue_id FROM chat_sessions AS t
 		JOIN actors AS a ON a.tenant_id = t.tenant_id AND a.id = t.actor_id
 		WHERE t.token_hash = ? AND a.enabled AND t.expires_at > CURRENT_TIMESTAMP`, hash[:]).
 		Scan(&caller.tenantID, &caller.id, &caller.role, &caller.admin, &caller.expiresAt, &caller.requesterQueueID)

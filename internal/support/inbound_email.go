@@ -171,7 +171,11 @@ func (s *Service) receiveEmail(ctx context.Context, mailbox Mailbox, input Inbou
 		if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", sender.tenantID, sender.id); err != nil {
 			return InboundEmailResult{}, err
 		}
-		room, _, err := s.createConversationTx(ctx, tx, sender, key, email.Subject, mailbox.QueueID)
+		queue, err := resolveQueueID(ctx, tx, sender.tenantID, mailbox.QueueID)
+		if err != nil {
+			return InboundEmailResult{}, err
+		}
+		room, _, err := s.createConversationTx(ctx, tx, sender, key, email.Subject, queue)
 		if err != nil {
 			return InboundEmailResult{}, err
 		}

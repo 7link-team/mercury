@@ -74,11 +74,15 @@ func (s *Service) operationsReport(ctx context.Context, a actor, query ReportQue
 	case "default":
 		cohort += " AND c.queue_id IS NULL"
 	default:
-		if err := queueExists(ctx, tx, a.tenantID, query.Queue); err != nil {
+		queue, err := resolveQueueID(ctx, tx, a.tenantID, query.Queue)
+		if err != nil {
+			return OperationsReport{}, err
+		}
+		if err := queueExists(ctx, tx, a.tenantID, queue); err != nil {
 			return OperationsReport{}, err
 		}
 		cohort += " AND c.queue_id = ?"
-		args = append(args, query.Queue)
+		args = append(args, queue)
 	}
 	var result OperationsReport
 	err = tx.QueryRowContext(ctx, `SELECT COUNT(*),

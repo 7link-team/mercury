@@ -3,17 +3,22 @@ package support
 import (
 	"context"
 	"database/sql"
+	"sevenlink.im/pkg/guid"
 	"strings"
 )
 
 type Queue struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID   guid.ID `json:"id"`
+	Name string  `json:"name"`
 }
 
 func (s *Service) queues(ctx context.Context, caller actor, after string) ([]Queue, error) {
+	cursor, err := resolveQueueID(ctx, s.db, caller.tenantID, after)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM support_queues WHERE tenant_id = ? AND id > ?
-		AND (? = '' OR id = ?) ORDER BY id LIMIT 100`, caller.tenantID, after, caller.requesterQueueID, caller.requesterQueueID)
+		AND (? = 0 OR id = ?) ORDER BY id LIMIT 100`, caller.tenantID, cursor, caller.requesterQueueID, caller.requesterQueueID)
 	if err != nil {
 		return nil, err
 	}
@@ -37,7 +42,7 @@ func (s *Service) createQueue(ctx context.Context, caller actor, name string) (Q
 	if !validText(name, 100) {
 		return Queue{}, ErrInvalid
 	}
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return Queue{}, err
 	}
@@ -49,14 +54,14 @@ func (s *Service) createQueue(ctx context.Context, caller actor, name string) (Q
 	return queue, nil
 }
 
-func queueExists(ctx context.Context, query rowQuerier, tenant, queue string) error {
+func queueExists(ctx context.Context, query rowQuerier, tenant string, queue guid.ID) error {
 	var present int
 	err := query.QueryRowContext(ctx, "SELECT 1 FROM support_queues WHERE tenant_id = ? AND id = ?", tenant, queue).Scan(&present)
 	return lookupError(err)
 }
 
-func queueAccess(ctx context.Context, tx *sql.Tx, tenant, queue, agent string) error {
-	if queue == "" {
+func queueAccess(ctx context.Context, tx *sql.Tx, tenant string, queue guid.ID, agent string) error {
+	if queue.Zero() {
 		return nil
 	}
 	var present int
@@ -65,9 +70,13 @@ func queueAccess(ctx context.Context, tx *sql.Tx, tenant, queue, agent string) e
 	return lookupError(err)
 }
 
-func (s *Service) setQueueMember(ctx context.Context, caller actor, queue, agent string, member bool) error {
+func (s *Service) setQueueMember(ctx context.Context, caller actor, key, agent string, member bool) error {
 	if !caller.admin {
 		return ErrForbidden
+	}
+	queue, err := resolveQueueID(ctx, s.db, caller.tenantID, key)
+	if err != nil {
+		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -76,6 +85,9 @@ func (s *Service) setQueueMember(ctx context.Context, caller actor, queue, agent
 	defer tx.Rollback()
 	if err := enabledAgent(ctx, tx, caller.tenantID, agent); err != nil {
 		return err
+	}
+	if queue.Zero() {
+		return ErrNotFound
 	}
 	if err := queueExists(ctx, tx, caller.tenantID, queue); err != nil {
 		return err
@@ -108,9 +120,16 @@ func (s *Service) setQueueMember(ctx context.Context, caller actor, queue, agent
 	return tx.Commit()
 }
 
-func (s *Service) queueMembers(ctx context.Context, caller actor, queue, after string) ([]TransferTarget, error) {
+func (s *Service) queueMembers(ctx context.Context, caller actor, key, after string) ([]TransferTarget, error) {
 	if !caller.admin {
 		return nil, ErrForbidden
+	}
+	queue, err := resolveQueueID(ctx, s.db, caller.tenantID, key)
+	if err != nil {
+		return nil, err
+	}
+	if queue.Zero() {
+		return nil, ErrNotFound
 	}
 	if err := queueExists(ctx, s.db, caller.tenantID, queue); err != nil {
 		return nil, err
@@ -123,4 +142,19 @@ func (s *Service) queueMembers(ctx context.Context, caller actor, queue, after s
 		return nil, err
 	}
 	return scanTransferTargets(rows)
+}
+
+func resolveQueueID(ctx context.Context, query rowQuerier, tenant, key string) (guid.ID, error) {
+	if key == "" {
+		return 0, nil
+	}
+	id, err := guid.Parse(key)
+	if err == nil && !id.Zero() && id.String() == key {
+		return id, nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	err = query.QueryRowContext(ctx, `SELECT queue_id FROM support_queue_legacy_keys WHERE tenant_id = ? AND legacy_key = ?`, tenant, key).Scan(&id)
+	return id, lookupError(err)
 }

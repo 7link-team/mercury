@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"database/sql"
+	"sevenlink.im/pkg/guid"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -34,12 +35,16 @@ func registerTicketSLA(api huma.API, s *Service) {
 		if !a.admin {
 			return TicketSLAPolicy{}, ErrForbidden
 		}
-		if in.QueueID != "" {
-			if err := queueExists(ctx, s.db, a.tenantID, in.QueueID); err != nil {
+		queue, err := resolveQueueID(ctx, s.db, a.tenantID, in.QueueID)
+		if err != nil {
+			return TicketSLAPolicy{}, err
+		}
+		if !queue.Zero() {
+			if err := queueExists(ctx, s.db, a.tenantID, queue); err != nil {
 				return TicketSLAPolicy{}, err
 			}
 		}
-		policy, _, err := ticketSLAPolicy(ctx, s.db, a.tenantID, in.QueueID)
+		policy, _, err := ticketSLAPolicy(ctx, s.db, a.tenantID, queue)
 		return policy, err
 	})
 	secured(api, "PUT", path, "setTicketSLAPolicy", func(ctx context.Context, a actor, in *struct {
@@ -62,8 +67,12 @@ func registerTicketSLA(api huma.API, s *Service) {
 		if err := enabledAgent(ctx, tx, a.tenantID, a.id); err != nil {
 			return TicketSLAPolicy{}, err
 		}
-		if in.QueueID != "" {
-			if err := queueExists(ctx, tx, a.tenantID, in.QueueID); err != nil {
+		queue, err := resolveQueueID(ctx, tx, a.tenantID, in.QueueID)
+		if err != nil {
+			return TicketSLAPolicy{}, err
+		}
+		if !queue.Zero() {
+			if err := queueExists(ctx, tx, a.tenantID, queue); err != nil {
 				return TicketSLAPolicy{}, err
 			}
 		}
@@ -74,12 +83,12 @@ func registerTicketSLA(api huma.API, s *Service) {
 		_, err = tx.ExecContext(ctx, `INSERT INTO ticket_sla_policies (tenant_id, queue_key, resolution_minutes, first_response_minutes, business_hours, escalate_overdue)
             VALUES (?, ?, ?, COALESCE(?, 0), ?, COALESCE(?, FALSE)) ON DUPLICATE KEY UPDATE resolution_minutes = ?,
                 first_response_minutes = COALESCE(?, first_response_minutes), business_hours = COALESCE(?, business_hours), escalate_overdue = COALESCE(?, escalate_overdue)`,
-			a.tenantID, in.QueueID, in.Body.ResolutionMinutes, in.Body.FirstResponseMinutes, calendar, in.Body.EscalateOverdue,
+			a.tenantID, queue, in.Body.ResolutionMinutes, in.Body.FirstResponseMinutes, calendar, in.Body.EscalateOverdue,
 			in.Body.ResolutionMinutes, in.Body.FirstResponseMinutes, calendar, in.Body.EscalateOverdue)
 		if err != nil {
 			return TicketSLAPolicy{}, err
 		}
-		policy, _, err := ticketSLAPolicy(ctx, tx, a.tenantID, in.QueueID)
+		policy, _, err := ticketSLAPolicy(ctx, tx, a.tenantID, queue)
 		if err != nil {
 			return TicketSLAPolicy{}, err
 		}
@@ -87,7 +96,7 @@ func registerTicketSLA(api huma.API, s *Service) {
 	})
 }
 
-func ticketSLAPolicy(ctx context.Context, db rowQuerier, tenant, queue string) (TicketSLAPolicy, time.Time, error) {
+func ticketSLAPolicy(ctx context.Context, db rowQuerier, tenant string, queue guid.ID) (TicketSLAPolicy, time.Time, error) {
 	var policy TicketSLAPolicy
 	var now time.Time
 	var calendar []byte

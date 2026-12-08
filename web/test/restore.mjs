@@ -194,6 +194,30 @@ try {
       ".tenants t ON t.id = c.tenant_id WHERE t.slug = '" + tenants[0] + "'");
   }
 
+  const legacyQueue = sourceBinary !== binary && mysqlCommand(
+    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'support_queues' AND COLUMN_NAME = 'id'"
+  ).toString().split(/\s+/).includes("char");
+  const legacyQueueKey = "queue-" + tag.slice(0, 24);
+  const legacyRequesterScope = legacyQueue && mysqlCommand(
+    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'chat_sessions' AND COLUMN_NAME = 'requester_queue_id'"
+  ).toString().trim().split(/\s+/).at(-1) === "1";
+  if (legacyQueue) {
+    const queueFilter = " WHERE t.slug = '" + tenants[0] + "'";
+    mysqlCommand("USE " + source + "; " +
+      "INSERT INTO support_queues (tenant_id, id, name) SELECT t.id, '" + legacyQueueKey + "', 'Restore queue' FROM tenants t" + queueFilter + "; " +
+      "UPDATE conversations c JOIN tenants t ON c.tenant_id = t.id SET c.queue_id = '" + legacyQueueKey + "'" + queueFilter + "; " +
+      "UPDATE support_tickets k JOIN tenants t ON k.tenant_id = t.id SET k.queue_id = '" + legacyQueueKey + "'" + queueFilter + "; " +
+      "INSERT INTO support_queue_members (tenant_id, queue_id, agent_id) SELECT c.tenant_id, c.queue_id, c.agent_id FROM conversations c JOIN tenants t ON t.id = c.tenant_id" + queueFilter + "; " +
+      "INSERT INTO ticket_sla_policies (tenant_id, queue_key, resolution_minutes) SELECT t.id, '" + legacyQueueKey + "', 45 FROM tenants t" + queueFilter + "; " +
+      "INSERT INTO ticket_sla_policies (tenant_id, queue_key, resolution_minutes) SELECT t.id, '', 90 FROM tenants t" + queueFilter);
+    if (legacyRequesterScope) {
+      mysqlCommand("USE " + source + "; UPDATE chat_sessions s JOIN tenants t ON s.tenant_id = t.id " +
+        "SET s.requester_queue_id = '" + legacyQueueKey + "'" + queueFilter);
+    }
+  }
+
   const began = performance.now();
   const backup = execFileSync(dump, [...connection, "--single-transaction", "--no-tablespaces",
     "--set-gtid-purged=OFF", "--default-character-set=utf8mb4", source], { ...cli, maxBuffer: 16 * 1024 * 1024 });
@@ -243,6 +267,27 @@ try {
     assert.deepEqual(await api(url, "/v1/tickets/" + restoredTicket.id, { token: agent.token }), restoredTicket);
     assert.deepEqual(await api(url, oldTicketPath + "/events", { token: agent.token }), ticketEvents);
     await api(url, oldTicketPath, { token: outsider.token, status: 404 });
+    if (legacyQueue) {
+      const queues = await api(url, "/v1/queues", { token: guest.token });
+      assert.equal(queues.length, 1);
+      const queueID = queues[0].id;
+      assert.match(queueID, /^[1-9][0-9]{0,18}$/);
+      assert.equal(restoredTicket.queue_id, queueID);
+      assert.deepEqual(await api(url, "/v1/queues?after=" + legacyQueueKey, { token: guest.token }), []);
+      const migrated = mysqlCommand("USE " + target + "; SELECT COUNT(*) FROM support_queues q " +
+        "JOIN conversations c ON c.tenant_id = q.tenant_id AND c.queue_id = q.id " +
+        "JOIN support_queue_members m ON m.tenant_id = q.tenant_id AND m.queue_id = q.id AND m.agent_id = c.agent_id " +
+        "JOIN ticket_sla_policies p ON p.tenant_id = q.tenant_id AND p.queue_key = q.id AND p.resolution_minutes = 45 " +
+        "JOIN ticket_sla_policies d ON d.tenant_id = q.tenant_id AND d.queue_key = 0 AND d.resolution_minutes = 90")
+        .toString().trim().split(/\s+/);
+      assert.equal(migrated.at(-1), "1");
+      if (legacyRequesterScope) {
+        const scope = mysqlCommand("SELECT requester_queue_id FROM " + target + ".chat_sessions WHERE token_hash = UNHEX('" +
+          createHash("sha256").update(guest.token).digest("hex") + "')").toString().trim().split(/\s+/);
+        assert.equal(scope.at(-1), queueID);
+      }
+      await api(url, "/v1/queues?after=" + legacyQueueKey, { token: outsider.token, status: 404 });
+    }
     await api(url, path + "/messages", { token: outsider.token, status: 404 });
     const duplicate = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     assert.equal(duplicate.sequence, first.sequence);
@@ -302,6 +347,7 @@ try {
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
   if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");
+  if (legacyQueue) console.log("PASS: queue references, requester scope, and SLA policies upgraded");
   if (legacyCall) console.log("PASS: call and queued push IDs upgraded with legacy call URLs");
   if (legacyKnowledge) console.log("PASS: knowledge article IDs upgraded with legacy URLs and tenant isolation");
   if (objectPath) console.log("PASS: restored private attachment from a separate S3 bucket with tenant isolation");

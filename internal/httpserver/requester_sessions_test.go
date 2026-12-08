@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -27,7 +29,13 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	service := support.New(db)
+	service.SetIDSource(runtime.IDs)
 	merchantTenant, platformTenant := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
 	merchantKey, platformKey := rand.Text()+rand.Text(), rand.Text()+rand.Text()
 	for _, tenant := range []string{merchantTenant, platformTenant} {
@@ -126,7 +134,14 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 	check("GET", "/v1/conversations/"+room.ID+"/messages", otherShop.Token, "", 404, nil)
 	check("GET", "/v1/conversations/"+room.ID+"/messages", first.Token, "", 404, nil)
 
-	shopQueue, customerQueue, merchantQueue := rand.Text(), rand.Text(), rand.Text()
+	nextQueueID := func() string {
+		id, err := runtime.IDs.Next()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strconv.FormatInt(id, 10)
+	}
+	shopQueue, customerQueue, merchantQueue := nextQueueID(), nextQueueID(), nextQueueID()
 	var oldGuest support.Session
 	check("POST", "/v1/tenants/"+platformTenant+"/guest-sessions", "", "", 200, &oldGuest)
 	policies, err := json.Marshal(map[string]map[string]any{
@@ -166,14 +181,14 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 		requester := exchange(route.tenant, route.key, withQueue(route.identity, route.queue), 200)
 		var queues []support.Queue
 		check("GET", "/v1/queues", requester.Token, "", 200, &queues)
-		if len(queues) != 1 || queues[0].ID != route.queue {
+		if len(queues) != 1 || queues[0].ID.String() != route.queue {
 			t.Fatalf("authorized queues = %+v", queues)
 		}
 		const creation = `{"request_key":"routed-request","subject":"Queue routing"}`
 		check("POST", "/v1/conversations", requester.Token, withQueue(creation, route.denied), 403, nil)
 		var routed support.Conversation
 		check("POST", "/v1/conversations", requester.Token, creation, 200, &routed)
-		if routed.QueueID != route.queue {
+		if routed.QueueID.String() != route.queue {
 			t.Fatalf("created queue = %s, want %s", routed.QueueID, route.queue)
 		}
 		agent, err := service.Provision(ctx, route.tenant, "Queue test")

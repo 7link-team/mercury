@@ -77,12 +77,12 @@ func TestTicketsMySQL(t *testing.T) {
 
 	var queue support.Queue
 	request("POST", "/v1/queues", owner.Token, `{"name":"Tier 2"}`, 200, &queue)
-	membership := "/v1/queues/" + queue.ID + "/members/"
+	membership := "/v1/queues/" + queue.ID.String() + "/members/"
 	request("PUT", membership+agent.ActorID, owner.Token, `{"member":true}`, 200, nil)
 	request("PUT", membership+member.ActorID, owner.Token, `{"member":true}`, 200, nil)
 	var conversation support.Conversation
 	request("POST", "/v1/conversations", guest.Token,
-		`{"request_key":"room","subject":"退款咨询","queue_id":"`+queue.ID+`"}`, 200, &conversation)
+		`{"request_key":"room","subject":"退款咨询","queue_id":"`+queue.ID.String()+`"}`, 200, &conversation)
 	base := "/v1/conversations/" + conversation.ID
 	request("POST", base+"/claim", agent.Token, "", 200, nil)
 	request("POST", base+"/ticket", guest.Token, "", 403, nil)
@@ -172,7 +172,7 @@ func TestTicketsMySQL(t *testing.T) {
 	}
 
 	const policyPath = "/v1/tickets/sla-policy"
-	namedPolicy := policyPath + "?queue_id=" + queue.ID
+	namedPolicy := policyPath + "?queue_id=" + queue.ID.String()
 	var policy support.TicketSLAPolicy
 	request("GET", namedPolicy, owner.Token, "", 200, &policy)
 	if policy.ResolutionMinutes != 0 {
@@ -194,7 +194,7 @@ func TestTicketsMySQL(t *testing.T) {
 
 	var room support.Conversation
 	request("POST", "/v1/conversations", guest.Token,
-		`{"request_key":"sla-room","subject":"SLA test","queue_id":"`+queue.ID+`"}`, 200, &room)
+		`{"request_key":"sla-room","subject":"SLA test","queue_id":"`+queue.ID.String()+`"}`, 200, &room)
 	roomPath := "/v1/conversations/" + room.ID
 	readFirstResponse := func(session support.Session) *support.FirstResponseSLA {
 		t.Helper()
@@ -298,7 +298,7 @@ func TestTicketsMySQL(t *testing.T) {
 		t.Fatalf("legacy update cleared calendar: %+v", policy.BusinessHours)
 	}
 	request("POST", "/v1/conversations", guest.Token,
-		`{"request_key":"schedule","subject":"Schedule test","queue_id":"`+queue.ID+`"}`, 200, &room)
+		`{"request_key":"schedule","subject":"Schedule test","queue_id":"`+queue.ID.String()+`"}`, 200, &room)
 	roomPath = "/v1/conversations/" + room.ID
 	var scheduledInbox support.InboxPage
 	request("GET", "/v1/conversations/page?q=Schedule+test", owner.Token, "", 200, &scheduledInbox)
@@ -408,7 +408,7 @@ func TestTicketsMySQL(t *testing.T) {
 	request("GET", reportPath, guest.Token, "", 403, nil)
 	request("GET", reportPath, member.Token, "", 403, nil)
 	var report support.OperationsReport
-	request("GET", reportPath+"&queue="+queue.ID, owner.Token, "", 200, &report)
+	request("GET", reportPath+"&queue="+queue.ID.String(), owner.Token, "", 200, &report)
 	if report.Conversations != 3 || report.Tickets != 3 || report.Active != 2 || report.Waiting != 1 ||
 		report.QueueSamples != 3 || report.ResponseSamples != 2 || report.FirstResponseSLA.Met != 1 ||
 		report.FirstResponseSLA.Breached != 1 || report.TicketsResolved != 1 || report.ResolutionSamples != 3 ||
@@ -416,7 +416,7 @@ func TestTicketsMySQL(t *testing.T) {
 		report.AverageQueueSeconds < 10 || report.AverageResponseSeconds < 30 {
 		t.Fatalf("unexpected operations report: %+v", report)
 	}
-	request("GET", reportPath+"&queue="+queue.ID+"&after_agent="+owner.ActorID, owner.Token, "", 200, &report)
+	request("GET", reportPath+"&queue="+queue.ID.String()+"&after_agent="+owner.ActorID, owner.Token, "", 200, &report)
 	if len(report.Agents) != 0 || report.Conversations != 3 {
 		t.Fatalf("agent pagination changed totals: %+v", report)
 	}
@@ -430,7 +430,7 @@ func TestTicketsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	request("POST", "/v1/staff/login", "", `{"tenant":"`+otherTenant+`","login":"owner","password":"`+password+`"}`, 200, &outsideOwner)
-	request("GET", reportPath+"&queue="+queue.ID, outsideOwner.Token, "", 404, nil)
+	request("GET", reportPath+"&queue="+queue.ID.String(), outsideOwner.Token, "", 404, nil)
 	request("GET", reportPath, outsideOwner.Token, "", 200, &report)
 	if report.Conversations != 0 || report.Tickets != 0 {
 		t.Fatalf("cross-tenant report leaked data: %+v", report)

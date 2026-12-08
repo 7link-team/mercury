@@ -266,7 +266,7 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id string) err
 	if err != nil {
 		return err
 	}
-	if err := releaseTicketAssignments(ctx, tx, caller, id, ""); err != nil {
+	if err := releaseTicketAssignments(ctx, tx, caller, id, 0); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM support_queue_members WHERE tenant_id = ? AND agent_id = ?", caller.tenantID, id); err != nil {

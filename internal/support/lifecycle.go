@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"database/sql"
+	"sevenlink.im/pkg/guid"
 	"time"
 )
 
@@ -122,7 +123,7 @@ func (s *Service) transferTargets(ctx context.Context, caller actor, after, room
 	if caller.role != "agent" {
 		return nil, ErrForbidden
 	}
-	queue := ""
+	var queue guid.ID
 	if room != "" {
 		c, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM conversations WHERE tenant_id=? AND id=?`, caller.tenantID, room))
 		if err != nil {
@@ -136,7 +137,7 @@ func (s *Service) transferTargets(ctx context.Context, caller actor, after, room
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name FROM actors AS a
 		JOIN staff_accounts AS sa ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
 		WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND a.id <> ? AND sa.login_name > ?
-		AND (? = '' OR EXISTS (SELECT 1 FROM support_queue_members AS m
+		AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members AS m
 			WHERE m.tenant_id=a.tenant_id AND m.agent_id=a.id AND m.queue_id=?))
 		ORDER BY sa.login_name LIMIT 100`, caller.tenantID, caller.id, after, queue, queue)
 	if err != nil {

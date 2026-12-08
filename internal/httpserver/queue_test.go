@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/centrifugal/centrifuge"
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -29,7 +30,13 @@ func TestQueuesMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	svc := support.New(db)
+	svc.SetIDSource(runtime.IDs)
 	tenant := strings.ToLower(rand.Text())
 	other := strings.ToLower(rand.Text())
 	const passwd = "sample secure test password"
@@ -104,7 +111,7 @@ func TestQueuesMySQL(t *testing.T) {
 	if len(queues) != 1 || queues[0].ID != billing.ID {
 		t.Fatalf("tenant queues: %+v", queues)
 	}
-	path := "/v1/queues/" + billing.ID + "/members/"
+	path := "/v1/queues/" + billing.ID.String() + "/members/"
 	membersURL := strings.TrimSuffix(path, "/")
 	check("GET", membersURL, guest.Token, nil, 403, nil)
 	check("GET", membersURL, agent.Token, nil, 403, nil)
@@ -112,9 +119,9 @@ func TestQueuesMySQL(t *testing.T) {
 	check("PUT", path+outsider.ActorID, owner.Token, map[string]bool{"member": true}, 404, nil)
 
 	var room support.Conversation
-	payload := map[string]string{"request_key": "billing-conversation", "subject": "Private billing", "queue_id": foreign.ID}
+	payload := map[string]string{"request_key": "billing-conversation", "subject": "Private billing", "queue_id": foreign.ID.String()}
 	check("POST", "/v1/conversations", guest.Token, payload, 404, nil)
-	payload["queue_id"] = billing.ID
+	payload["queue_id"] = billing.ID.String()
 	check("POST", "/v1/conversations", guest.Token, payload, 200, &room)
 	if room.QueueID != billing.ID {
 		t.Fatalf("queue missing: %+v", room)

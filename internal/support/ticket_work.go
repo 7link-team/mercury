@@ -156,7 +156,7 @@ func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after strin
 	rows, err := tx.QueryContext(ctx, `SELECT a.id, sa.login_name FROM staff_accounts sa
         JOIN actors a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
         WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND sa.login_name > ?
-        AND (? = '' OR EXISTS (SELECT 1 FROM support_queue_members m
+        AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members m
             WHERE m.tenant_id = a.tenant_id AND m.queue_id = ? AND m.agent_id = a.id))
         ORDER BY sa.login_name LIMIT 100`, a.tenantID, after, ticket.QueueID, ticket.QueueID)
 	if err != nil {
@@ -166,9 +166,9 @@ func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after strin
 }
 
 // Staff and queue changes hold the affected actor lock before releasing assignments.
-func releaseTicketAssignments(ctx context.Context, tx *sql.Tx, a actor, agent, queue string) error {
+func releaseTicketAssignments(ctx context.Context, tx *sql.Tx, a actor, agent string, queue guid.ID) error {
 	rows, err := tx.QueryContext(ctx, "SELECT "+ticketColumns+` FROM support_tickets t
-        WHERE t.tenant_id = ? AND t.assignee_id = ? AND (? = '' OR t.queue_id = ?) ORDER BY t.id FOR UPDATE`,
+        WHERE t.tenant_id = ? AND t.assignee_id = ? AND (? = 0 OR t.queue_id = ?) ORDER BY t.id FOR UPDATE`,
 		a.tenantID, agent, queue, queue)
 	if err != nil {
 		return err

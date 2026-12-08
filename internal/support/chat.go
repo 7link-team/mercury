@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sevenlink.im/pkg/guid"
 	"time"
 )
 
@@ -17,7 +18,7 @@ type Conversation struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
 	ClosedBy     string     `json:"closed_by,omitempty"`
-	QueueID      string     `json:"queue_id,omitempty"`
+	QueueID      guid.ID    `json:"queue_id,omitempty"`
 }
 
 type Message struct {
@@ -34,7 +35,7 @@ func (c Conversation) readableBy(caller actor) bool {
 		caller.role == "agent" && c.AgentID == caller.id
 }
 
-const conversationColumns = `id, subject, requester_id, COALESCE(agent_id, ''), last_seq, created_at, closed_at, COALESCE(closed_by, ''), COALESCE(queue_id, '')`
+const conversationColumns = `id, subject, requester_id, COALESCE(agent_id, ''), last_seq, created_at, closed_at, COALESCE(closed_by, ''), queue_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -44,15 +45,22 @@ func scanConversation(row scanner) (Conversation, error) {
 	return c, lookupError(err)
 }
 
-func (s *Service) create(ctx context.Context, caller actor, key, subject, queue string) (Conversation, error) {
+func (s *Service) create(ctx context.Context, caller actor, key, subject, queueKey string) (Conversation, error) {
 	if caller.role != "guest" {
 		return Conversation{}, ErrForbidden
 	}
 	if !validText(subject, 160) || !keyPattern.MatchString(key) {
 		return Conversation{}, ErrInvalid
 	}
-	if caller.requesterQueueID != "" {
-		if queue != "" && queue != caller.requesterQueueID {
+	queue, err := resolveQueueID(ctx, s.db, caller.tenantID, queueKey)
+	if err != nil {
+		if !caller.requesterQueueID.Zero() && errors.Is(err, ErrNotFound) {
+			return Conversation{}, ErrForbidden
+		}
+		return Conversation{}, err
+	}
+	if !caller.requesterQueueID.Zero() {
+		if !queue.Zero() && queue != caller.requesterQueueID {
 			return Conversation{}, ErrForbidden
 		}
 		queue = caller.requesterQueueID
@@ -62,7 +70,7 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 		return Conversation{}, err
 	}
 	defer tx.Rollback()
-	if caller.requesterQueueID == "" && len(s.requesterPolicies) != 0 {
+	if caller.requesterQueueID.Zero() && len(s.requesterPolicies) != 0 {
 		var slug string
 		if err := tx.QueryRowContext(ctx, "SELECT slug FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug); err != nil {
 			return Conversation{}, lookupError(err)
@@ -83,8 +91,8 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 	return conversation, tx.Commit()
 }
 
-func (s *Service) createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, subject, queue string) (Conversation, bool, error) {
-	if queue != "" {
+func (s *Service) createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, subject string, queue guid.ID) (Conversation, bool, error) {
+	if !queue.Zero() {
 		if err := queueExists(ctx, tx, caller.tenantID, queue); err != nil {
 			return Conversation{}, false, err
 		}
@@ -102,7 +110,7 @@ func (s *Service) createConversationTx(ctx context.Context, tx *sql.Tx, caller a
 		return Conversation{}, false, err
 	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO conversations (tenant_id, id, requester_id, request_key, subject, queue_id, created_at, first_response_due_at)
-		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
+		VALUES (?, ?, ?, ?, ?, NULLIF(?, 0), ?, ?)
         ON DUPLICATE KEY UPDATE id = id`, caller.tenantID, id, caller.id, key, subject, queue, now, due)
 	if err != nil {
 		return Conversation{}, false, err

@@ -13,7 +13,7 @@ import (
 type Ticket struct {
 	ID             guid.ID    `json:"id"`
 	ConversationID string     `json:"conversation_id"`
-	QueueID        string     `json:"queue_id,omitempty"`
+	QueueID        guid.ID    `json:"queue_id,omitempty"`
 	Subject        string     `json:"subject"`
 	Status         string     `json:"status" enum:"open,pending,resolved"`
 	Revision       int64      `json:"revision"`
@@ -82,7 +82,7 @@ func registerTickets(api huma.API, s *Service) {
 	})
 }
 
-const ticketColumns = "t.id, t.conversation_id, COALESCE(t.queue_id, ''), t.subject, t.status, t.revision, COALESCE(t.assignee_id, ''), t.priority, t.sla_minutes, t.sla_due_at, t.sla_resolved_at, t.sla_business_hours, t.sla_escalated_at, UTC_TIMESTAMP(6)"
+const ticketColumns = "t.id, t.conversation_id, t.queue_id, t.subject, t.status, t.revision, COALESCE(t.assignee_id, ''), t.priority, t.sla_minutes, t.sla_due_at, t.sla_resolved_at, t.sla_business_hours, t.sla_escalated_at, UTC_TIMESTAMP(6)"
 const ticketQueueScope = `(t.queue_id IS NULL OR EXISTS (SELECT 1 FROM support_queue_members m
     WHERE m.tenant_id = t.tenant_id AND m.queue_id = t.queue_id AND m.agent_id = ?))`
 
@@ -147,7 +147,7 @@ func (s *Service) createTicket(ctx context.Context, a actor, conversationID stri
 	}
 	minutes, due, _ := ticket.SLA.persistence()
 	_, err = tx.ExecContext(ctx, `INSERT INTO support_tickets (tenant_id, id, conversation_id, queue_id, subject, sla_minutes, sla_due_at, sla_business_hours)
-        VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`, a.tenantID, ticket.ID, conversationID, ticket.QueueID, ticket.Subject, minutes, due, calendar)
+        VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, ?, ?)`, a.tenantID, ticket.ID, conversationID, ticket.QueueID, ticket.Subject, minutes, due, calendar)
 	if err != nil {
 		return Ticket{}, err
 	}

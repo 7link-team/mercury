@@ -73,7 +73,7 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 	}
 	args = append(args, limit+1)
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		c.id,c.subject,c.requester_id,COALESCE(c.agent_id,''),c.last_seq,c.created_at,c.closed_at,COALESCE(c.closed_by,''),COALESCE(c.queue_id,''),
+		c.id,c.subject,c.requester_id,COALESCE(c.agent_id,''),c.last_seq,c.created_at,c.closed_at,COALESCE(c.closed_by,''),c.queue_id,
 		CASE WHEN `+participant+` THEN (SELECT COUNT(*) FROM messages AS m
 			WHERE m.tenant_id=c.tenant_id AND m.conversation_id=c.id AND m.seq>COALESCE(r.last_read_seq,0) AND m.author_id<>?) ELSE 0 END,
 		COALESCE(r.last_read_seq,0),
