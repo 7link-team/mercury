@@ -1,23 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-"$RUNNER_TEMP/mercury-android" migrate
-"$RUNNER_TEMP/mercury-android" provision android-test "Android integration" >/dev/null
-"$RUNNER_TEMP/mercury-android" >"$RUNNER_TEMP/mercury-android.log" 2>&1 &
-server_pid=$!
+report_dir=android/demo/build/reports
+mkdir -p "$report_dir"
+server_log="$report_dir/live-server.log"
+server_pid=
+stage=migrate
 cleanup() {
   local status=$?
   if (( status != 0 )); then
-    cat "$RUNNER_TEMP/mercury-android.log"
+    echo "::error title=Android live acceptance failed::Stage: $stage (exit $status)"
+    if [[ -f "$server_log" ]]; then
+      cat "$server_log"
+    fi
   fi
-  kill "$server_pid" 2>/dev/null || true
+  if [[ -n "$server_pid" ]]; then
+    kill "$server_pid" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
+"$RUNNER_TEMP/mercury-android" migrate
+stage=provision
+"$RUNNER_TEMP/mercury-android" provision android-test "Android integration" >/dev/null
+stage=readiness
+"$RUNNER_TEMP/mercury-android" >"$server_log" 2>&1 &
+server_pid=$!
 curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 http://127.0.0.1:24960/readyz
+stage=install
 adb install -r android/demo/build/outputs/apk/debug/demo-debug.apk
 adb install -r -t android/demo/build/outputs/apk/androidTest/debug/demo-debug-androidTest.apk
-mkdir -p android/demo/build/reports
-report=android/demo/build/reports/live-instrumentation.txt
+stage=instrumentation
+report="$report_dir/live-instrumentation.txt"
 adb shell am instrument -w -r \
   -e mercuryEndpoint http://10.0.2.2:24960 \
   -e mercuryTenant android-test \

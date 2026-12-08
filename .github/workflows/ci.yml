@@ -57,6 +57,13 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash android/test-live.sh
+      - name: Upload Android live test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-live-diagnostics
+          path: android/demo/build/reports/live-*
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: android
