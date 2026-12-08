@@ -12,6 +12,7 @@ import (
 
 	"github.com/centrifugal/centrifuge"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
@@ -31,7 +32,13 @@ func TestStaffMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	service := support.NewWithRealtime(db)
+	service.SetIDSource(runtime.IDs)
 	slug := strings.ToLower(rand.Text())
 	provider := rtc.Ref{Provider: "staff-test", Version: "v1"}
 	registry, err := rtc.NewRegistry(map[rtc.Ref]rtc.Adapter{provider: testRTC("staff-test")}, map[string]rtc.Ref{slug: provider})

@@ -67,11 +67,11 @@ func (p *apnsPush) Send(ctx context.Context, token string, notice PushNotificati
 		"conversation_id": notice.ConversationID, "sequence": strconv.FormatInt(notice.Sequence, 10),
 	}
 	topic, pushType := p.topic, "alert"
-	if notice.CallID != "" {
+	if !notice.CallID.Zero() {
 		topic, pushType = p.topic+".voip", "voip"
 		payload = map[string]any{
 			"aps": map[string]any{}, "conversation_id": notice.ConversationID,
-			"call_id": notice.CallID, "event": "incoming_call", "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
+			"call_id": notice.CallID.String(), "event": "incoming_call", "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
 		}
 	}
 	request, err := pushRequest(ctx, p.endpoint+"/3/device/"+url.PathEscape(token), auth, payload)
@@ -80,11 +80,11 @@ func (p *apnsPush) Send(ctx context.Context, token string, notice PushNotificati
 	}
 	request.Header.Set("apns-topic", topic)
 	request.Header.Set("apns-push-type", pushType)
-	if notice.CallID != "" {
+	if !notice.CallID.Zero() {
 		request.Header.Set("apns-priority", "10")
 	}
 	request.Header.Set("apns-expiration", strconv.FormatInt(notice.ExpiresAt.Unix(), 10))
-	if notice.CallID == "" {
+	if notice.CallID.Zero() {
 		request.Header.Set("apns-collapse-id", notice.ConversationID)
 	}
 	status, response, err := executePush(p.client, request)
@@ -110,12 +110,12 @@ func (p *fcmPush) Send(ctx context.Context, token string, notice PushNotificatio
 		"data":    map[string]string{"conversation_id": notice.ConversationID, "sequence": strconv.FormatInt(notice.Sequence, 10)},
 		"android": map[string]any{"ttl": strconv.FormatInt(max(0, int64(time.Until(notice.ExpiresAt).Seconds())), 10) + "s", "notification": map[string]string{"body_loc_key": "im_new_message", "tag": notice.ConversationID}},
 	}}
-	if notice.CallID != "" {
+	if !notice.CallID.Zero() {
 		payload = map[string]any{"message": map[string]any{
 			"token": token,
 			"data": map[string]string{
 				"event": "incoming_call", "conversation_id": notice.ConversationID,
-				"call_id": notice.CallID, "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
+				"call_id": notice.CallID.String(), "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
 			},
 			"android": map[string]string{
 				"priority": "HIGH",

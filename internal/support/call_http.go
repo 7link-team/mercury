@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sevenlink.im/internal/rtc"
+	"sevenlink.im/pkg/guid"
 )
 
 type CallPath struct {
@@ -46,10 +47,32 @@ func registerCalls(api huma.API, s *Service) {
 			Action string `json:"action" enum:"accept,decline,end"`
 		}
 	}) (Call, error) {
-		return s.changeCall(ctx, caller, in.ID, in.CallID, in.Body.Action)
+		callID, err := s.resolveCallID(ctx, caller, in.ID, in.CallID)
+		if err != nil {
+			return Call{}, err
+		}
+		return s.changeCall(ctx, caller, in.ID, callID, in.Body.Action)
 	})
 	secured(api, "POST", parent+"/{call_id}/credentials", "issueCallCredentials",
 		func(ctx context.Context, caller actor, in *CallPath) (rtc.Credentials, error) {
-			return s.joinCall(ctx, caller, in.ID, in.CallID)
+			callID, err := s.resolveCallID(ctx, caller, in.ID, in.CallID)
+			if err != nil {
+				return rtc.Credentials{}, err
+			}
+			return s.joinCall(ctx, caller, in.ID, callID)
 		})
+}
+
+func (s *Service) resolveCallID(ctx context.Context, caller actor, conversationID, key string) (guid.ID, error) {
+	id, err := guid.Parse(key)
+	if err == nil && !id.Zero() && id.String() == key {
+		return id, nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM calls WHERE tenant_id = ? AND conversation_id = ?
+		AND legacy_call_key = ? AND (caller_id = ? OR callee_id = ?)`,
+		caller.tenantID, conversationID, key, caller.id, caller.id).Scan(&id)
+	return id, lookupError(err)
 }

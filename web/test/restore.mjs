@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -133,6 +133,11 @@ try {
     "' AND TABLE_NAME = 'conversation_attachments' AND COLUMN_NAME = 'object_id'"
   ).toString().split(/\s+/).includes("char");
   const pendingObjectKey = "pending-" + tag.slice(0, 24);
+  const legacyCall = sourceBinary !== binary && mysqlCommand(
+    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'calls' AND COLUMN_NAME = 'id'"
+  ).toString().split(/\s+/).includes("char");
+  const legacyCallKey = "call-" + tag.slice(0, 24);
   const seed = await withReplica(source, async (url) => {
     const guest = await api(url, "/v1/tenants/" + tenants[0] + "/guest-sessions", { method: "POST" });
     const room = await api(url, "/v1/conversations", {
@@ -140,6 +145,21 @@ try {
     });
     const path = "/v1/conversations/" + room.id;
     await api(url, path + "/claim", { method: "POST", token: agent.token });
+    if (legacyCall) {
+      const hash = createHash("sha256").update(agent.token).digest("hex");
+      const deviceHash = createHash("sha256").update(tag).digest("hex");
+      mysqlCommand("SET time_zone = '+00:00'; INSERT INTO " + source + ".calls " +
+        "(tenant_id, id, conversation_id, caller_id, callee_id, request_key, provider, provider_version, state, deadline) " +
+        "SELECT c.tenant_id, '" + legacyCallKey + "', c.id, c.requester_id, c.agent_id, 'restore-call', " +
+        "'test', 'v1', 'ringing', UTC_TIMESTAMP() + INTERVAL 30 MINUTE FROM " + source +
+        ".conversations c JOIN " + source + ".tenants t ON t.id = c.tenant_id WHERE t.slug = '" + tenants[0] + "'");
+      mysqlCommand("INSERT INTO " + source + ".push_devices VALUES " +
+        "(UNHEX('" + hash + "'), 'restore-device', 'fcm', 'restore-token', UNHEX('" + deviceHash + "'))");
+      mysqlCommand("INSERT INTO " + source + ".push_outbox " +
+        "(tenant_id, conversation_id, session_hash, installation_id, platform, device_token_hash, expires_at, available_at, call_id) " +
+        "SELECT tenant_id, conversation_id, UNHEX('" + hash + "'), 'restore-device', 'fcm', UNHEX('" + deviceHash +
+        "'), deadline, deadline, id FROM " + source + ".calls WHERE id = '" + legacyCallKey + "'");
+    }
     const body = { body: "备份前保留的消息", request_key: randomUUID() };
     const first = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     const ticket = await api(url, path + "/ticket", { method: "POST", token: agent.token });
@@ -220,6 +240,20 @@ try {
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);
+    if (legacyCall) {
+      const latestCall = await api(url, path + "/calls/latest", { token: agent.token });
+      assert.equal(typeof latestCall.id, "string");
+      assert.match(latestCall.id, /^[1-9][0-9]{0,18}$/);
+      assert.equal(latestCall.state, "ringing");
+      const queued = mysqlCommand("SELECT call_id FROM " + target + ".push_outbox WHERE call_id IS NOT NULL")
+        .toString().trim().split(/\s+/);
+      assert.equal(queued.at(-1), latestCall.id);
+      const legacyState = path + "/calls/" + legacyCallKey + "/state";
+      await api(url, legacyState, { method: "POST", token: outsider.token, body: { action: "end" }, status: 404 });
+      const ended = await api(url, legacyState, { method: "POST", token: guest.token, body: { action: "end" } });
+      assert.equal(ended.id, latestCall.id);
+      assert.equal(ended.state, "ended");
+    }
     if (legacyKnowledge) {
       const articles = "/v1/knowledge/articles/";
       const article = await api(url, articles + legacyArticleKey, { token: agent.token });
@@ -255,6 +289,7 @@ try {
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
   if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");
+  if (legacyCall) console.log("PASS: call and queued push IDs upgraded with legacy call URLs");
   if (legacyKnowledge) console.log("PASS: knowledge article IDs upgraded with legacy URLs and tenant isolation");
   if (objectPath) console.log("PASS: restored private attachment from a separate S3 bucket with tenant isolation");
 } finally {

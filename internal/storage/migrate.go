@@ -97,7 +97,7 @@ func Migrate(ctx context.Context, dsn string) error {
 		}
 	}
 
-	provider, err := goose.NewProvider(goose.DialectMySQL, db, migrations, goose.WithGoMigrations(knowledgeArticleIDMigration(), attachmentIDMigration()))
+	provider, err := goose.NewProvider(goose.DialectMySQL, db, migrations, goose.WithGoMigrations(knowledgeArticleIDMigration(), attachmentIDMigration(), callIDMigration()))
 	if err != nil {
 		return fmt.Errorf("initialize MySQL migrations: %w", err)
 	}

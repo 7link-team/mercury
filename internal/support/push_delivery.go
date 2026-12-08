@@ -7,12 +7,14 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type PushNotification struct {
 	ConversationID string
 	Sequence       int64
-	CallID         string
+	CallID         guid.ID
 	ExpiresAt      time.Time
 }
 
@@ -92,7 +94,7 @@ func (s *Service) deliverPush(ctx context.Context) (bool, error) {
 	}
 	var token, platform string
 	var notice PushNotification
-	err = s.db.QueryRowContext(ctx, `SELECT d.device_token, j.platform, j.conversation_id, COALESCE(j.message_seq, 0), COALESCE(j.call_id, ''), j.expires_at
+	err = s.db.QueryRowContext(ctx, `SELECT d.device_token, j.platform, j.conversation_id, COALESCE(j.message_seq, 0), j.call_id, j.expires_at
         FROM push_outbox j JOIN push_devices d ON d.session_hash = j.session_hash AND d.installation_id = j.installation_id
             AND d.platform = j.platform AND d.device_token_hash = j.device_token_hash
         JOIN chat_sessions s ON s.token_hash = d.session_hash AND s.tenant_id = j.tenant_id

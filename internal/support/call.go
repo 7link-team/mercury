@@ -7,25 +7,27 @@ import (
 	"time"
 
 	"sevenlink.im/internal/rtc"
+	"sevenlink.im/pkg/guid"
 )
 
 type Call struct {
-	ID             string    `json:"id"`
+	ID             guid.ID   `json:"id"`
 	ConversationID string    `json:"conversation_id"`
 	CallerID       string    `json:"caller_id"`
 	CalleeID       string    `json:"callee_id"`
 	State          string    `json:"state"`
 	Deadline       time.Time `json:"deadline"`
 	Provider       rtc.Ref   `json:"provider"`
+	legacyCallKey  sql.NullString
 	callerSession  sql.NullString
 	calleeSession  sql.NullString
 }
 
-const callColumns = `id, conversation_id, caller_id, callee_id, state, deadline, provider, provider_version, caller_session_hash, callee_session_hash`
+const callColumns = `id, legacy_call_key, conversation_id, caller_id, callee_id, state, deadline, provider, provider_version, caller_session_hash, callee_session_hash`
 
 func scanCall(row scanner) (Call, error) {
 	var call Call
-	err := row.Scan(&call.ID, &call.ConversationID, &call.CallerID, &call.CalleeID, &call.State, &call.Deadline,
+	err := row.Scan(&call.ID, &call.legacyCallKey, &call.ConversationID, &call.CallerID, &call.CalleeID, &call.State, &call.Deadline,
 		&call.Provider.Provider, &call.Provider.Version, &call.callerSession, &call.calleeSession)
 	return call, lookupError(err)
 }
@@ -107,7 +109,7 @@ func (s *Service) startCall(ctx context.Context, caller actor, conversationID, k
 	if caller.id == peer {
 		peer = room.RequesterID
 	}
-	callID, err := s.nextID()
+	callID, err := s.nextBusinessID()
 	if err != nil {
 		return Call{}, err
 	}
@@ -161,7 +163,7 @@ func (s *Service) latestCall(ctx context.Context, caller actor, conversationID s
 }
 
 // Lock in conversation then call order, also used by creation.
-func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversationID, callID string) (Call, error) {
+func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversationID string, callID guid.ID) (Call, error) {
 	room, err := lockConversation(ctx, tx, caller, conversationID)
 	if err != nil {
 		return Call{}, err
@@ -174,7 +176,7 @@ func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversa
 		caller.tenantID, conversationID, callID, caller.id, caller.id))
 }
 
-func (s *Service) changeCall(ctx context.Context, caller actor, conversationID, callID, action string) (Call, error) {
+func (s *Service) changeCall(ctx context.Context, caller actor, conversationID string, callID guid.ID, action string) (Call, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Call{}, err
@@ -212,7 +214,7 @@ func (s *Service) changeCall(ctx context.Context, caller actor, conversationID, 
 	return call, tx.Commit()
 }
 
-func (s *Service) joinCall(ctx context.Context, caller actor, conversationID, callID string) (rtc.Credentials, error) {
+func (s *Service) joinCall(ctx context.Context, caller actor, conversationID string, callID guid.ID) (rtc.Credentials, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return rtc.Credentials{}, err
@@ -246,7 +248,11 @@ func (s *Service) joinCall(ctx context.Context, caller actor, conversationID, ca
 	if !now.Before(expiry) {
 		return rtc.Credentials{}, ErrUnauthorized
 	}
-	return s.rtc.Issue(ctx, call.Provider, call.ID, caller.id, expiry)
+	roomKey := call.ID.String()
+	if call.legacyCallKey.Valid {
+		roomKey = call.legacyCallKey.String
+	}
+	return s.rtc.Issue(ctx, call.Provider, roomKey, caller.id, expiry)
 }
 
 func (s *Service) notifyCall(ctx context.Context, tx *sql.Tx, tenantID string, call Call) error {

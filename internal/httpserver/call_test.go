@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
@@ -43,7 +44,13 @@ func TestCallMySQL(t *testing.T) {
 	tenant := strings.ToLower(rand.Text())
 	first, second := rtc.Ref{Provider: "alpha", Version: "v1"}, rtc.Ref{Provider: "beta", Version: "v2"}
 	controllers := map[rtc.Ref]rtc.Adapter{first: testRTC("alpha"), second: testRTC("beta")}
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	service := support.New(db)
+	service.SetIDSource(runtime.IDs)
 	agent, err := service.Provision(ctx, tenant, "Voice test")
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +76,7 @@ func TestCallMySQL(t *testing.T) {
 	initAPI := func(ref rtc.Ref) http.Handler {
 		var ready atomic.Bool
 		chat := support.New(db)
+		chat.SetIDSource(runtime.IDs)
 		chat.ConfigurePush(nil, provider)
 		if ref.Provider != "" {
 			registry, err := rtc.NewRegistry(controllers, map[string]rtc.Ref{tenant: ref})
@@ -138,7 +146,7 @@ func TestCallMySQL(t *testing.T) {
 		t.Fatalf("cross-tenant invitations visible: %+v", active)
 	}
 
-	action, credentials := path+"/"+call.ID+"/state", path+"/"+call.ID+"/credentials"
+	action, credentials := path+"/"+call.ID.String()+"/state", path+"/"+call.ID.String()+"/credentials"
 	check(original, "POST", credentials, guest.Token, "", 409, nil)
 	check(original, "POST", action, guest.Token, `{"action":"accept"}`, 403, nil)
 	check(original, "POST", action, outsider.Token, `{"action":"accept"}`, 404, nil)
@@ -173,8 +181,21 @@ func TestCallMySQL(t *testing.T) {
 	check(switched, "POST", credentials, outsider.Token, "", 404, nil)
 	var ticket rtc.Credentials
 	check(switched, "POST", credentials, guest.Token, "", 200, &ticket)
-	if ticket.Provider != "alpha" || ticket.Room != call.ID || ticket.Participant != guest.ActorID || !strings.HasPrefix(ticket.Token, "alpha/") {
+	if ticket.Provider != "alpha" || ticket.Room != call.ID.String() || ticket.Participant != guest.ActorID || !strings.HasPrefix(ticket.Token, "alpha/") {
 		t.Fatalf("wrong credential for pinned provider: %+v", ticket)
+	}
+	const legacyCallKey = "legacy-rtc-key"
+	if _, err := db.ExecContext(ctx, "UPDATE calls SET legacy_call_key = ? WHERE id = ?", legacyCallKey, call.ID); err != nil {
+		t.Fatal(err)
+	}
+	legacyCredentials := path + "/" + legacyCallKey + "/credentials"
+	check(switched, "POST", legacyCredentials, guest.Token, "", 200, &ticket)
+	if ticket.Room != legacyCallKey {
+		t.Fatalf("legacy call room changed: %+v", ticket)
+	}
+	check(switched, "POST", credentials, winner.token, "", 200, &ticket)
+	if ticket.Room != legacyCallKey {
+		t.Fatalf("canonical call URL issued a different room: %+v", ticket)
 	}
 	check(switched, "POST", action, guest.Token, `{"action":"end"}`, 200, &current)
 	if current.State != "ended" {
@@ -198,9 +219,9 @@ func TestCallMySQL(t *testing.T) {
 	if current.State != "expired" {
 		t.Fatalf("expired call state: %+v", current)
 	}
-	check(switched, "POST", path+"/"+current.ID+"/state", guest.Token, `{"action":"accept"}`, 409, nil)
+	check(switched, "POST", path+"/"+current.ID.String()+"/state", guest.Token, `{"action":"accept"}`, 409, nil)
 	check(switched, "POST", path, guest.Token, `{"request_key":"third-call"}`, 200, &current)
-	check(switched, "POST", path+"/"+current.ID+"/state", agent.Token, `{"action":"decline"}`, 200, &current)
+	check(switched, "POST", path+"/"+current.ID.String()+"/state", agent.Token, `{"action":"decline"}`, 200, &current)
 	if current.State != "declined" {
 		t.Fatalf("unexpected decline: %+v", current)
 	}

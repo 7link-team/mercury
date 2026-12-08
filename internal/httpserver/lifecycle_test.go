@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
@@ -28,7 +29,13 @@ func TestConversationLifecycleMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	chat := support.New(db)
+	chat.SetIDSource(runtime.IDs)
 	slug := strings.ToLower(rand.Text())
 	provision := func(tenant string) support.Session {
 		t.Helper()
