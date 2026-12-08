@@ -163,6 +163,11 @@ try {
     const body = { body: "备份前保留的消息", request_key: randomUUID() };
     const first = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     const ticket = await api(url, path + "/ticket", { method: "POST", token: agent.token });
+    const ticketPath = "/v1/tickets/" + ticket.id;
+    const updatedTicket = await api(url, ticketPath + "/status", {
+      method: "PUT", token: agent.token, body: { revision: ticket.revision, status: "resolved" },
+    });
+    const ticketEvents = await api(url, ticketPath + "/events", { token: agent.token });
     const content = Buffer.from([0, 1, 127, 128, 254, 255]);
     let attachment;
     if (endpoint) {
@@ -178,7 +183,7 @@ try {
       originalObjectKey = id;
       objectPath = "/attachments/" + id;
     }
-    return { guest, path, body, first, ticket, attachment, content };
+    return { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content };
   });
 
   if (legacyAttachment) {
@@ -207,7 +212,7 @@ try {
   }
   await withReplica(target, async (url) => {
     assert.equal((await api(url, "/readyz")).status, "ready");
-    const { guest, path, body, first, ticket, attachment, content } = seed;
+    const { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content } = seed;
     const history = await api(url, path + "/messages", { token: guest.token });
     assert.equal(history.length, attachment ? 2 : 1);
     assert.equal(history[0].sequence, first.sequence);
@@ -229,7 +234,15 @@ try {
         if (code === 200) assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
       }
     }
-    assert.equal((await api(url, "/v1/tickets/" + ticket.id, { token: agent.token })).revision, ticket.revision);
+    const oldTicketPath = "/v1/tickets/" + ticket.id;
+    const restoredTicket = await api(url, oldTicketPath, { token: agent.token });
+    assert.equal(typeof restoredTicket.id, "string");
+    assert.match(restoredTicket.id, /^[1-9][0-9]{0,18}$/);
+    assert.equal(restoredTicket.revision, updatedTicket.revision);
+    assert.equal(restoredTicket.status, updatedTicket.status);
+    assert.deepEqual(await api(url, "/v1/tickets/" + restoredTicket.id, { token: agent.token }), restoredTicket);
+    assert.deepEqual(await api(url, oldTicketPath + "/events", { token: agent.token }), ticketEvents);
+    await api(url, oldTicketPath, { token: outsider.token, status: 404 });
     await api(url, path + "/messages", { token: outsider.token, status: 404 });
     const duplicate = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     assert.equal(duplicate.sequence, first.sequence);

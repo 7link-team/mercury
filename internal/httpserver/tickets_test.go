@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -30,7 +31,13 @@ func TestTicketsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	service := support.New(db)
+	service.SetIDSource(runtime.IDs)
 	api := handler(&atomic.Bool{}, service)
 	tenant := strings.ToLower(rand.Text())
 	const password = "ticket integration password"
@@ -88,7 +95,7 @@ func TestTicketsMySQL(t *testing.T) {
 		t.Fatalf("unexpected ticket: %+v / %+v", ticket, repeated)
 	}
 
-	detail := "/v1/tickets/" + ticket.ID
+	detail := "/v1/tickets/" + ticket.ID.String()
 	request("GET", detail, owner.Token, "", 404, nil)
 	request("GET", detail, outside.Token, "", 404, nil)
 	request("GET", detail+"/events", outside.Token, "", 404, nil)
@@ -98,7 +105,7 @@ func TestTicketsMySQL(t *testing.T) {
 	if len(tickets) != 1 || tickets[0] != ticket {
 		t.Fatalf("unexpected member list: %+v", tickets)
 	}
-	request("GET", "/v1/tickets?after="+ticket.ID, member.Token, "", 200, &tickets)
+	request("GET", "/v1/tickets?after="+ticket.ID.String(), member.Token, "", 200, &tickets)
 	if len(tickets) != 0 {
 		t.Fatalf("cursor duplicated ticket: %+v", tickets)
 	}
@@ -225,7 +232,7 @@ func TestTicketsMySQL(t *testing.T) {
 		t.Fatalf("unexpected new SLA: %+v", timed.SLA)
 	}
 	firstDeadline := timed.SLA.DueAt
-	slaTicket := "/v1/tickets/" + timed.ID
+	slaTicket := "/v1/tickets/" + timed.ID.String()
 	request("PUT", namedPolicy, owner.Token, `{"resolution_minutes":0}`, 200, &policy)
 	if policy.FirstResponseMinutes != 15 {
 		t.Fatalf("resolution-only client cleared the response target: %+v", policy)
@@ -304,7 +311,7 @@ func TestTicketsMySQL(t *testing.T) {
 	if timed.SLA == nil || !timed.SLA.DueAt.Equal(effectiveOpening.Add(30*time.Minute)) {
 		t.Fatalf("unexpected business-hours resolution: %+v", timed.SLA)
 	}
-	slaTicket = "/v1/tickets/" + timed.ID
+	slaTicket = "/v1/tickets/" + timed.ID.String()
 	configure(support.BusinessHours{Mode: "always"}, 200)
 	request("PUT", slaTicket+"/status", owner.Token, `{"revision":1,"status":"resolved"}`, 200, nil)
 	request("PUT", slaTicket+"/status", owner.Token, `{"revision":2,"status":"open"}`, 200, &timed)

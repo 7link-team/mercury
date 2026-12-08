@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 const slaEscalationInterval = 5 * time.Second
@@ -71,7 +73,8 @@ func (s *Service) escalateResolution(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 
-	var tenant, id string
+	var tenant string
+	var id guid.ID
 	var now time.Time
 	err = tx.QueryRowContext(ctx, `SELECT t.tenant_id, t.id, UTC_TIMESTAMP(6) FROM support_tickets t
         JOIN ticket_sla_policies p ON p.tenant_id = t.tenant_id AND p.queue_key = COALESCE(t.queue_id, '')

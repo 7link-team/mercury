@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sevenlink.im/pkg/guid"
 )
 
 func registerTicketWork(api huma.API, s *Service) {
@@ -27,7 +28,7 @@ func registerTicketWork(api huma.API, s *Service) {
 	})
 }
 
-func lockTicket(ctx context.Context, tx *sql.Tx, a actor, id string, revision int64) (Ticket, error) {
+func lockTicket(ctx context.Context, tx *sql.Tx, a actor, id guid.ID, revision int64) (Ticket, error) {
 	ticket, err := scanTicket(tx.QueryRowContext(ctx, "SELECT "+ticketColumns+
 		" FROM support_tickets t WHERE t.tenant_id = ? AND t.id = ? FOR UPDATE", a.tenantID, id))
 	if err != nil {
@@ -57,9 +58,13 @@ func writeTicketChange(ctx context.Context, tx *sql.Tx, a actor, ticket *Ticket,
 	return recordTicketEvent(ctx, tx, a, *ticket, kind, note)
 }
 
-func (s *Service) updateTicketWork(ctx context.Context, a actor, id string, revision int64, action, value string) (Ticket, error) {
+func (s *Service) updateTicketWork(ctx context.Context, a actor, key string, revision int64, action, value string) (Ticket, error) {
 	if a.role != "agent" {
 		return Ticket{}, ErrForbidden
+	}
+	id, err := s.resolveTicketID(ctx, a, key)
+	if err != nil {
+		return Ticket{}, err
 	}
 	target := ""
 	switch action {
@@ -130,9 +135,13 @@ func (s *Service) updateTicketWork(ctx context.Context, a actor, id string, revi
 	return ticket, tx.Commit()
 }
 
-func (s *Service) ticketAssignees(ctx context.Context, a actor, id, after string) ([]TransferTarget, error) {
+func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after string) ([]TransferTarget, error) {
 	if a.role != "agent" {
 		return nil, ErrForbidden
+	}
+	id, err := s.resolveTicketID(ctx, a, key)
+	if err != nil {
+		return nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

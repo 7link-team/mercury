@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sevenlink.im/pkg/guid"
 )
 
 type Ticket struct {
-	ID             string     `json:"id"`
+	ID             guid.ID    `json:"id"`
 	ConversationID string     `json:"conversation_id"`
 	QueueID        string     `json:"queue_id,omitempty"`
 	Subject        string     `json:"subject"`
@@ -56,8 +57,12 @@ func registerTickets(api huma.API, s *Service) {
 		if a.role != "agent" {
 			return Ticket{}, ErrForbidden
 		}
+		id, err := s.resolveTicketID(ctx, a, in.ID)
+		if err != nil {
+			return Ticket{}, err
+		}
 		return scanTicket(s.db.QueryRowContext(ctx, "SELECT "+ticketColumns+
-			" FROM support_tickets t WHERE t.tenant_id = ? AND t.id = ? AND "+ticketQueueScope, a.tenantID, in.ID, a.id))
+			" FROM support_tickets t WHERE t.tenant_id = ? AND t.id = ? AND "+ticketQueueScope, a.tenantID, id, a.id))
 	})
 	secured(api, "PUT", "/v1/tickets/{id}/status", "changeTicketStatus", func(ctx context.Context, a actor, in *struct {
 		TicketPath
@@ -122,7 +127,7 @@ func (s *Service) createTicket(ctx context.Context, a actor, conversationID stri
 	if !errors.Is(err, ErrNotFound) {
 		return ticket, err
 	}
-	ticketID, err := s.nextID()
+	ticketID, err := s.nextBusinessID()
 	if err != nil {
 		return Ticket{}, err
 	}
@@ -156,9 +161,17 @@ func (s *Service) tickets(ctx context.Context, a actor, after, status string, li
 	if a.role != "agent" {
 		return nil, ErrForbidden
 	}
+	var cursor guid.ID
+	if after != "" {
+		id, err := s.resolveTicketID(ctx, a, after)
+		if err != nil {
+			return nil, err
+		}
+		cursor = id
+	}
 	rows, err := s.db.QueryContext(ctx, "SELECT "+ticketColumns+` FROM support_tickets t
         WHERE t.tenant_id = ? AND t.id > ? AND (? = '' OR t.status = ?) AND `+ticketQueueScope+
-		" ORDER BY t.id LIMIT ?", a.tenantID, after, status, status, a.id, limit)
+		" ORDER BY t.id LIMIT ?", a.tenantID, cursor, status, status, a.id, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -174,9 +187,13 @@ func (s *Service) tickets(ctx context.Context, a actor, after, status string, li
 	return tickets, rows.Err()
 }
 
-func (s *Service) changeTicketStatus(ctx context.Context, a actor, id string, revision int64, status string) (Ticket, error) {
+func (s *Service) changeTicketStatus(ctx context.Context, a actor, key string, revision int64, status string) (Ticket, error) {
 	if a.role != "agent" {
 		return Ticket{}, ErrForbidden
+	}
+	id, err := s.resolveTicketID(ctx, a, key)
+	if err != nil {
+		return Ticket{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -227,9 +244,13 @@ func recordTicketEvent(ctx context.Context, tx *sql.Tx, a actor, ticket Ticket, 
 	return err
 }
 
-func (s *Service) ticketEvents(ctx context.Context, a actor, id string, after int64, limit int) ([]TicketEvent, error) {
+func (s *Service) ticketEvents(ctx context.Context, a actor, key string, after int64, limit int) ([]TicketEvent, error) {
 	if a.role != "agent" {
 		return nil, ErrForbidden
+	}
+	id, err := s.resolveTicketID(ctx, a, key)
+	if err != nil {
+		return nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
@@ -257,4 +278,17 @@ func (s *Service) ticketEvents(ctx context.Context, a actor, id string, after in
 		events = append(events, event)
 	}
 	return events, rows.Err()
+}
+
+func (s *Service) resolveTicketID(ctx context.Context, a actor, key string) (guid.ID, error) {
+	id, err := guid.Parse(key)
+	if err == nil && !id.Zero() && id.String() == key {
+		return id, nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM support_tickets WHERE tenant_id = ? AND legacy_ticket_key = ?`,
+		a.tenantID, key).Scan(&id)
+	return id, lookupError(err)
 }
