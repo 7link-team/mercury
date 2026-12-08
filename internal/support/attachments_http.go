@@ -52,7 +52,11 @@ func registerAttachments(api huma.API, s *Service) {
 		if err != nil {
 			return nil, httpError(err)
 		}
-		return respond(s.uploadAttachment(ctx, caller, in.ID, in.Key, meta, in.RawBody))
+		id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return nil, httpError(err)
+		}
+		return respond(s.uploadAttachment(ctx, caller, id, in.Key, meta, in.RawBody))
 	})
 	huma.Register(api, huma.Operation{
 		Method: http.MethodGet, Path: path + "/{sequence}", OperationID: "downloadAttachment",
@@ -71,7 +75,11 @@ func registerAttachments(api huma.API, s *Service) {
 		Sequence int64 `path:"sequence" minimum:"1"`
 	}) (*huma.StreamResponse, error) {
 		caller := ctx.Value(callerKey{}).(actor)
-		meta, body, err := s.attachment(ctx, caller, in.ID, in.Sequence)
+		id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return nil, httpError(err)
+		}
+		meta, body, err := s.attachment(ctx, caller, id, in.Sequence)
 		if err != nil {
 			return nil, httpError(err)
 		}

@@ -122,7 +122,7 @@ func testAttachments(t *testing.T, objects support.AttachmentStore) {
 	}
 	var room support.Conversation
 	request("POST", "/v1/conversations", guest.Token, `{"request_key":"room","subject":"Attachments"}`, 200, &room)
-	base := "/v1/conversations/" + room.ID
+	base := "/v1/conversations/" + room.ID.String()
 	t.Cleanup(func() {
 		// Integration tests use a dedicated bucket and database. Remove this room's objects.
 		cleanupDB, err := storage.Open(dsn)

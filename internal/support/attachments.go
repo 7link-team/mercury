@@ -67,7 +67,7 @@ func attachmentDetails(name, kind string, data []byte) (Attachment, error) {
 	return meta, nil
 }
 
-func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key string, meta Attachment, data []byte) (Message, error) {
+func (s *Service) uploadAttachment(ctx context.Context, caller actor, id guid.ID, key string, meta Attachment, data []byte) (Message, error) {
 	if s.attachments == nil {
 		return Message{}, ErrAttachmentsUnavailable
 	}
@@ -121,7 +121,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key st
 	return message, nil
 }
 
-func (s *Service) checkAttachmentRequest(ctx context.Context, caller actor, id, key string, attachment *stagedAttachment) (Message, error) {
+func (s *Service) checkAttachmentRequest(ctx context.Context, caller actor, id guid.ID, key string, attachment *stagedAttachment) (Message, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Message{}, err
@@ -141,7 +141,7 @@ func (s *Service) checkAttachmentRequest(ctx context.Context, caller actor, id, 
 	return message, err
 }
 
-func (s *Service) attachment(ctx context.Context, caller actor, id string, sequence int64) (Attachment, io.ReadCloser, error) {
+func (s *Service) attachment(ctx context.Context, caller actor, id guid.ID, sequence int64) (Attachment, io.ReadCloser, error) {
 	if s.attachments == nil {
 		return Attachment{}, nil, ErrAttachmentsUnavailable
 	}

@@ -31,7 +31,11 @@ func registerCalls(api huma.API, s *Service) {
 	secured(api, "GET", parent+"/latest", "getLatestCall", func(ctx context.Context, caller actor, in *struct {
 		ConversationPath
 	}) (Call, error) {
-		return s.latestCall(ctx, caller, in.ID)
+		id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return Call{}, err
+		}
+		return s.latestCall(ctx, caller, id)
 	})
 	secured(api, "POST", parent, "createCall", func(ctx context.Context, caller actor, in *struct {
 		ConversationPath
@@ -39,7 +43,11 @@ func registerCalls(api huma.API, s *Service) {
 			RequestKey string `json:"request_key" maxLength:"36"`
 		}
 	}) (Call, error) {
-		return s.startCall(ctx, caller, in.ID, in.Body.RequestKey)
+		id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return Call{}, err
+		}
+		return s.startCall(ctx, caller, id, in.Body.RequestKey)
 	})
 	secured(api, "POST", parent+"/{call_id}/state", "changeCallState", func(ctx context.Context, caller actor, in *struct {
 		CallPath
@@ -47,23 +55,31 @@ func registerCalls(api huma.API, s *Service) {
 			Action string `json:"action" enum:"accept,decline,end"`
 		}
 	}) (Call, error) {
-		callID, err := s.resolveCallID(ctx, caller, in.ID, in.CallID)
+		id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
 		if err != nil {
 			return Call{}, err
 		}
-		return s.changeCall(ctx, caller, in.ID, callID, in.Body.Action)
+		callID, err := s.resolveCallID(ctx, caller, id, in.CallID)
+		if err != nil {
+			return Call{}, err
+		}
+		return s.changeCall(ctx, caller, id, callID, in.Body.Action)
 	})
 	secured(api, "POST", parent+"/{call_id}/credentials", "issueCallCredentials",
 		func(ctx context.Context, caller actor, in *CallPath) (rtc.Credentials, error) {
-			callID, err := s.resolveCallID(ctx, caller, in.ID, in.CallID)
+			id, err := s.resolveConversationID(ctx, caller.tenantID, in.ID)
 			if err != nil {
 				return rtc.Credentials{}, err
 			}
-			return s.joinCall(ctx, caller, in.ID, callID)
+			callID, err := s.resolveCallID(ctx, caller, id, in.CallID)
+			if err != nil {
+				return rtc.Credentials{}, err
+			}
+			return s.joinCall(ctx, caller, id, callID)
 		})
 }
 
-func (s *Service) resolveCallID(ctx context.Context, caller actor, conversationID, key string) (guid.ID, error) {
+func (s *Service) resolveCallID(ctx context.Context, caller actor, conversationID guid.ID, key string) (guid.ID, error) {
 	id, err := guid.Parse(key)
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil

@@ -87,7 +87,7 @@ func TestInboundEmailMySQL(t *testing.T) {
 	if threaded.ConversationID != received.ConversationID || threaded.Sequence != 2 {
 		t.Fatalf("email was not threaded: %+v", threaded)
 	}
-	path := "/v1/conversations/" + received.ConversationID
+	path := "/v1/conversations/" + received.ConversationID.String()
 	if response := chatRequest(a, "POST", path+"/claim", agent.Token, ""); response.Code != 200 {
 		t.Fatalf("claim returned %d: %s", response.Code, response.Body)
 	}

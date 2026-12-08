@@ -126,9 +126,9 @@ func TestStaffMySQL(t *testing.T) {
 	check("GET", "/v1/session", second.Token, nil, 200, nil)
 	var room support.Conversation
 	check("POST", "/v1/conversations", guest.Token, map[string]string{"request_key": "staff-room", "subject": "Test requeue"}, 200, &room)
-	claimPath := "/v1/conversations/" + room.ID + "/claim"
+	claimPath := "/v1/conversations/" + room.ID.String() + "/claim"
 	check("POST", claimPath, second.Token, nil, 200, nil)
-	callPath := "/v1/conversations/" + room.ID + "/calls"
+	callPath := "/v1/conversations/" + room.ID.String() + "/calls"
 	var call support.Call
 	check("POST", callPath, guest.Token, map[string]string{"request_key": "staff-call"}, 200, &call)
 	if call.State != "ringing" {

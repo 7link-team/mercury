@@ -12,7 +12,7 @@ import (
 
 type Ticket struct {
 	ID             guid.ID    `json:"id"`
-	ConversationID string     `json:"conversation_id"`
+	ConversationID guid.ID    `json:"conversation_id"`
 	QueueID        guid.ID    `json:"queue_id,omitempty"`
 	Subject        string     `json:"subject"`
 	Status         string     `json:"status" enum:"open,pending,resolved"`
@@ -44,7 +44,11 @@ func registerTickets(api huma.API, s *Service) {
 	registerTicketSLA(api, s)
 	secured(api, "POST", "/v1/conversations/{id}/ticket", "createConversationTicket",
 		func(ctx context.Context, a actor, in *ConversationPath) (Ticket, error) {
-			return s.createTicket(ctx, a, in.ID)
+			id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+			if err != nil {
+				return Ticket{}, err
+			}
+			return s.createTicket(ctx, a, id)
 		})
 	secured(api, "GET", "/v1/tickets", "listTickets", func(ctx context.Context, a actor, in *struct {
 		After  string `query:"after" maxLength:"36"`
@@ -100,7 +104,7 @@ func scanTicket(row scanner) (Ticket, error) {
 	return ticket, lookupError(err)
 }
 
-func (s *Service) createTicket(ctx context.Context, a actor, conversationID string) (Ticket, error) {
+func (s *Service) createTicket(ctx context.Context, a actor, conversationID guid.ID) (Ticket, error) {
 	if a.role != "agent" {
 		return Ticket{}, ErrForbidden
 	}

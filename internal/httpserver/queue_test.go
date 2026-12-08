@@ -131,8 +131,8 @@ func TestQueuesMySQL(t *testing.T) {
 	if len(rooms) != 0 {
 		t.Fatalf("nonmember can list queued room: %+v", rooms)
 	}
-	base := "/v1/conversations/" + room.ID
-	transferURL := "/v1/conversations/transfer-targets?conversation_id=" + room.ID
+	base := "/v1/conversations/" + room.ID.String()
+	transferURL := "/v1/conversations/transfer-targets?conversation_id=" + room.ID.String()
 	check("GET", transferURL, guest.Token, nil, 403, nil)
 	check("GET", transferURL, agent.Token, nil, 404, nil)
 	check("POST", base+"/claim", agent.Token, nil, 404, nil)

@@ -158,7 +158,8 @@ func (s *Service) assignOne(ctx context.Context) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	var id, requester string
+	var id guid.ID
+	var requester string
 	err = tx.QueryRowContext(ctx, `SELECT c.id,c.requester_id FROM conversations AS c
 		WHERE c.tenant_id=? AND c.agent_id IS NULL AND c.closed_at IS NULL
 		AND (c.queue_id IS NULL OR EXISTS (SELECT 1 FROM support_queue_members AS m

@@ -110,7 +110,12 @@ func migrateTenantIDs(ctx context.Context, db *sql.DB) error {
 // Save definitions before the first ALTER because MySQL commits DDL independently.
 // Also capture inbound references so MySQL validates every restored constraint.
 func loadTenantForeignKeys(ctx context.Context, db *sql.DB) ([]tenantForeignKey, error) {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS migration_36_tenant_fks ENGINE=InnoDB AS
+	return loadMigrationForeignKeys(ctx, db, "migration_36_tenant_fks",
+		"SUM(k.COLUMN_NAME = 'tenant_id') > 0 OR SUM(k.REFERENCED_TABLE_NAME = 'tenants' AND k.REFERENCED_COLUMN_NAME = 'id') > 0")
+}
+
+func loadMigrationForeignKeys(ctx context.Context, db *sql.DB, catalog, predicate string) ([]tenantForeignKey, error) {
+	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS `+catalog+` ENGINE=InnoDB AS
 		SELECT CONCAT(CHAR(96), REPLACE(k.TABLE_NAME, CHAR(96), REPEAT(CHAR(96), 2)), CHAR(96)) AS source_table,
 			CONCAT(CHAR(96), REPLACE(k.CONSTRAINT_NAME, CHAR(96), REPEAT(CHAR(96), 2)), CHAR(96)) AS fk_name,
 			GROUP_CONCAT(CONCAT(CHAR(96), REPLACE(k.COLUMN_NAME, CHAR(96), REPEAT(CHAR(96), 2)), CHAR(96)) ORDER BY k.ORDINAL_POSITION) AS source_columns,
@@ -122,10 +127,10 @@ func loadTenantForeignKeys(ctx context.Context, db *sql.DB) ([]tenantForeignKey,
 		  ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND r.TABLE_NAME = k.TABLE_NAME
 		WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_SCHEMA = DATABASE()
 		GROUP BY k.TABLE_NAME, k.CONSTRAINT_NAME, k.REFERENCED_TABLE_NAME, r.UPDATE_RULE, r.DELETE_RULE
-		HAVING SUM(k.COLUMN_NAME = 'tenant_id') > 0 OR SUM(k.REFERENCED_TABLE_NAME = 'tenants' AND k.REFERENCED_COLUMN_NAME = 'id') > 0`); err != nil {
+		HAVING `+predicate); err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT source_table, fk_name, source_columns, target_table, target_columns, update_rule, delete_rule FROM migration_36_tenant_fks ORDER BY source_table, fk_name")
+	rows, err := db.QueryContext(ctx, "SELECT source_table, fk_name, source_columns, target_table, target_columns, update_rule, delete_rule FROM "+catalog+" ORDER BY source_table, fk_name")
 	if err != nil {
 		return nil, err
 	}

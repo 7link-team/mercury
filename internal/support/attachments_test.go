@@ -70,7 +70,7 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 		_, err := db.ExecContext(ctx, `INSERT INTO conversation_attachments
 			(object_id, legacy_object_key, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
 			VALUES (?, ?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
-                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, tenantID, rand.Text(), index)
+                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, tenantID, first, index)
 		if err != nil {
 			t.Fatal(err)
 		}

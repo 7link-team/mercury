@@ -12,7 +12,7 @@ import (
 )
 
 type PushNotification struct {
-	ConversationID string
+	ConversationID guid.ID
 	Sequence       int64
 	CallID         guid.ID
 	ExpiresAt      time.Time

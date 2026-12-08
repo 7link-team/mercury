@@ -12,7 +12,7 @@ import (
 
 type Call struct {
 	ID             guid.ID   `json:"id"`
-	ConversationID string    `json:"conversation_id"`
+	ConversationID guid.ID   `json:"conversation_id"`
 	CallerID       string    `json:"caller_id"`
 	CalleeID       string    `json:"callee_id"`
 	State          string    `json:"state"`
@@ -55,7 +55,7 @@ func (c Call) transition(actorID, action string) (string, error) {
 	}
 }
 
-func (s *Service) startCall(ctx context.Context, caller actor, conversationID, key string) (Call, error) {
+func (s *Service) startCall(ctx context.Context, caller actor, conversationID guid.ID, key string) (Call, error) {
 	if !keyPattern.MatchString(key) {
 		return Call{}, ErrInvalid
 	}
@@ -147,7 +147,7 @@ func (s *Service) callProvider(ctx context.Context, source rowQuerier, tenantID 
 	return ref, enabled, nil
 }
 
-func (s *Service) latestCall(ctx context.Context, caller actor, conversationID string) (Call, error) {
+func (s *Service) latestCall(ctx context.Context, caller actor, conversationID guid.ID) (Call, error) {
 	room, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+`
 		FROM conversations WHERE tenant_id = ? AND id = ?`, caller.tenantID, conversationID))
 	if err != nil {
@@ -163,7 +163,7 @@ func (s *Service) latestCall(ctx context.Context, caller actor, conversationID s
 }
 
 // Lock in conversation then call order, also used by creation.
-func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversationID string, callID guid.ID) (Call, error) {
+func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversationID guid.ID, callID guid.ID) (Call, error) {
 	room, err := lockConversation(ctx, tx, caller, conversationID)
 	if err != nil {
 		return Call{}, err
@@ -176,7 +176,7 @@ func lockParticipantCall(ctx context.Context, tx *sql.Tx, caller actor, conversa
 		caller.tenantID, conversationID, callID, caller.id, caller.id))
 }
 
-func (s *Service) changeCall(ctx context.Context, caller actor, conversationID string, callID guid.ID, action string) (Call, error) {
+func (s *Service) changeCall(ctx context.Context, caller actor, conversationID guid.ID, callID guid.ID, action string) (Call, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Call{}, err
@@ -214,7 +214,7 @@ func (s *Service) changeCall(ctx context.Context, caller actor, conversationID s
 	return call, tx.Commit()
 }
 
-func (s *Service) joinCall(ctx context.Context, caller actor, conversationID string, callID guid.ID) (rtc.Credentials, error) {
+func (s *Service) joinCall(ctx context.Context, caller actor, conversationID guid.ID, callID guid.ID) (rtc.Credentials, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return rtc.Credentials{}, err

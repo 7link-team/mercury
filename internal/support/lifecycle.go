@@ -20,7 +20,7 @@ func enabledAgent(ctx context.Context, tx *sql.Tx, tenant guid.ID, id string) er
 	return nil
 }
 
-func (s *Service) transfer(ctx context.Context, caller actor, room, target string) (Conversation, error) {
+func (s *Service) transfer(ctx context.Context, caller actor, room guid.ID, target string) (Conversation, error) {
 	if caller.role != "agent" {
 		return Conversation{}, ErrForbidden
 	}
@@ -72,7 +72,7 @@ func (s *Service) transfer(ctx context.Context, caller actor, room, target strin
 	return conversation, tx.Commit()
 }
 
-func (s *Service) closeConversation(ctx context.Context, caller actor, room string) (Conversation, error) {
+func (s *Service) closeConversation(ctx context.Context, caller actor, room guid.ID) (Conversation, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Conversation{}, err
@@ -108,7 +108,7 @@ func (s *Service) closeConversation(ctx context.Context, caller actor, room stri
 	return conversation, tx.Commit()
 }
 
-func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant guid.ID, room string) error {
+func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant guid.ID, room guid.ID) error {
 	_, err := tx.ExecContext(ctx, `UPDATE calls SET state = 'ended', deadline = CURRENT_TIMESTAMP(6)
 		WHERE tenant_id = ? AND active_conversation = ?`, tenant, room)
 	return err
@@ -125,7 +125,11 @@ func (s *Service) transferTargets(ctx context.Context, caller actor, after, room
 	}
 	var queue guid.ID
 	if room != "" {
-		c, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM conversations WHERE tenant_id=? AND id=?`, caller.tenantID, room))
+		id, err := s.resolveConversationID(ctx, caller.tenantID, room)
+		if err != nil {
+			return nil, err
+		}
+		c, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM conversations WHERE tenant_id=? AND id=?`, caller.tenantID, id))
 		if err != nil {
 			return nil, err
 		}

@@ -16,7 +16,7 @@ import (
 )
 
 func TestPushProviderRequests(t *testing.T) {
-	notice := PushNotification{ConversationID: "room", Sequence: 4, ExpiresAt: time.Now().Add(time.Minute)}
+	notice := PushNotification{ConversationID: 9007199254740993, Sequence: 4, ExpiresAt: time.Now().Add(time.Minute)}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestPushProviderRequests(t *testing.T) {
 				ConversationID string `json:"conversation_id"`
 				Sequence       string `json:"sequence"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ConversationID != "room" || body.Sequence != "4" {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ConversationID != "9007199254740993" || body.Sequence != "4" {
 				t.Errorf("unexpected notification: %+v, %v", body, err)
 			}
 			w.WriteHeader(410)
@@ -54,7 +54,7 @@ func TestPushProviderRequests(t *testing.T) {
 				} `json:"message"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Message.Token != "device" ||
-				body.Message.Data["conversation_id"] != "room" || body.Message.Data["sequence"] != "4" {
+				body.Message.Data["conversation_id"] != notice.ConversationID.String() || body.Message.Data["sequence"] != "4" {
 				t.Errorf("unexpected FCM request: %+v, %v", body, err)
 			}
 			w.WriteHeader(429)
@@ -70,7 +70,7 @@ func TestPushProviderRequests(t *testing.T) {
 
 func TestIncomingCallPushRequests(t *testing.T) {
 	notice := PushNotification{
-		ConversationID: "room-1",
+		ConversationID: 9007199254740993,
 		CallID:         9007199254740993,
 		ExpiresAt:      time.Now().UTC().Add(time.Minute).Truncate(time.Second),
 	}
@@ -94,7 +94,7 @@ func TestIncomingCallPushRequests(t *testing.T) {
 				ExpiresAt      time.Time      `json:"expires_at"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.APS == nil ||
-				body.Event != "incoming_call" || body.ConversationID != notice.ConversationID ||
+				body.Event != "incoming_call" || body.ConversationID != notice.ConversationID.String() ||
 				body.CallID != notice.CallID.String() || !body.ExpiresAt.Equal(notice.ExpiresAt) {
 				t.Errorf("invalid PushKit payload: %+v, %v", body, err)
 			}
@@ -126,7 +126,7 @@ func TestIncomingCallPushRequests(t *testing.T) {
 			expires, expiryErr := time.Parse(time.RFC3339Nano, message.Data["expires_at"])
 			ttl, ttlErr := time.ParseDuration(message.Android["ttl"])
 			if message.Token != "test-device" || message.Data["event"] != "incoming_call" ||
-				message.Data["conversation_id"] != notice.ConversationID || message.Data["call_id"] != notice.CallID.String() ||
+				message.Data["conversation_id"] != notice.ConversationID.String() || message.Data["call_id"] != notice.CallID.String() ||
 				expiryErr != nil || !expires.Equal(notice.ExpiresAt) || ttlErr != nil || ttl <= 0 || ttl > time.Minute ||
 				message.Android["priority"] != "HIGH" || message.Notification != nil {
 				t.Errorf("invalid FCM call payload: %+v", message)

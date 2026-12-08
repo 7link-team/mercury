@@ -72,7 +72,7 @@ func TestConversationLifecycleMySQL(t *testing.T) {
 	}
 	var room support.Conversation
 	request("POST", "/v1/conversations", guest.Token, `{"request_key":"room","subject":"Lifecycle"}`, 200, &room)
-	base := "/v1/conversations/" + room.ID
+	base := "/v1/conversations/" + room.ID.String()
 	const message = `{"request_key":"first","body":"Preserve this"}`
 	request("POST", base+"/messages", guest.Token, message, 200, nil)
 	request("POST", base+"/claim", owner.Token, "", 200, nil)

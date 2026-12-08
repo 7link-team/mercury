@@ -79,7 +79,7 @@ func TestRoutingMySQL(t *testing.T) {
 	}
 	first, second := room("first"), room("second")
 	results := make(chan int, 2)
-	for _, id := range []string{first.ID, second.ID} {
+	for _, id := range []string{first.ID.String(), second.ID.String()} {
 		go func() { results <- chatRequest(api, "POST", "/v1/conversations/"+id+"/claim", agent.Token, "").Code }()
 	}
 	a, b := <-results, <-results
@@ -103,9 +103,9 @@ func TestRoutingMySQL(t *testing.T) {
 	if err := db.QueryRowContext(ctx, "SELECT id FROM conversations WHERE id IN (?, ?) AND agent_id = ?", first.ID, second.ID, agent.ActorID).Scan(&assigned); err != nil {
 		t.Fatal(err)
 	}
-	waiting = first.ID
+	waiting = first.ID.String()
 	if waiting == assigned {
-		waiting = second.ID
+		waiting = second.ID.String()
 	}
 	check("PUT", "/v1/routing/availability", agent.Token, "{\"available\":true}", 200, &state)
 	if !state.Available || state.OnShift {

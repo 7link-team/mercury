@@ -81,7 +81,7 @@ func TestChatMySQL(t *testing.T) {
 	var room, repeated support.Conversation
 	request("POST", "/v1/conversations", guest.Token, roomRequest, 200, &room)
 	request("POST", "/v1/conversations", guest.Token, roomRequest, 200, &repeated)
-	if room.ID == "" || room.ID != repeated.ID || room.RequesterID != guest.ActorID {
+	if room.ID.Zero() || room.ID != repeated.ID || room.RequesterID != guest.ActorID {
 		t.Fatalf("unexpected conversation identity: %+v / %+v", room, repeated)
 	}
 	request("POST", "/v1/conversations", guest.Token, `{"request_key":"create-1","subject":"Other"}`, 409, nil)
@@ -101,8 +101,8 @@ func TestChatMySQL(t *testing.T) {
 		t.Fatalf("cross-tenant queue leak: %+v", queue)
 	}
 
-	messages := "/v1/conversations/" + room.ID + "/messages"
-	claim := "/v1/conversations/" + room.ID + "/claim"
+	messages := "/v1/conversations/" + room.ID.String() + "/messages"
+	claim := "/v1/conversations/" + room.ID.String() + "/claim"
 	const first = `{"request_key":"msg-1","body":"Hello"}`
 	var message, duplicate support.Message
 	request("POST", messages, guest.Token, first, 200, &message)

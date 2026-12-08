@@ -64,13 +64,13 @@ func (p *apnsPush) Send(ctx context.Context, token string, notice PushNotificati
 	}
 	payload := map[string]any{
 		"aps":             map[string]any{"alert": map[string]string{"loc-key": "IM_NEW_MESSAGE"}},
-		"conversation_id": notice.ConversationID, "sequence": strconv.FormatInt(notice.Sequence, 10),
+		"conversation_id": notice.ConversationID.String(), "sequence": strconv.FormatInt(notice.Sequence, 10),
 	}
 	topic, pushType := p.topic, "alert"
 	if !notice.CallID.Zero() {
 		topic, pushType = p.topic+".voip", "voip"
 		payload = map[string]any{
-			"aps": map[string]any{}, "conversation_id": notice.ConversationID,
+			"aps": map[string]any{}, "conversation_id": notice.ConversationID.String(),
 			"call_id": notice.CallID.String(), "event": "incoming_call", "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
 		}
 	}
@@ -85,7 +85,7 @@ func (p *apnsPush) Send(ctx context.Context, token string, notice PushNotificati
 	}
 	request.Header.Set("apns-expiration", strconv.FormatInt(notice.ExpiresAt.Unix(), 10))
 	if notice.CallID.Zero() {
-		request.Header.Set("apns-collapse-id", notice.ConversationID)
+		request.Header.Set("apns-collapse-id", notice.ConversationID.String())
 	}
 	status, response, err := executePush(p.client, request)
 	if status == 410 || (status == 400 && bytes.Contains(response, []byte("BadDeviceToken"))) {
@@ -107,14 +107,14 @@ func (p *fcmPush) Send(ctx context.Context, token string, notice PushNotificatio
 	}
 	payload := map[string]any{"message": map[string]any{
 		"token":   token,
-		"data":    map[string]string{"conversation_id": notice.ConversationID, "sequence": strconv.FormatInt(notice.Sequence, 10)},
-		"android": map[string]any{"ttl": strconv.FormatInt(max(0, int64(time.Until(notice.ExpiresAt).Seconds())), 10) + "s", "notification": map[string]string{"body_loc_key": "im_new_message", "tag": notice.ConversationID}},
+		"data":    map[string]string{"conversation_id": notice.ConversationID.String(), "sequence": strconv.FormatInt(notice.Sequence, 10)},
+		"android": map[string]any{"ttl": strconv.FormatInt(max(0, int64(time.Until(notice.ExpiresAt).Seconds())), 10) + "s", "notification": map[string]string{"body_loc_key": "im_new_message", "tag": notice.ConversationID.String()}},
 	}}
 	if !notice.CallID.Zero() {
 		payload = map[string]any{"message": map[string]any{
 			"token": token,
 			"data": map[string]string{
-				"event": "incoming_call", "conversation_id": notice.ConversationID,
+				"event": "incoming_call", "conversation_id": notice.ConversationID.String(),
 				"call_id": notice.CallID.String(), "expires_at": notice.ExpiresAt.Format(time.RFC3339Nano),
 			},
 			"android": map[string]string{

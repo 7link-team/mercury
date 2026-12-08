@@ -83,7 +83,7 @@ func TestTicketsMySQL(t *testing.T) {
 	var conversation support.Conversation
 	request("POST", "/v1/conversations", guest.Token,
 		`{"request_key":"room","subject":"退款咨询","queue_id":"`+queue.ID.String()+`"}`, 200, &conversation)
-	base := "/v1/conversations/" + conversation.ID
+	base := "/v1/conversations/" + conversation.ID.String()
 	request("POST", base+"/claim", agent.Token, "", 200, nil)
 	request("POST", base+"/ticket", guest.Token, "", 403, nil)
 	request("POST", base+"/ticket", member.Token, "", 404, nil)
@@ -195,7 +195,7 @@ func TestTicketsMySQL(t *testing.T) {
 	var room support.Conversation
 	request("POST", "/v1/conversations", guest.Token,
 		`{"request_key":"sla-room","subject":"SLA test","queue_id":"`+queue.ID.String()+`"}`, 200, &room)
-	roomPath := "/v1/conversations/" + room.ID
+	roomPath := "/v1/conversations/" + room.ID.String()
 	readFirstResponse := func(session support.Session) *support.FirstResponseSLA {
 		t.Helper()
 		var page support.InboxPage
@@ -299,7 +299,7 @@ func TestTicketsMySQL(t *testing.T) {
 	}
 	request("POST", "/v1/conversations", guest.Token,
 		`{"request_key":"schedule","subject":"Schedule test","queue_id":"`+queue.ID.String()+`"}`, 200, &room)
-	roomPath = "/v1/conversations/" + room.ID
+	roomPath = "/v1/conversations/" + room.ID.String()
 	var scheduledInbox support.InboxPage
 	request("GET", "/v1/conversations/page?q=Schedule+test", owner.Token, "", 200, &scheduledInbox)
 	if len(scheduledInbox.Items) != 1 || scheduledInbox.Items[0].FirstResponseSLA == nil ||

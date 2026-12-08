@@ -10,7 +10,7 @@ import (
 )
 
 type Conversation struct {
-	ID           string     `json:"id"`
+	ID           guid.ID    `json:"id"`
 	Subject      string     `json:"subject"`
 	RequesterID  string     `json:"requester_id"`
 	AgentID      string     `json:"agent_id"`
@@ -105,7 +105,7 @@ func (s *Service) createConversationTx(ctx context.Context, tx *sql.Tx, caller a
 	if err != nil {
 		return Conversation{}, false, err
 	}
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return Conversation{}, false, err
 	}
@@ -139,12 +139,12 @@ func (s *Service) list(ctx context.Context, caller actor) ([]Conversation, error
 	return result, nil
 }
 
-func lockConversation(ctx context.Context, tx *sql.Tx, caller actor, id string) (Conversation, error) {
+func lockConversation(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID) (Conversation, error) {
 	return scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+`
 		FROM conversations WHERE tenant_id = ? AND id = ? FOR UPDATE`, caller.tenantID, id))
 }
 
-func (s *Service) claim(ctx context.Context, caller actor, id string) (Conversation, error) {
+func (s *Service) claim(ctx context.Context, caller actor, id guid.ID) (Conversation, error) {
 	if caller.role != "agent" {
 		return Conversation{}, ErrForbidden
 	}
@@ -192,7 +192,7 @@ func (s *Service) claim(ctx context.Context, caller actor, id string) (Conversat
 	return conversation, nil
 }
 
-func (s *Service) send(ctx context.Context, caller actor, id, key, text string) (Message, error) {
+func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text string) (Message, error) {
 	if !validText(text, 4000) || !keyPattern.MatchString(key) {
 		return Message{}, ErrInvalid
 	}
@@ -227,7 +227,7 @@ func scanMessage(row scanner) (Message, []byte, error) {
 	return message, digest, err
 }
 
-func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id, key, text string, attachment *stagedAttachment) (Message, error) {
+func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment) (Message, error) {
 	message, digest, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+messagesWithAttachments+`
         WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.author_id = ? AND m.request_key = ?`, caller.tenantID, id, caller.id, key))
 	if err == nil {
@@ -241,7 +241,7 @@ func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id, key, 
 	return message, err
 }
 
-func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, id, key, text string, attachment *stagedAttachment) (Message, error) {
+func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment) (Message, error) {
 	conversation, err := lockConversation(ctx, tx, caller, id)
 	if err != nil {
 		return Message{}, err
@@ -311,7 +311,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	return message, nil
 }
 
-func (s *Service) history(ctx context.Context, caller actor, id string, after int64, limit int) ([]Message, error) {
+func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after int64, limit int) ([]Message, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -340,4 +340,17 @@ func (s *Service) history(ctx context.Context, caller actor, id string, after in
 		messages = append(messages, message)
 	}
 	return messages, rows.Err()
+}
+
+func (s *Service) resolveConversationID(ctx context.Context, tenant guid.ID, key string) (guid.ID, error) {
+	id, err := guid.Parse(key)
+	if err == nil && !id.Zero() && id.String() == key {
+		return id, nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT new_id FROM conversation_legacy_keys
+		WHERE tenant_id = ? AND legacy_id = ?`, tenant, key).Scan(&id)
+	return id, lookupError(err)
 }

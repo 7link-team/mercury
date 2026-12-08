@@ -116,7 +116,7 @@ func TestCallMySQL(t *testing.T) {
 
 	var room support.Conversation
 	check(original, "POST", "/v1/conversations", guest.Token, `{"request_key":"room","subject":"Voice"}`, 200, &room)
-	roomPath := "/v1/conversations/" + room.ID
+	roomPath := "/v1/conversations/" + room.ID.String()
 	path := roomPath + "/calls"
 	const request = `{"request_key":"first-call"}`
 	check(original, "POST", path, guest.Token, request, 409, nil)

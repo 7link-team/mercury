@@ -75,7 +75,7 @@ func TestPushDevicesMySQL(t *testing.T) {
 	if err := json.Unmarshal(created.Body.Bytes(), &room); err != nil {
 		t.Fatal(err)
 	}
-	roomPath := "/v1/conversations/" + room.ID
+	roomPath := "/v1/conversations/" + room.ID.String()
 	request("POST", roomPath+"/claim", a.Token, "", 200)
 	type delivery struct {
 		token  string

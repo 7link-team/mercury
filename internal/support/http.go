@@ -48,7 +48,11 @@ func Register(api huma.API, s *Service) {
 			Sequence int64 `json:"sequence" minimum:"1"`
 		}
 	}) (completedAction, error) {
-		err := s.readThrough(ctx, a, in.ID, in.Body.Sequence)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return completedAction{}, err
+		}
+		err = s.readThrough(ctx, a, id, in.Body.Sequence)
 		return completedAction{Completed: err == nil}, err
 	})
 	secured(api, "POST", "/v1/conversations", "createConversation", func(ctx context.Context, a actor, in *struct {
@@ -63,7 +67,11 @@ func Register(api huma.API, s *Service) {
 	secured(api, "POST", "/v1/conversations/{id}/claim", "claimConversation", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
 	}) (Conversation, error) {
-		return s.claim(ctx, a, in.ID)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Conversation{}, err
+		}
+		return s.claim(ctx, a, id)
 	})
 	secured(api, "POST", "/v1/conversations/{id}/messages", "sendMessage", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
@@ -72,14 +80,22 @@ func Register(api huma.API, s *Service) {
 			Body       string `json:"body" maxLength:"4000"`
 		}
 	}) (Message, error) {
-		return s.send(ctx, a, in.ID, in.Body.RequestKey, in.Body.Body)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Message{}, err
+		}
+		return s.send(ctx, a, id, in.Body.RequestKey, in.Body.Body)
 	})
 	secured(api, "GET", "/v1/conversations/{id}/messages", "listMessages", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
 		After int64 `query:"after" minimum:"0"`
 		Limit int   `query:"limit" minimum:"1" maximum:"100" default:"50"`
 	}) ([]Message, error) {
-		return s.history(ctx, a, in.ID, in.After, in.Limit)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return s.history(ctx, a, id, in.After, in.Limit)
 	})
 	registerAttachments(api, s)
 	registerTickets(api, s)
@@ -122,10 +138,18 @@ func Register(api huma.API, s *Service) {
 			AgentID string `json:"agent_id" maxLength:"36"`
 		}
 	}) (Conversation, error) {
-		return s.transfer(ctx, a, in.ID, in.Body.AgentID)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Conversation{}, err
+		}
+		return s.transfer(ctx, a, id, in.Body.AgentID)
 	})
 	secured(api, "POST", "/v1/conversations/{id}/close", "closeConversation", func(ctx context.Context, a actor, in *ConversationPath) (Conversation, error) {
-		return s.closeConversation(ctx, a, in.ID)
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Conversation{}, err
+		}
+		return s.closeConversation(ctx, a, id)
 	})
 }
 

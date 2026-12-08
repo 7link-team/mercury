@@ -67,7 +67,7 @@ func TestInboxMySQL(t *testing.T) {
 	second := makeRoom("second")
 	third := makeRoom("third")
 	const pagePath = "/v1/conversations/page"
-	base := "/v1/conversations/" + room.ID
+	base := "/v1/conversations/" + room.ID.String()
 	check("POST", base+"/messages", guest.Token, `{"request_key":"msg1","body":"Secret invoice 宁"}`, 200, nil)
 	var page support.InboxPage
 	check("GET", pagePath+"?q="+url.QueryEscape("宁"), agent.Token, "", 200, &page)

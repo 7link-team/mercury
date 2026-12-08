@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"strings"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type InboxItem struct {
@@ -64,7 +66,11 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 		args = append(args, query, caller.id, query)
 	}
 	if cursor != "" {
-		created, id, err := decodeInboxCursor(cursor)
+		created, key, err := decodeInboxCursor(cursor)
+		if err != nil {
+			return InboxPage{}, err
+		}
+		id, err := s.resolveConversationID(ctx, caller.tenantID, key)
 		if err != nil {
 			return InboxPage{}, err
 		}
@@ -103,7 +109,7 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 		}
 		if len(page.Items) == limit {
 			last := page.Items[len(page.Items)-1]
-			page.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(last.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID))
+			page.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(last.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID.String()))
 			break
 		}
 		if caller.role == "agent" && dueAt != nil {
@@ -116,7 +122,7 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 	return page, rows.Err()
 }
 
-func (s *Service) readThrough(ctx context.Context, caller actor, id string, seq int64) error {
+func (s *Service) readThrough(ctx context.Context, caller actor, id guid.ID, seq int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

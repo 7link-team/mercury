@@ -130,9 +130,9 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 		t.Fatal("tenant, requester type and shop must isolate identities")
 	}
 	check("POST", "/v1/conversations", platformMerchant.Token, `{"request_key":"platform-request","subject":"Merchant support"}`, 200, &room)
-	check("GET", "/v1/conversations/"+room.ID+"/messages", platformCustomer.Token, "", 404, nil)
-	check("GET", "/v1/conversations/"+room.ID+"/messages", otherShop.Token, "", 404, nil)
-	check("GET", "/v1/conversations/"+room.ID+"/messages", first.Token, "", 404, nil)
+	check("GET", "/v1/conversations/"+room.ID.String()+"/messages", platformCustomer.Token, "", 404, nil)
+	check("GET", "/v1/conversations/"+room.ID.String()+"/messages", otherShop.Token, "", 404, nil)
+	check("GET", "/v1/conversations/"+room.ID.String()+"/messages", first.Token, "", 404, nil)
 
 	nextQueueID := func() string {
 		id, err := runtime.IDs.Next()
@@ -195,14 +195,14 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		claim := "/v1/conversations/" + routed.ID + "/claim"
+		claim := "/v1/conversations/" + routed.ID.String() + "/claim"
 		check("POST", claim, agent.Token, "", 404, nil)
 		if _, err := db.ExecContext(ctx, `INSERT INTO support_queue_members (tenant_id, queue_id, agent_id)
 			SELECT id, ?, ? FROM tenants WHERE slug = ?`, route.queue, agent.ActorID, route.tenant); err != nil {
 			t.Fatal(err)
 		}
 		check("POST", claim, agent.Token, "", 200, nil)
-		messages := "/v1/conversations/" + routed.ID + "/messages"
+		messages := "/v1/conversations/" + routed.ID.String() + "/messages"
 		check("POST", messages, requester.Token, `{"request_key":"customer","body":"I need help"}`, 200, nil)
 		check("POST", messages, agent.Token, `{"request_key":"agent","body":"How can I help?"}`, 200, nil)
 		var history []support.Message

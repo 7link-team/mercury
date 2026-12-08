@@ -256,7 +256,13 @@ try {
   await withReplica(target, async (url) => {
     assert.equal((await api(url, "/readyz")).status, "ready");
     const { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content } = seed;
+    const restoredRooms = await api(url, "/v1/conversations", { token: guest.token });
+    assert.equal(restoredRooms.length, 1);
+    const restoredRoom = restoredRooms[0];
+    assert.equal(typeof restoredRoom.id, "string");
+    assert.match(restoredRoom.id, /^[1-9][0-9]{0,18}$/);
     const history = await api(url, path + "/messages", { token: guest.token });
+    assert.deepEqual(await api(url, "/v1/conversations/" + restoredRoom.id + "/messages", { token: guest.token }), history);
     assert.equal(history.length, attachment ? 2 : 1);
     assert.equal(history[0].sequence, first.sequence);
     assert.equal(history[0].body, first.body);
@@ -281,6 +287,7 @@ try {
     const restoredTicket = await api(url, oldTicketPath, { token: agent.token });
     assert.equal(typeof restoredTicket.id, "string");
     assert.match(restoredTicket.id, /^[1-9][0-9]{0,18}$/);
+    assert.equal(restoredTicket.conversation_id, restoredRoom.id);
     assert.equal(restoredTicket.revision, updatedTicket.revision);
     assert.equal(restoredTicket.status, updatedTicket.status);
     assert.deepEqual(await api(url, "/v1/tickets/" + restoredTicket.id, { token: agent.token }), restoredTicket);
@@ -361,7 +368,7 @@ try {
       assert.ok(BigInt(created.id) <= 9223372036854775807n);
       const conversations = await api(url, "/v1/conversations", { token: guest.token });
       assert.ok(conversations.some((room) => room.id === created.id));
-      assert.ok(conversations.some((room) => path === "/v1/conversations/" + room.id));
+      assert.ok(conversations.some((room) => room.id === restoredRoom.id));
     }
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);

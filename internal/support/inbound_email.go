@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"sevenlink.im/pkg/guid"
 )
 
 var ErrEmailReplyUnavailable = errors.New("outbound email unavailable")
@@ -64,8 +66,8 @@ type InboundEmail struct {
 }
 
 type InboundEmailResult struct {
-	ConversationID string `json:"conversation_id"`
-	Sequence       int64  `json:"sequence"`
+	ConversationID guid.ID `json:"conversation_id"`
+	Sequence       int64   `json:"sequence"`
 }
 
 func registerInboundEmail(api huma.API, s *Service) {
@@ -163,7 +165,7 @@ func (s *Service) receiveEmail(ctx context.Context, mailbox Mailbox, input Inbou
 		}
 	}
 	key := rand.Text()
-	if result.ConversationID == "" {
+	if result.ConversationID.Zero() {
 		sender.id, err = s.nextID()
 		if err != nil {
 			return InboundEmailResult{}, err
