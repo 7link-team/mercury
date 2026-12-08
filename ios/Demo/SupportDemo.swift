@@ -38,6 +38,7 @@ private struct VisitorView: View {
     @State private var session = DemoSession.load()
     @State private var origin = ""
     @State private var tenant = ""
+    @State private var requesterToken = ""
     @State private var subject = ""
     @State private var reply = ""
     @State private var status: LocalizedStringKey?
@@ -60,6 +61,9 @@ private struct VisitorView: View {
                         TextField("Server URL", text: $origin).keyboardType(.URL).textContentType(.URL)
                         TextField("Tenant", text: $tenant).textContentType(.organizationName)
                         Button("Connect as visitor") { run(connect) }.disabled(origin.isEmpty || tenant.isEmpty)
+                        SecureField("Customer session token", text: $requesterToken)
+                        Button("Open support conversations") { run(connectRequester) }
+                            .disabled(origin.isEmpty || requesterToken.isEmpty)
                     }.textInputAutocapitalization(.never).autocorrectionDisabled()
                 } else {
                     Section("Conversations") {
@@ -157,7 +161,19 @@ private struct VisitorView: View {
     private func connect() async throws {
         guard let url = URL(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw SupportError.invalidOrigin }
         let guest = try await SupportClient(origin: url).openGuest(tenant: tenant.trimmingCharacters(in: .whitespacesAndNewlines))
-        let connected = DemoSession(origin: url, token: guest.token, actorId: guest.actorId, installationId: UUID().uuidString)
+        try await activate(guest, at: url)
+    }
+
+    private func connectRequester() async throws {
+        guard let url = URL(string: origin.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw SupportError.invalidOrigin }
+        let token = requesterToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requester = try await SupportClient(origin: url).resumeRequester(token: token)
+        try await activate(requester, at: url)
+        requesterToken = ""
+    }
+
+    private func activate(_ requester: SupportSession, at url: URL) async throws {
+        let connected = DemoSession(origin: url, token: requester.token, actorId: requester.actorId, installationId: UUID().uuidString)
         try connected.save()
         session = connected
         delegate.calls.register()

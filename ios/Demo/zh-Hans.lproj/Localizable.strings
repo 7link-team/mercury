@@ -2,6 +2,8 @@
 "Server URL" = "服务地址";
 "Tenant" = "租户";
 "Connect as visitor" = "以访客身份连接";
+"Customer session token" = "客户会话令牌";
+"Open support conversations" = "进入客服会话";
 "Conversations" = "会话";
 "New conversation subject" = "新会话主题";
 "Create conversation" = "创建会话";

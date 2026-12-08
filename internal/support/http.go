@@ -30,7 +30,7 @@ func Register(api huma.API, s *Service) {
 		return respond(s.OpenGuest(ctx, in.Slug))
 	})
 	secured(api, "GET", "/v1/session", "getSession", func(_ context.Context, a actor, _ *struct{}) (SessionInfo, error) {
-		return SessionInfo{ActorID: a.id, Role: a.role, Admin: a.admin}, nil
+		return SessionInfo{ActorID: a.id, Role: a.role, Admin: a.admin, ExpiresAt: a.expiresAt}, nil
 	})
 	secured(api, "GET", "/v1/conversations", "listConversations", func(ctx context.Context, a actor, _ *struct{}) ([]Conversation, error) {
 		return s.list(ctx, a)

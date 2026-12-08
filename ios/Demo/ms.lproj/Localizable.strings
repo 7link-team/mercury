@@ -2,6 +2,8 @@
 "Server URL" = "URL pelayan";
 "Tenant" = "Penyewa";
 "Connect as visitor" = "Sambung sebagai pelawat";
+"Customer session token" = "Token sesi pelanggan";
+"Open support conversations" = "Buka perbualan khidmat pelanggan";
 "Conversations" = "Perbualan";
 "New conversation subject" = "Subjek perbualan baharu";
 "Create conversation" = "Cipta perbualan";

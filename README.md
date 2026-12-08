@@ -64,7 +64,7 @@ To require a backend-selected queue for every new chat conversation in a tenant,
 
 This policy disables guest session issuance and requires `queue_id` when exchanging a requester session. Previously issued unbound sessions can access their existing conversations and need a new, bound session to create another one. Apply the same configuration to every replica.
 
-To try an issued token in the Web, H5, or desktop demo, select **Use a customer session token** on the sign-in screen. Embedded clients initialize the TypeScript SDK with `new SupportClient(session.token, mercuryOrigin)`. Android and Swift clients pass the session from their backend to the SDK's `authenticated` method.
+To try an issued token in the Web, H5, or desktop demo, select **Use a customer session token** on the sign-in screen. In the Android and iOS demos, enter it in **Customer session token**. Embedded clients initialize the TypeScript SDK with `new SupportClient(session.token, mercuryOrigin)`. Android and Swift clients can pass the full session to the SDK's `authenticated` method or validate a token with `resumeRequester`.
 
 | Operation | Endpoint |
 |---|---|

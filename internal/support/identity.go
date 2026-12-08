@@ -58,9 +58,10 @@ type actor struct {
 }
 
 type SessionInfo struct {
-	ActorID string `json:"actor_id"`
-	Role    string `json:"role"`
-	Admin   bool   `json:"admin"`
+	ActorID   string    `json:"actor_id"`
+	Role      string    `json:"role"`
+	Admin     bool      `json:"admin"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type Session struct {

@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
     private lateinit var muteAudio: Button
     private lateinit var audioStatus: TextView
     private lateinit var connect: Button
+    private lateinit var connectRequester: Button
     private lateinit var signOut: Button
     private lateinit var notifications: Button
     private val audio by lazy { CallAudio(this, ::showAudioStatus, ::renewAudio) }
@@ -95,6 +97,23 @@ class MainActivity : Activity() {
                 sessions.save(origin, SupportClient(origin).openGuest(slug))
                 requireNotNull(sessions.load())
             }, ::useSession)
+        }
+        val requesterToken = input(getString(R.string.im_requester_token), "").apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            isSaveEnabled = false
+        }
+        connectRequester = button(getString(R.string.im_requester_connect)) {
+            if (client != null) return@button
+            val origin = server.text.toString().trim()
+            val token = requesterToken.text.toString().trim()
+            if (token.isEmpty()) return@button
+            perform({
+                sessions.save(origin, SupportClient(origin).resumeRequester(token))
+                requireNotNull(sessions.load())
+            }) { session ->
+                requesterToken.text.clear()
+                useSession(session)
+            }
         }
         signOut = button(getString(R.string.im_sign_out)) {
             val api = client ?: return@button
@@ -415,6 +434,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         connect.isEnabled = client == null
+        connectRequester.isEnabled = client == null
         signOut.isEnabled = client != null
         notifications.isEnabled = client != null
         val selected = room

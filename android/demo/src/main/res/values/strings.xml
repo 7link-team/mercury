@@ -11,4 +11,6 @@
     <string name="im_notifications_failed">Could not enable notifications</string>
     <string name="im_notifications_enabled">Notifications enabled</string>
     <string name="im_notifications_denied">Allow notifications in Android settings to receive calls</string>
+    <string name="im_requester_token">Customer session token</string>
+    <string name="im_requester_connect">Open support conversations</string>
 </resources>

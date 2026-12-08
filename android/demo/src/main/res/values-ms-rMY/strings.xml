@@ -11,4 +11,6 @@
     <string name="im_notifications_failed">Pemberitahuan gagal didayakan</string>
     <string name="im_notifications_enabled">Pemberitahuan didayakan</string>
     <string name="im_notifications_denied">Benarkan pemberitahuan dalam tetapan Android untuk menerima panggilan</string>
+    <string name="im_requester_token">Token sesi pelanggan</string>
+    <string name="im_requester_connect">Buka perbualan khidmat pelanggan</string>
 </resources>

@@ -79,6 +79,20 @@ public struct SupportClient: Sendable {
         try SupportClient(origin: origin, token: session.token, transport: transport)
     }
 
+    public func resumeRequester(token: String) async throws -> SupportSession {
+        struct Identity: Decodable {
+            let actorId: String
+            let role: String
+            let expiresAt: String
+        }
+        let client = try SupportClient(origin: origin, token: token, transport: transport)
+        let identity: Identity = try await client.decode("GET", ["v1", "session"])
+        guard identity.role == "guest" else {
+            throw SupportError.http(status: 403, detail: "Customer session required")
+        }
+        return SupportSession(token: token, actorId: identity.actorId, expiresAt: identity.expiresAt)
+    }
+
     public func openGuest(tenant: String) async throws -> SupportSession {
         try await decode("POST", ["v1", "tenants", tenant, "guest-sessions"], authenticated: false)
     }

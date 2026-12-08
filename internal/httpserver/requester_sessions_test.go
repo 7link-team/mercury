@@ -73,6 +73,11 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 	exchange(platformTenant, platformKey, `{"kind":"merchant","subject":"customer-14"}`, 400)
 	exchange(platformTenant, platformKey, `{"kind":"customer","subject":"customer-14","shop":"shop-7"}`, 400)
 	first := exchange(merchantTenant, merchantKey, customer, 200)
+	var identity support.SessionInfo
+	check("GET", "/v1/session", first.Token, "", 200, &identity)
+	if identity.ActorID != first.ActorID || identity.Role != "guest" || !identity.ExpiresAt.Equal(first.ExpiresAt) {
+		t.Fatalf("unexpected requester identity: %+v", identity)
+	}
 	concurrent := make([]*support.Session, 4)
 	var writes sync.WaitGroup
 	for index := range concurrent {

@@ -37,6 +37,13 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
     }
 
     fun authenticated(session: Session) = SupportClient(base.toString(), session.token)
+
+    fun resumeRequester(token: String): Session {
+        val identity = SupportClient(base.toString(), token).objectRequest("GET", "/v1/session")
+        if (identity.getString("role") != "guest") throw ApiException(403, "Customer session required")
+        return Session(token, identity.getString("actor_id"), identity.getString("expires_at"))
+    }
+
     fun openGuest(tenant: String): Session {
         val result = objectRequest("POST", "/v1/tenants/${encode(tenant)}/guest-sessions")
         return Session(result.getString("token"), result.getString("actor_id"), result.getString("expires_at"))

@@ -10,6 +10,20 @@ import org.junit.Test
 
 class SupportClientTest {
     @Test
+    fun resumesOnlyRequesterSessions() = withServer {
+        val expiry = "2030-01-01T00:00:00Z"
+        replies.add(200 to """{"actor_id":"visitor","role":"guest","expires_at":"$expiry"}""")
+        assertEquals(Session("test-token", "visitor", expiry), client.resumeRequester("test-token"))
+        request("GET", "/v1/session")
+        replies.add(200 to """{"actor_id":"agent","role":"agent","expires_at":"$expiry"}""")
+        assertEquals(403, assertThrows(ApiException::class.java) { client.resumeRequester("test-token") }.status)
+        request("GET", "/v1/session")
+        replies.add(401 to """{"detail":"invalid or expired session"}""")
+        assertEquals(401, assertThrows(ApiException::class.java) { client.resumeRequester("test-token") }.status)
+        request("GET", "/v1/session")
+    }
+
+    @Test
     fun guestSessionAuthAndMessageHistory() = withServer {
         replies.add(200 to """{"token":"test-token","actor_id":"visitor","expires_at":"2030-01-01T00:00:00Z"}""")
         val visitor = client.openGuest("shop /1")

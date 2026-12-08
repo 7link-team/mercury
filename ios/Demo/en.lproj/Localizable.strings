@@ -2,6 +2,8 @@
 "Server URL" = "Server URL";
 "Tenant" = "Tenant";
 "Connect as visitor" = "Connect as visitor";
+"Customer session token" = "Customer session token";
+"Open support conversations" = "Open support conversations";
 "Conversations" = "Conversations";
 "New conversation subject" = "New conversation subject";
 "Create conversation" = "Create conversation";

@@ -3,6 +3,17 @@ import XCTest
 @testable import SevenLinkSupport
 
 final class SupportClientTests: XCTestCase {
+    func testResumesRequesterSession() async throws {
+        let client = try client()
+        let session = try await client.resumeRequester(token: "guest-token")
+        XCTAssertEqual(session.actorId, "visitor")
+        XCTAssertEqual(session.expiresAt, "2027-01-02T03:04:05Z")
+        do {
+            _ = try await client.resumeRequester(token: "agent-token")
+            XCTFail("Expected the requester sign-in to reject an agent session")
+        } catch SupportError.http(status: 403, detail: _) {}
+    }
+
     func testGuestAndAuthorizedHistory() async throws {
         let client = try client()
         let guest = try await client.openGuest(tenant: "sample")
@@ -66,6 +77,12 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
         let status: Int
         let json: String
         switch (request.httpMethod, url.path, authorization) {
+        case ("GET", "/v1/session", "Bearer guest-token"):
+            status = 200
+            json = #"{"actor_id":"visitor","role":"guest","expires_at":"2027-01-02T03:04:05Z"}"#
+        case ("GET", "/v1/session", "Bearer agent-token"):
+            status = 200
+            json = #"{"actor_id":"agent","role":"agent","expires_at":"2027-01-02T03:04:05Z"}"#
         case ("POST", "/v1/tenants/sample/guest-sessions", nil):
             status = 200
             json = #"{"token":"guest-token","actor_id":"visitor","expires_at":"2027-01-02T03:04:05Z"}"#
