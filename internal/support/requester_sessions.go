@@ -26,7 +26,7 @@ type requesterPolicy struct {
 func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
 	var credentials map[string]json.RawMessage
 	decoder := json.NewDecoder(io.LimitReader(source, 65536))
-	if err := decoder.Decode(&credentials); err != nil {
+	if err := decoder.Decode(&credentials); err != nil || credentials == nil {
 		return errors.New("invalid requester session configuration")
 	}
 	var extra any
