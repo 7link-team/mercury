@@ -45,6 +45,27 @@ export interface InboxPage { items: InboxItem[]; next_cursor?: string }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
 export interface Message { id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
 export const maxAttachmentBytes = 10 * 1024 * 1024;
+export type AttachmentPreview = "image" | "audio" | "video" | "pdf";
+const previewTypes: Record<string, [AttachmentPreview, string]> = {
+  jpg: ["image", "image/jpeg"], jpeg: ["image", "image/jpeg"], png: ["image", "image/png"],
+  gif: ["image", "image/gif"], webp: ["image", "image/webp"], bmp: ["image", "image/bmp"], avif: ["image", "image/avif"],
+  mp3: ["audio", "audio/mpeg"], wav: ["audio", "audio/wav"], m4a: ["audio", "audio/mp4"], aac: ["audio", "audio/aac"],
+  ogg: ["audio", "audio/ogg"], oga: ["audio", "audio/ogg"], opus: ["audio", "audio/ogg"], flac: ["audio", "audio/flac"],
+  mp4: ["video", "video/mp4"], m4v: ["video", "video/mp4"], webm: ["video", "video/webm"], mov: ["video", "video/quicktime"],
+  pdf: ["pdf", "application/pdf"],
+};
+
+/**
+ * Chooses how a client can present an attachment. Voice messages use the
+ * media type verified by the server. Other files are stored as opaque bytes,
+ * so the preview follows the file extension and falls back to a download.
+ */
+export function attachmentPreview(attachment: Pick<Attachment, "name" | "kind" | "media_type">): { kind: AttachmentPreview; type: string } | undefined {
+  if (attachment.kind === "voice") return { kind: "audio", type: attachment.media_type };
+  const extension = /\.([a-z0-9]{1,5})$/i.exec(attachment.name)?.[1].toLowerCase();
+  const match = extension ? previewTypes[extension] : undefined;
+  return match && { kind: match[0], type: match[1] };
+}
 
 export interface Call {
   id: string;

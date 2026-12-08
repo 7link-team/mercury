@@ -58,13 +58,41 @@ func attachmentDetails(name, kind string, data []byte) (Attachment, error) {
 			meta.MediaType = "audio/ogg"
 		case "video/mp4":
 			meta.MediaType = "audio/mp4"
+		case "audio/mpeg":
+			meta.MediaType = "audio/mpeg"
+		case "audio/wave":
+			meta.MediaType = "audio/wav"
 		default:
-			return Attachment{}, ErrInvalid
+			switch {
+			case adtsFrame(data):
+				meta.MediaType = "audio/aac"
+			case mpegAudioFrame(data):
+				meta.MediaType = "audio/mpeg"
+			default:
+				return Attachment{}, ErrInvalid
+			}
 		}
 	default:
 		return Attachment{}, ErrInvalid
 	}
 	return meta, nil
+}
+
+// adtsFrame reports whether data starts with an AAC ADTS header: a 12-bit
+// sync word, layer 00, and a defined sampling frequency index.
+func adtsFrame(data []byte) bool {
+	return len(data) >= 7 && data[0] == 0xff && data[1]&0xf6 == 0xf0 && (data[2]>>2)&0x0f < 13
+}
+
+// mpegAudioFrame reports whether data starts with an MPEG audio frame header
+// without an ID3 tag, as written by recorders that omit metadata.
+func mpegAudioFrame(data []byte) bool {
+	if len(data) < 4 || data[0] != 0xff || data[1]&0xe0 != 0xe0 {
+		return false
+	}
+	version, layer := (data[1]>>3)&0x03, (data[1]>>1)&0x03
+	bitrate, sampleRate := data[2]>>4, (data[2]>>2)&0x03
+	return version != 0x01 && layer != 0x00 && bitrate != 0x0f && sampleRate != 0x03
 }
 
 func (s *Service) uploadAttachment(ctx context.Context, caller actor, id guid.ID, key string, meta Attachment, data []byte) (Message, error) {

@@ -147,3 +147,17 @@ test("watch refreshes on connection and sync events and releases the fallback ti
   assert.equal(disconnect.mock.callCount(), 1);
   assert.deepEqual(states, ["实时连接中", "实时在线", "实时断开 · 使用历史同步"]);
 });
+
+test("attachment previews follow verified voice types and file extensions", async () => {
+  const { attachmentPreview } = await import("../sdk/dist/sdk.js");
+  assert.deepEqual(attachmentPreview({ name: "voice-1.webm", kind: "voice", media_type: "audio/webm" }), { kind: "audio", type: "audio/webm" });
+  assert.deepEqual(attachmentPreview({ name: "录音.MP3", kind: "voice", media_type: "audio/mpeg" }), { kind: "audio", type: "audio/mpeg" });
+  for (const [name, kind, type] of [
+    ["Photo.JPG", "image", "image/jpeg"], ["scan.png", "image", "image/png"], ["a.b.webp", "image", "image/webp"],
+    ["note.mp3", "audio", "audio/mpeg"], ["note.wav", "audio", "audio/wav"], ["memo.m4a", "audio", "audio/mp4"],
+    ["clip.mp4", "video", "video/mp4"], ["IMG_0001.MOV", "video", "video/quicktime"], ["invoice.pdf", "pdf", "application/pdf"],
+  ]) assert.deepEqual(attachmentPreview({ name, kind: "file", media_type: "application/octet-stream" }), { kind, type }, name);
+  for (const name of ["report.docx", "archive.zip", "noextension", "image.svg", "page.html", ".pdf.exe", "x.pdfx"]) {
+    assert.equal(attachmentPreview({ name, kind: "file", media_type: "application/octet-stream" }), undefined, name);
+  }
+});

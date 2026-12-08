@@ -6,11 +6,13 @@
 |---|---|---|
 | 1 | Verified locally | Go service with MySQL and Redis. Local integration tests cover support workflows, tenant isolation, double-replica delivery, Redis failover, backup and restore, and private-CA MySQL TLS. |
 | 2 | In progress | Raise application coverage. The merged local statement profile recorded 80.8% for the support package after the incoming-call contract tests. |
-| 3 | Pending verification | Confirm Linux Compose and Xcode CI results, plus packaged macOS and Linux desktop execution. |
+| 3 | Verified in CI | Actions run 48069804560 for v0.2.4 (673e9f4) passed Compose deployment, MySQL migrations, Android emulator acceptance, packaged Windows, macOS (arm64 and x64), and Linux desktop smoke tests, and the iOS Simulator demo smoke test after the simulator step timeout was raised to 18 minutes. |
 | 4 | Pending verification | Exercise Alibaba Cloud RDS and self-managed Redis Cluster in staging, including failover, point-in-time recovery, and the target load. |
 | 5 | Pending verification | Verify real APNs, PushKit, FCM, two-way RTC audio, and email delivery and bounces. |
 | 6 | Verified locally | Web and H5, TypeScript SDK, Android SDK and demo, and Windows demo have local builds and test records. iOS SDK and demo sources are in the repository. |
 | 7 | Pending verification | English repository documentation uses locale suffixes for translations. GitHub About needs authenticated repository settings access. |
-| 8 | Pending verification | GitHub tag v0.1.0 points to f35ae0d. Verify the Actions run, GitHub Release assets, and both GHCR manifests with authenticated access. Main also runs the MySQL backup and restore rehearsal and publishes its report as a workflow artifact. |
+| 8 | Released | GitHub Release v0.2.4 published with 15 assets, including SHA256SUMS, desktop archives, Android, iOS Simulator, Web, and SDK packages. Both GHCR images (api, gateway) were published and verified by run 48069804560. |
+| 9 | Pending verification | Attachment preview (uncommitted). The Web client previews images, plays audio and video, and previews PDF by file extension. The server also accepts MP3, WAV and AAC voice notes. Go and SDK tests and a local browser check passed. Awaiting user acceptance. Mobile SDKs still lack attachments. |
+| 10 | Pending | Gaps found in local acceptance: the workbench does not show requester kind and shop; merchant agents cannot contact the platform from their own workbench; a queue-bound session still lists other queues. |
 
 Production uses one replicated Go service with embedded Centrifuge, RDS MySQL, and self-managed Redis Cluster. Commerce functionality and personal IM bridges are outside this delivery. NATS was evaluated in isolation.

@@ -199,8 +199,13 @@
       <dialog id="voice-message" aria-labelledby="voice-message-title">
         <form method="dialog">
           <p id="voice-message-title"></p>
+          <div id="attachment-preview"></div>
           <audio id="voice-message-audio" controls></audio>
-          <button id="voice-message-close" class="outline" autofocus></button>
+          <p id="attachment-preview-note" role="status" aria-live="polite"></p>
+          <div class="attachment-preview-actions">
+            <button id="attachment-preview-download" class="outline" type="button"></button>
+            <button id="voice-message-close" class="outline" autofocus></button>
+          </div>
         </form>
       </dialog>
       <p id="error" role="alert"></p>

@@ -68,6 +68,9 @@ func registerAttachments(api huma.API, s *Service) {
 				"audio/webm":               {Schema: &huma.Schema{Type: "string", Format: "binary"}},
 				"audio/ogg":                {Schema: &huma.Schema{Type: "string", Format: "binary"}},
 				"audio/mp4":                {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+				"audio/mpeg":               {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+				"audio/wav":                {Schema: &huma.Schema{Type: "string", Format: "binary"}},
+				"audio/aac":                {Schema: &huma.Schema{Type: "string", Format: "binary"}},
 			},
 		}},
 	}, func(ctx context.Context, in *struct {

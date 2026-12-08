@@ -1,9 +1,9 @@
-import { maxAttachmentBytes, type Attachment, type SupportClient } from "./sdk";
+import { attachmentPreview, maxAttachmentBytes, type Attachment, type SupportClient } from "./sdk";
 
 const translations = {
-  "zh-CN": { choose: "选择附件", record: "录制语音", stop: "停止录音", send: "发送附件", cancel: "取消", recording: "正在录音，最长 60 秒", opening: "等待麦克风", sending: "正在发送", tooLarge: "请选择 10 MiB 以内的非空文件", mic: "无法录音，请检查麦克风权限", retry: "发送失败，可以重试", play: "播放语音", close: "关闭", download: "下载", loading: "加载中", failed: "无法打开附件" },
-  "en-US": { choose: "Choose file", record: "Record voice", stop: "Stop recording", send: "Send attachment", cancel: "Cancel", recording: "Recording, up to 60 seconds", opening: "Waiting for microphone", sending: "Sending", tooLarge: "Choose a non-empty file up to 10 MiB", mic: "Recording failed. Check microphone permissions", retry: "Send failed. You can retry", play: "Play voice message", close: "Close", download: "Download", loading: "Loading", failed: "Could not open the attachment" },
-  "ms-MY": { choose: "Pilih fail", record: "Rakam suara", stop: "Henti rakaman", send: "Hantar lampiran", cancel: "Batal", recording: "Sedang merakam, hingga 60 saat", opening: "Menunggu mikrofon", sending: "Sedang menghantar", tooLarge: "Pilih fail bukan kosong sehingga 10 MiB", mic: "Rakaman gagal. Semak kebenaran mikrofon", retry: "Penghantaran gagal. Cuba lagi", play: "Mainkan mesej suara", close: "Tutup", download: "Muat turun", loading: "Sedang memuatkan", failed: "Lampiran tidak dapat dibuka" },
+  "zh-CN": { choose: "选择附件", record: "录制语音", stop: "停止录音", send: "发送附件", cancel: "取消", recording: "正在录音，最长 60 秒", opening: "等待麦克风", sending: "正在发送", tooLarge: "请选择 10 MiB 以内的非空文件", mic: "无法录音，请检查麦克风权限", retry: "发送失败，可以重试", play: "播放语音", close: "关闭", download: "下载", loading: "加载中", failed: "无法打开附件", preview: "预览", playVideo: "播放视频", unsupported: "当前设备无法预览此格式，请下载后查看" },
+  "en-US": { choose: "Choose file", record: "Record voice", stop: "Stop recording", send: "Send attachment", cancel: "Cancel", recording: "Recording, up to 60 seconds", opening: "Waiting for microphone", sending: "Sending", tooLarge: "Choose a non-empty file up to 10 MiB", mic: "Recording failed. Check microphone permissions", retry: "Send failed. You can retry", play: "Play voice message", close: "Close", download: "Download", loading: "Loading", failed: "Could not open the attachment", preview: "Preview", playVideo: "Play video", unsupported: "This device cannot preview this format. Download the file to open it" },
+  "ms-MY": { choose: "Pilih fail", record: "Rakam suara", stop: "Henti rakaman", send: "Hantar lampiran", cancel: "Batal", recording: "Sedang merakam, hingga 60 saat", opening: "Menunggu mikrofon", sending: "Sedang menghantar", tooLarge: "Pilih fail bukan kosong sehingga 10 MiB", mic: "Rakaman gagal. Semak kebenaran mikrofon", retry: "Penghantaran gagal. Cuba lagi", play: "Mainkan mesej suara", close: "Tutup", download: "Muat turun", loading: "Sedang memuatkan", failed: "Lampiran tidak dapat dibuka", preview: "Pratonton", playVideo: "Main video", unsupported: "Peranti ini tidak dapat memaparkan format ini. Muat turun fail untuk membukanya" },
 };
 
 type ElementByID = <T extends HTMLElement>(id: string) => T;
@@ -21,7 +21,8 @@ export class AttachmentPanel {
   private opening = false;
   private sending = false;
   private notice?: "tooLarge" | "mic" | "retry";
-  private playback?: string;
+  private contents = new Map<string, Promise<string>>();
+  private previewing?: { name: string; address: string };
 
   constructor(private readonly element: ElementByID, private readonly locale: () => string,
     private readonly onSend: () => void, private readonly onError: (error: unknown) => void) {
@@ -45,6 +46,7 @@ export class AttachmentPanel {
       this.refresh();
     };
     this.dialog().addEventListener("close", () => { if (!this.dialog().open) this.releasePlayback(); });
+    this.previewDownload().onclick = () => { if (this.previewing) this.save(this.previewing.name, this.previewing.address); };
   }
 
   async connect(client: SupportClient) {
@@ -70,46 +72,121 @@ export class AttachmentPanel {
 
   message(client: SupportClient, room: string, sequence: number, attachment: Attachment) {
     const copy = this.copy();
+    const preview = attachmentPreview(attachment);
     const item = document.createElement("div");
     item.className = "message-attachment";
     const name = document.createElement("span");
     name.textContent = attachment.name;
-    const action = document.createElement("button");
-    action.type = "button";
-    action.className = "outline";
-    action.textContent = attachment.kind === "voice" ? copy.play : copy.download;
-    action.setAttribute("aria-label", action.textContent + " " + attachment.name);
-    action.onclick = async () => {
-      const { signal } = this.controller;
-      action.disabled = true;
-      const label = action.textContent;
-      action.textContent = copy.loading;
-      try {
-        const content = await client.downloadAttachment(room, sequence, signal);
-        if (signal.aborted) return;
-        const address = URL.createObjectURL(content);
-        if (attachment.kind === "voice") {
-          this.releasePlayback();
-          this.playback = address;
-          this.element("voice-message-title").textContent = attachment.name;
-          this.audio().src = address;
-          if (!this.dialog().open) this.dialog().showModal();
-        } else {
-          const link = document.createElement("a");
-          link.href = address;
-          link.download = attachment.name;
-          link.click();
-          window.setTimeout(() => URL.revokeObjectURL(address), 1000);
+    const actions = document.createElement("div");
+    actions.className = "attachment-actions";
+    const action = (label: string, run: () => Promise<void>) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "outline";
+      button.textContent = label;
+      button.setAttribute("aria-label", label + " " + attachment.name);
+      button.onclick = async () => {
+        const { signal } = this.controller;
+        button.disabled = true;
+        button.textContent = copy.loading;
+        try { await run(); } catch {
+          if (!signal.aborted) this.onError(new Error(copy.failed));
+        } finally {
+          button.disabled = false;
+          button.textContent = label;
         }
-      } catch {
-        if (!signal.aborted) this.onError(new Error(copy.failed));
-      } finally {
-        action.disabled = false;
-        action.textContent = label;
-      }
+      };
+      return button;
     };
-    item.append(name, action);
+    const load = () => this.load(client, room, sequence, preview?.type);
+    const open = async () => {
+      const address = await load();
+      if (preview && address) this.open(attachment.name, preview.kind, address);
+    };
+    if (preview?.kind === "image") {
+      const thumb = document.createElement("button");
+      thumb.type = "button";
+      thumb.className = "attachment-thumb";
+      thumb.setAttribute("aria-label", copy.preview + " " + attachment.name);
+      const image = document.createElement("img");
+      image.alt = attachment.name;
+      image.loading = "lazy";
+      image.onerror = () => { thumb.hidden = true; };
+      thumb.append(image);
+      thumb.onclick = () => void open().catch(() => this.onError(new Error(copy.failed)));
+      void load().then((address) => { if (address) image.src = address; }, () => { thumb.hidden = true; });
+      item.append(thumb);
+    }
+    if (preview) {
+      actions.append(action(preview.kind === "audio" ? copy.play : preview.kind === "video" ? copy.playVideo : copy.preview, open));
+    }
+    actions.append(action(copy.download, async () => {
+      const address = await load();
+      if (address) this.save(attachment.name, address);
+    }));
+    item.append(name, actions);
     return item;
+  }
+
+  private load(client: SupportClient, room: string, sequence: number, type?: string) {
+    const key = room + "\u0000" + sequence;
+    const { signal } = this.controller;
+    let content = this.contents.get(key);
+    if (!content) {
+      content = client.downloadAttachment(room, sequence, signal).then((blob) =>
+        URL.createObjectURL(type ? new Blob([blob], { type }) : blob));
+      content.catch(() => { if (this.contents.get(key) === content) this.contents.delete(key); });
+      this.contents.set(key, content);
+    }
+    return content.then((address) => signal.aborted ? undefined : address);
+  }
+
+  private save(name: string, address: string) {
+    const link = document.createElement("a");
+    link.href = address;
+    link.download = name;
+    link.click();
+  }
+
+  private open(name: string, kind: NonNullable<ReturnType<typeof attachmentPreview>>["kind"], address: string) {
+    const copy = this.copy();
+    this.releasePlayback();
+    this.previewing = { name, address };
+    const stage = this.element("attachment-preview");
+    const note = this.element("attachment-preview-note");
+    const unsupported = () => { note.textContent = copy.unsupported; };
+    note.textContent = "";
+    this.element("voice-message-title").textContent = name;
+    this.dialog().classList.toggle("visual", kind !== "audio");
+    this.audio().hidden = kind !== "audio";
+    if (kind === "audio") {
+      this.audio().onerror = unsupported;
+      this.audio().src = address;
+    } else if (kind === "image") {
+      const image = document.createElement("img");
+      image.alt = name;
+      image.onerror = unsupported;
+      image.src = address;
+      stage.append(image);
+    } else if (kind === "video") {
+      const video = document.createElement("video");
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "metadata";
+      video.onerror = unsupported;
+      video.src = address;
+      stage.append(video);
+    } else {
+      const document_ = document.createElement("object");
+      document_.type = "application/pdf";
+      document_.data = address;
+      document_.setAttribute("aria-label", name);
+      const fallback = document.createElement("p");
+      fallback.textContent = copy.unsupported;
+      document_.append(fallback);
+      stage.append(document_);
+    }
+    if (!this.dialog().open) this.dialog().showModal();
   }
 
   private copy() {
@@ -120,6 +197,7 @@ export class AttachmentPanel {
   private input() { return this.element<HTMLInputElement>("attachment-file"); }
   private dialog() { return this.element<HTMLDialogElement>("voice-message"); }
   private audio() { return this.element<HTMLAudioElement>("voice-message-audio"); }
+  private previewDownload() { return this.element<HTMLButtonElement>("attachment-preview-download"); }
 
   private refresh() {
     const copy = this.copy();
@@ -133,6 +211,7 @@ export class AttachmentPanel {
     this.button("send").hidden = this.button("cancel").hidden = !this.draft || this.opening || !!this.recording;
     this.button("send").disabled = this.button("cancel").disabled = this.sending;
     this.element("voice-message-close").textContent = copy.close;
+    this.previewDownload().textContent = copy.download;
     this.element("attachment-status").textContent = this.sending ? copy.sending : this.opening ? copy.opening :
       this.recording ? copy.recording : this.notice ? copy[this.notice] : this.draft?.name ?? "";
   }
@@ -220,12 +299,18 @@ export class AttachmentPanel {
   }
 
   private releasePlayback() {
-    if (!this.playback) return;
+    this.previewing = undefined;
     this.audio().pause();
+    this.audio().onerror = null;
     this.audio().removeAttribute("src");
     this.audio().load();
-    URL.revokeObjectURL(this.playback);
-    this.playback = undefined;
+    this.element("attachment-preview").replaceChildren();
+  }
+
+  private releaseContents() {
+    const contents = [...this.contents.values()];
+    this.contents.clear();
+    for (const content of contents) content.then((address) => URL.revokeObjectURL(address), () => undefined);
   }
 
   private resetRoom() {
@@ -237,5 +322,6 @@ export class AttachmentPanel {
     this.notice = undefined;
     if (this.dialog().open) this.dialog().close();
     this.releasePlayback();
+    this.releaseContents();
   }
 }
