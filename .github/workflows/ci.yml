@@ -190,6 +190,7 @@ jobs:
           MYSQL_USER: im_test
           MYSQL_PASSWORD: im_test_password
           MYSQL_ROOT_PASSWORD: im_test_root_password
+          MYSQL_ROOT_HOST: '%'
         ports:
           - 3306/tcp
         options: >-
@@ -269,6 +270,28 @@ jobs:
           timeout 30 bash -c 'until "$IM_TEST_REDIS_CLI" -p 17303 INFO replication | grep -q "master_link_status:up"; do sleep 1; done'
           export IM_TEST_REDIS_FAILOVER_PORT=17303
           npm --prefix web run test:cluster
+      - name: Rehearse MySQL backup and restore
+        shell: bash
+        env:
+          IM_TEST_BINARY: ${{ runner.temp }}/7link-im
+          IM_TEST_MYSQL_PORT: ${{ job.services.mysql.ports['3306'] }}
+          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
+          MYSQL_PWD: im_test_root_password
+        run: |
+          for client in mysql mysqldump; do
+            printf '%s\n' '#!/usr/bin/env bash' \
+              "exec docker run --rm --network host --env MYSQL_PWD -i mysql:8.4 $client \"\$@\"" \
+              > "$RUNNER_TEMP/$client"
+            chmod +x "$RUNNER_TEMP/$client"
+          done
+          export IM_TEST_MYSQL_CLI="$RUNNER_TEMP/mysql"
+          export IM_TEST_MYSQLDUMP_CLI="$RUNNER_TEMP/mysqldump"
+          node web/test/restore.mjs | tee mysql-restore-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mysql-restore-report
+          path: mysql-restore-report.txt
+          if-no-files-found: error
 
   release-version:
     if: github.ref_type == 'tag'
@@ -338,7 +361,7 @@ jobs:
           cp "$(find artifacts/android -type f -name sdk-release.aar)" release/mercury-android-sdk.aar
           cp "$(find artifacts/android -type f -name demo-debug.apk)" release/mercury-android-demo.apk
           cp "$(find artifacts/android -type f -name demo-debug-androidTest.apk)" release/mercury-android-demo-tests.apk
-          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report
+          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report
           tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
           (cd release && sha256sum * > SHA256SUMS)
