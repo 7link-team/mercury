@@ -151,7 +151,7 @@ func authorize(api huma.API, s *Service) {
 			return
 		}
 		ctx.SetHeader("Cache-Control", "no-store")
-		if ctx.Operation().OperationID == "openRequesterSession" {
+		if _, requesterKey := ctx.Operation().Security[0]["requesterKey"]; requesterKey {
 			next(ctx)
 			return
 		}

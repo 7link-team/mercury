@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -66,38 +67,60 @@ type requesterIdentity struct {
 	QueueID string `json:"queue_id,omitempty" maxLength:"36"`
 }
 
+type requesterSessionInput struct {
+	Slug          string `path:"slug" maxLength:"63"`
+	Authorization string `header:"Authorization" maxLength:"263"`
+	Body          requesterIdentity
+}
+
 func (s *Service) registerRequesterSessions(api huma.API) {
 	huma.Register(api, huma.Operation{
 		Method: http.MethodPost, Path: "/v1/tenants/{slug}/requester-sessions",
 		OperationID: "openRequesterSession", MaxBodyBytes: 2048, Errors: []int{400, 401, 404},
 		Security: []map[string][]string{{"requesterKey": {}}},
-	}, func(ctx context.Context, in *struct {
-		Slug          string `path:"slug" maxLength:"63"`
-		Authorization string `header:"Authorization" maxLength:"263"`
-		Body          requesterIdentity
-	}) (*response[Session], error) {
+	}, func(ctx context.Context, in *requesterSessionInput) (*response[Session], error) {
 		return respond(s.openRequesterSession(ctx, in.Slug, in.Authorization, in.Body))
+	})
+	huma.Register(api, huma.Operation{
+		Method: http.MethodPost, Path: "/v1/tenants/{slug}/requester-sessions/revoke",
+		OperationID: "revokeRequesterSessions", MaxBodyBytes: 2048, Errors: []int{400, 401, 404},
+		Security: []map[string][]string{{"requesterKey": {}}},
+	}, func(ctx context.Context, in *requesterSessionInput) (*response[completedAction], error) {
+		err := s.revokeRequesterSessions(ctx, in.Slug, in.Authorization, in.Body)
+		return respond(completedAction{Completed: err == nil}, err)
 	})
 }
 
-func (s *Service) openRequesterSession(ctx context.Context, slug, authorization string, identity requesterIdentity) (Session, error) {
+func (s *Service) requesterAuthorization(slug, authorization string) (requesterPolicy, bool) {
 	policy, configured := s.requesterPolicies[slug]
 	scheme, secret, present := strings.Cut(authorization, " ")
 	supplied := sha256.Sum256([]byte(secret))
-	if !configured || !present || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(policy.key[:], supplied[:]) != 1 {
-		return Session{}, ErrUnauthorized
-	}
-	if policy.requireQueue && identity.QueueID == "" {
-		return Session{}, ErrInvalid
-	}
+	return policy, configured && present && strings.EqualFold(scheme, "Bearer") &&
+		subtle.ConstantTimeCompare(policy.key[:], supplied[:]) == 1
+}
+
+func (identity requesterIdentity) subjectKey() ([32]byte, error) {
 	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 ||
 		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unicode.IsControl) >= 0) ||
 		identity.Kind == "customer" && identity.Shop != "" ||
-		(identity.Kind != "customer" && identity.Kind != "merchant") ||
-		(identity.QueueID != "" && !keyPattern.MatchString(identity.QueueID)) {
+		(identity.Kind != "customer" && identity.Kind != "merchant") {
+		return [32]byte{}, ErrInvalid
+	}
+	return sha256.Sum256([]byte(identity.Shop + "\x00" + identity.Subject)), nil
+}
+
+func (s *Service) openRequesterSession(ctx context.Context, slug, authorization string, identity requesterIdentity) (Session, error) {
+	policy, authorized := s.requesterAuthorization(slug, authorization)
+	if !authorized {
+		return Session{}, ErrUnauthorized
+	}
+	if (policy.requireQueue && identity.QueueID == "") || (identity.QueueID != "" && !keyPattern.MatchString(identity.QueueID)) {
 		return Session{}, ErrInvalid
 	}
-	subjectKey := sha256.Sum256([]byte(identity.Shop + "\x00" + identity.Subject))
+	subjectKey, err := identity.subjectKey()
+	if err != nil {
+		return Session{}, err
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -141,4 +164,39 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 		return Session{}, err
 	}
 	return session, nil
+}
+
+func (s *Service) revokeRequesterSessions(ctx context.Context, slug, authorization string, identity requesterIdentity) error {
+	if _, authorized := s.requesterAuthorization(slug, authorization); !authorized {
+		return ErrUnauthorized
+	}
+	if identity.QueueID != "" {
+		return ErrInvalid
+	}
+	key, err := identity.subjectKey()
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var tenantID, actorID string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
+		return lookupError(err)
+	}
+	// Issuance also locks this identity before writing a session.
+	err = tx.QueryRowContext(ctx, `SELECT actor_id FROM requester_identities
+		WHERE tenant_id = ? AND kind = ? AND subject_key = ? FOR UPDATE`, tenantID, identity.Kind, key[:]).Scan(&actorID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?", tenantID, actorID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

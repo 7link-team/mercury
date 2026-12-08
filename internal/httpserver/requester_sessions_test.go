@@ -196,4 +196,22 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 			t.Fatalf("unexpected message history: %+v", history)
 		}
 	}
+	revoke := "/v1/tenants/" + platformTenant + "/requester-sessions/revoke"
+	anotherDevice := exchange(platformTenant, platformKey, withQueue(merchant, merchantQueue), 200)
+	check("POST", revoke, merchantKey, merchant, 401, nil)
+	check("POST", revoke, platformMerchant.Token, merchant, 401, nil)
+	check("POST", revoke, platformKey, withQueue(merchant, merchantQueue), 400, nil)
+	check("GET", "/v1/session", anotherDevice.Token, "", 200, nil)
+	check("POST", revoke, platformKey, merchant, 200, nil)
+	check("POST", revoke, platformKey, merchant, 200, nil)
+	check("POST", revoke, platformKey, `{"kind":"customer","subject":"unseen"}`, 200, nil)
+	check("GET", "/v1/session", platformMerchant.Token, "", 401, nil)
+	check("GET", "/v1/session", anotherDevice.Token, "", 401, nil)
+	check("GET", "/v1/session", otherShop.Token, "", 200, nil)
+	check("GET", "/v1/session", platformCustomer.Token, "", 200, nil)
+	restored := exchange(platformTenant, platformKey, withQueue(merchant, merchantQueue), 200)
+	check("GET", "/v1/conversations", restored.Token, "", 200, &conversations)
+	if restored.ActorID != platformMerchant.ActorID || len(conversations) != 2 {
+		t.Fatalf("restored member has unexpected conversation history: %+v", conversations)
+	}
 }
