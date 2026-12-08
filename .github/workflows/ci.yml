@@ -374,7 +374,12 @@ jobs:
       - name: Verify published image
         env:
           IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.ref_name }}
-        run: docker buildx imagetools inspect "$IMAGE"
+        shell: bash
+        run: |
+          docker buildx imagetools inspect "$IMAGE" --raw | jq -e '
+            [.manifests[].platform | select(.os == "linux") | .architecture]
+            | unique == ["amd64", "arm64"]
+          '
 
   github-release:
     if: github.ref_type == 'tag'
@@ -404,9 +409,10 @@ jobs:
           tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
           (cd release && sha256sum * > SHA256SUMS)
-      - name: Publish GitHub Release
+      - name: Upload and verify GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           cat > release-notes.md <<EOF
           ## Container images
@@ -424,4 +430,10 @@ jobs:
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Mercury $GITHUB_REF_NAME" --notes-file release-notes.md
           fi
           gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          download="$(mktemp -d)"
+          gh release download "$GITHUB_REF_NAME" --dir "$download"
+          diff -q release/SHA256SUMS "$download/SHA256SUMS"
+          (cd "$download" && sha256sum --check SHA256SUMS)
           gh release edit "$GITHUB_REF_NAME" --draft=false
+          gh release view "$GITHUB_REF_NAME" --json isDraft,tagName \
+            | jq -e --arg tag "$GITHUB_REF_NAME" '.tagName == $tag and .isDraft == false'
