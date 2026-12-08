@@ -1,0 +1,159 @@
+package support
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+func enabledAgent(ctx context.Context, tx *sql.Tx, tenant, id string) error {
+	var enabled bool
+	err := tx.QueryRowContext(ctx, `SELECT enabled FROM actors
+		WHERE tenant_id = ? AND id = ? AND role = 'agent' FOR UPDATE`, tenant, id).Scan(&enabled)
+	if err != nil {
+		return lookupError(err)
+	}
+	if !enabled {
+		return ErrConflict
+	}
+	return nil
+}
+
+func (s *Service) transfer(ctx context.Context, caller actor, room, target string) (Conversation, error) {
+	if caller.role != "agent" {
+		return Conversation{}, ErrForbidden
+	}
+	if target == caller.id {
+		return Conversation{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Conversation{}, err
+	}
+	defer tx.Rollback()
+	if err := enabledAgent(ctx, tx, caller.tenantID, target); err != nil {
+		return Conversation{}, err
+	}
+	conversation, err := lockConversation(ctx, tx, caller, room)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if !conversation.readableBy(caller) {
+		return Conversation{}, ErrNotFound
+	}
+	if conversation.ClosedAt != nil {
+		return Conversation{}, ErrConflict
+	}
+	if err := queueAccess(ctx, tx, caller.tenantID, conversation.QueueID, target); err != nil {
+		return Conversation{}, err
+	}
+
+	if err := availableCapacity(ctx, tx, caller.tenantID, target); err != nil {
+		return Conversation{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_id = ? WHERE tenant_id = ? AND id = ?`, target, caller.tenantID, room)
+	if err != nil {
+		return Conversation{}, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO conversation_transfers
+		(tenant_id, conversation_id, from_agent_id, to_agent_id) VALUES (?, ?, ?, ?)`, caller.tenantID, room, caller.id, target)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if err := endRoomCalls(ctx, tx, caller.tenantID, room); err != nil {
+		return Conversation{}, err
+	}
+	if err := s.notify(ctx, tx, actorChannel(caller.tenantID, conversation.RequesterID),
+		actorChannel(caller.tenantID, caller.id), actorChannel(caller.tenantID, target)); err != nil {
+		return Conversation{}, err
+	}
+	conversation.AgentID = target
+	return conversation, tx.Commit()
+}
+
+func (s *Service) closeConversation(ctx context.Context, caller actor, room string) (Conversation, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Conversation{}, err
+	}
+	defer tx.Rollback()
+	conversation, err := lockConversation(ctx, tx, caller, room)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if !conversation.readableBy(caller) {
+		return Conversation{}, ErrNotFound
+	}
+	if conversation.ClosedAt != nil {
+		return conversation, nil
+	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at = ?, closed_by = ? WHERE tenant_id = ? AND id = ?`,
+		now, caller.id, caller.tenantID, room)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if err := endRoomCalls(ctx, tx, caller.tenantID, room); err != nil {
+		return Conversation{}, err
+	}
+	channel := queueChannel(caller.tenantID)
+	if conversation.AgentID != "" {
+		channel = actorChannel(caller.tenantID, conversation.AgentID)
+	}
+	if err := s.notify(ctx, tx, actorChannel(caller.tenantID, conversation.RequesterID), channel); err != nil {
+		return Conversation{}, err
+	}
+	conversation.ClosedAt, conversation.ClosedBy = &now, caller.id
+	return conversation, tx.Commit()
+}
+
+func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant, room string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE calls SET state = 'ended', deadline = CURRENT_TIMESTAMP(6)
+		WHERE tenant_id = ? AND active_conversation = ?`, tenant, room)
+	return err
+}
+
+type TransferTarget struct {
+	ID    string `json:"id"`
+	Login string `json:"login"`
+}
+
+func (s *Service) transferTargets(ctx context.Context, caller actor, after, room string) ([]TransferTarget, error) {
+	if caller.role != "agent" {
+		return nil, ErrForbidden
+	}
+	queue := ""
+	if room != "" {
+		c, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM conversations WHERE tenant_id=? AND id=?`, caller.tenantID, room))
+		if err != nil {
+			return nil, err
+		}
+		if !c.readableBy(caller) || c.ClosedAt != nil {
+			return nil, ErrNotFound
+		}
+		queue = c.QueueID
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name FROM actors AS a
+		JOIN staff_accounts AS sa ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+		WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND a.id <> ? AND sa.login_name > ?
+		AND (? = '' OR EXISTS (SELECT 1 FROM support_queue_members AS m
+			WHERE m.tenant_id=a.tenant_id AND m.agent_id=a.id AND m.queue_id=?))
+		ORDER BY sa.login_name LIMIT 100`, caller.tenantID, caller.id, after, queue, queue)
+	if err != nil {
+		return nil, err
+	}
+	return scanTransferTargets(rows)
+}
+
+func scanTransferTargets(rows *sql.Rows) ([]TransferTarget, error) {
+	defer rows.Close()
+	targets := make([]TransferTarget, 0)
+	for rows.Next() {
+		var target TransferTarget
+		if err := rows.Scan(&target.ID, &target.Login); err != nil {
+			return nil, err
+		}
+		targets = append(targets, target)
+	}
+	return targets, rows.Err()
+}

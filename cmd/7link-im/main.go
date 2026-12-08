@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"sevenlink.im/internal/httpserver"
+	"sevenlink.im/internal/realtime"
+	"sevenlink.im/internal/rtc"
+	"sevenlink.im/internal/storage"
+	"sevenlink.im/internal/support"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if err := command(ctx, os.Args[1:], logger); err != nil {
+		logger.Error("command failed", "error", err)
+		os.Exit(1)
+	}
+}
+
+func command(ctx context.Context, args []string, logger *slog.Logger) error {
+	if len(args) == 0 {
+		return run(ctx, os.Getenv("IM_HTTP_ADDR"), logger)
+	}
+	if len(args) == 1 && args[0] == "migrate" {
+		migrationCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		return storage.Migrate(migrationCtx, os.Getenv("IM_MYSQL_DSN"))
+	}
+	if len(args) == 3 && args[0] == "provision" {
+		db, err := storage.Open(os.Getenv("IM_MYSQL_DSN"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		provisionCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		session, err := support.New(db).Provision(provisionCtx, args[1], args[2])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(session)
+	}
+	if len(args) == 4 && args[0] == "bootstrap-admin" {
+		db, err := storage.Open(os.Getenv("IM_MYSQL_DSN"))
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		setupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return support.New(db).BootstrapAdmin(setupCtx, args[1], args[2], args[3], os.Getenv("IM_BOOTSTRAP_PASSWORD"))
+	}
+	return fmt.Errorf("usage: 7link-im [migrate | provision <tenant-slug> <name> | bootstrap-admin <tenant-slug> <name> <login>]")
+}
+
+func run(ctx context.Context, address string, logger *slog.Logger) error {
+	if address == "" {
+		address = "127.0.0.1:8080"
+	}
+	var chat *support.Service
+	var websocket http.Handler
+	var settings httpserver.ServerOptions
+	var database, outbox *sql.DB
+	var connections func() int
+	probes := make(map[string]func(context.Context) error)
+	objectEndpoint := os.Getenv("IM_S3_ENDPOINT")
+	if objectEndpoint != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_S3_ENDPOINT")
+	}
+	pushConfig := os.Getenv("IM_PUSH_CONFIG")
+	if pushConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_PUSH_CONFIG")
+	}
+	mailConfig := os.Getenv("IM_MAIL_CONFIG")
+	if mailConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_MAIL_CONFIG")
+	}
+	rtcConfig := os.Getenv("IM_RTC_CONFIG")
+	if rtcConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_RTC_CONFIG")
+	}
+	redisURL := os.Getenv("IM_REDIS_URL")
+	if redisURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_REDIS_URL")
+	}
+	if dsn := os.Getenv("IM_MYSQL_DSN"); dsn != "" {
+		db, err := storage.Open(dsn)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err = db.PingContext(probeCtx)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("connect MySQL: %w", err)
+		}
+		database = db
+		settings.Ready = db.PingContext
+		probes["mysql"] = db.PingContext
+		chat = support.New(db)
+		if redisURL != "" {
+			chat = support.NewWithRealtime(db)
+			prefix := os.Getenv("IM_REDIS_PREFIX")
+			if prefix == "" {
+				prefix = "7link-im"
+			}
+			broker, err := realtime.Open(redisURL, prefix, chat.RealtimeIdentity)
+			if err != nil {
+				return fmt.Errorf("connect realtime broker: %w", err)
+			}
+			dispatchCtx, cancelDispatch := context.WithCancel(ctx)
+			dispatchDone := make(chan struct{})
+			go func() {
+				defer close(dispatchDone)
+				broker.Dispatch(dispatchCtx, db, logger)
+			}()
+			defer func() {
+				cancelDispatch()
+				<-dispatchDone
+				closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := broker.Close(closeCtx); err != nil {
+					logger.Warn("close realtime broker", "error", err)
+				}
+			}()
+			websocket = broker.Handler()
+			outbox = db
+			connections = broker.Connections
+			probes["redis"] = broker.Probe
+		}
+		if mailConfig != "" {
+			file, err := os.Open(mailConfig)
+			if err != nil {
+				return fmt.Errorf("open mail configuration: %w", err)
+			}
+			err = chat.ConfigureInboundEmail(file)
+			file.Close()
+			if err != nil {
+				return fmt.Errorf("load mail configuration: %w", err)
+			}
+			mailCtx, stopMail := context.WithCancel(ctx)
+			mailDone := make(chan struct{})
+			go func() { defer close(mailDone); chat.DeliverEmail(mailCtx, logger) }()
+			defer func() { stopMail(); <-mailDone }()
+		}
+		if pushConfig != "" {
+			file, err := os.Open(pushConfig)
+			if err != nil {
+				return fmt.Errorf("open push configuration: %w", err)
+			}
+			err = chat.LoadPushConfig(ctx, file)
+			file.Close()
+			if err != nil {
+				return fmt.Errorf("load push configuration: %w", err)
+			}
+			pushCtx, stopPush := context.WithCancel(ctx)
+			pushDone := make(chan struct{})
+			go func() { defer close(pushDone); chat.DeliverPush(pushCtx, logger) }()
+			defer func() { stopPush(); <-pushDone }()
+		}
+		addresses, err := support.ParseTrustedProxies(os.Getenv("IM_TRUSTED_PROXY_CIDRS"))
+		if err != nil {
+			return err
+		}
+		chat.ConfigureClientAddresses(addresses)
+		if rtcConfig != "" {
+			file, err := os.Open(rtcConfig)
+			if err != nil {
+				return fmt.Errorf("open RTC configuration: %w", err)
+			}
+			registry, err := rtc.DecodeConfig(file)
+			file.Close()
+			if err != nil {
+				return fmt.Errorf("load RTC configuration: %w", err)
+			}
+			chat.ConfigureRTC(registry)
+		}
+		if objectEndpoint != "" {
+			objects, err := storage.OpenObjects(objectEndpoint, os.Getenv("IM_S3_BUCKET"), os.Getenv("IM_S3_REGION"),
+				os.Getenv("IM_S3_ACCESS_KEY"), os.Getenv("IM_S3_SECRET_KEY"), os.Getenv("IM_S3_SESSION_TOKEN"))
+			if err != nil {
+				return fmt.Errorf("configure attachment storage: %w", err)
+			}
+			chat.ConfigureAttachments(objects)
+			probes["s3"] = objects.Probe
+			cleanupCtx, stopCleanup := context.WithCancel(ctx)
+			cleanupDone := make(chan struct{})
+			go func() {
+				defer close(cleanupDone)
+				chat.CleanAttachments(cleanupCtx, logger)
+			}()
+			defer func() {
+				stopCleanup()
+				<-cleanupDone
+			}()
+		}
+		slaCtx, stopSLA := context.WithCancel(ctx)
+		slaDone := make(chan struct{})
+		go func() {
+			defer close(slaDone)
+			chat.EscalateOverdue(slaCtx, logger)
+		}()
+		defer func() {
+			stopSLA()
+			<-slaDone
+		}()
+
+		routingCtx, stopRouting := context.WithCancel(ctx)
+		routingDone := make(chan struct{})
+		go func() {
+			defer close(routingDone)
+			chat.AssignWaiting(routingCtx, logger)
+		}()
+		defer func() {
+			stopRouting()
+			<-routingDone
+		}()
+	}
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", address, err)
+	}
+	defer listener.Close()
+
+	if monitorAddr := os.Getenv("IM_METRICS_ADDR"); monitorAddr != "" {
+		monitorListener, err := net.Listen("tcp", monitorAddr)
+		if err != nil {
+			return fmt.Errorf("listen for metrics: %w", err)
+		}
+		defer monitorListener.Close()
+		monitor := httpserver.NewMonitor(database, connections)
+		settings.Monitor = monitor
+		monitorCtx, stop := context.WithCancel(ctx)
+		samplingDone := make(chan struct{})
+		go func() {
+			defer close(samplingDone)
+			monitor.Sample(monitorCtx, probes, outbox)
+		}()
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", monitor.Handler())
+		metricsServer := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, WriteTimeout: 8 * time.Second}
+		go func() {
+			if err := metricsServer.Serve(monitorListener); err != nil && err != http.ErrServerClosed {
+				logger.Error("metrics listener failed", "error", err)
+			}
+		}()
+		defer func() {
+			stop()
+			_ = metricsServer.Close()
+			<-samplingDone
+		}()
+		logger.Info("Metrics server listening", "metrics_address", monitorListener.Addr().String())
+	}
+
+	logger.Info("HTTP server listening", "address", listener.Addr().String())
+	return httpserver.Serve(ctx, listener, chat, websocket, settings)
+}

@@ -1,0 +1,317 @@
+package support
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"time"
+)
+
+type Conversation struct {
+	ID           string     `json:"id"`
+	Subject      string     `json:"subject"`
+	RequesterID  string     `json:"requester_id"`
+	AgentID      string     `json:"agent_id"`
+	LastSequence int64      `json:"last_sequence"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+	ClosedBy     string     `json:"closed_by,omitempty"`
+	QueueID      string     `json:"queue_id,omitempty"`
+}
+
+type Message struct {
+	Sequence      int64       `json:"sequence"`
+	AuthorID      string      `json:"author_id"`
+	Body          string      `json:"body"`
+	CreatedAt     time.Time   `json:"created_at"`
+	Attachment    *Attachment `json:"attachment,omitempty"`
+	EmailDelivery string      `json:"email_delivery,omitempty" enum:"queued,accepted,failed"`
+}
+
+func (c Conversation) readableBy(caller actor) bool {
+	return caller.role == "guest" && c.RequesterID == caller.id ||
+		caller.role == "agent" && c.AgentID == caller.id
+}
+
+const conversationColumns = `id, subject, requester_id, COALESCE(agent_id, ''), last_seq, created_at, closed_at, COALESCE(closed_by, ''), COALESCE(queue_id, '')`
+
+type scanner interface{ Scan(...any) error }
+
+func scanConversation(row scanner) (Conversation, error) {
+	var c Conversation
+	err := row.Scan(&c.ID, &c.Subject, &c.RequesterID, &c.AgentID, &c.LastSequence, &c.CreatedAt, &c.ClosedAt, &c.ClosedBy, &c.QueueID)
+	return c, lookupError(err)
+}
+
+func (s *Service) create(ctx context.Context, caller actor, key, subject, queue string) (Conversation, error) {
+	if caller.role != "guest" {
+		return Conversation{}, ErrForbidden
+	}
+	if !validText(subject, 160) || !keyPattern.MatchString(key) {
+		return Conversation{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Conversation{}, err
+	}
+	defer tx.Rollback()
+	conversation, inserted, err := createConversationTx(ctx, tx, caller, key, subject, queue)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if inserted {
+		if err := s.notify(ctx, tx, queueChannel(caller.tenantID), actorChannel(caller.tenantID, caller.id)); err != nil {
+			return Conversation{}, err
+		}
+	}
+	return conversation, tx.Commit()
+}
+
+func createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, subject, queue string) (Conversation, bool, error) {
+	if queue != "" {
+		if err := queueExists(ctx, tx, caller.tenantID, queue); err != nil {
+			return Conversation{}, false, err
+		}
+	}
+	policy, now, err := ticketSLAPolicy(ctx, tx, caller.tenantID, queue)
+	if err != nil {
+		return Conversation{}, false, err
+	}
+	due, err := policy.BusinessHours.deadline(now, policy.FirstResponseMinutes)
+	if err != nil {
+		return Conversation{}, false, err
+	}
+	result, err := tx.ExecContext(ctx, `INSERT INTO conversations (tenant_id, id, requester_id, request_key, subject, queue_id, created_at, first_response_due_at)
+		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
+        ON DUPLICATE KEY UPDATE id = id`, caller.tenantID, rand.Text(), caller.id, key, subject, queue, now, due)
+	if err != nil {
+		return Conversation{}, false, err
+	}
+	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+`
+		FROM conversations WHERE tenant_id = ? AND requester_id = ? AND request_key = ?`, caller.tenantID, caller.id, key))
+	if err != nil {
+		return Conversation{}, false, err
+	}
+	if conversation.Subject != subject || conversation.QueueID != queue {
+		return Conversation{}, false, ErrConflict
+	}
+	inserted, err := result.RowsAffected()
+	return conversation, inserted == 1, err
+}
+
+func (s *Service) list(ctx context.Context, caller actor) ([]Conversation, error) {
+	page, err := s.inbox(ctx, caller, "", "", 100)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Conversation, 0, len(page.Items))
+	for _, item := range page.Items {
+		result = append(result, item.Conversation)
+	}
+	return result, nil
+}
+
+func lockConversation(ctx context.Context, tx *sql.Tx, caller actor, id string) (Conversation, error) {
+	return scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+`
+		FROM conversations WHERE tenant_id = ? AND id = ? FOR UPDATE`, caller.tenantID, id))
+}
+
+func (s *Service) claim(ctx context.Context, caller actor, id string) (Conversation, error) {
+	if caller.role != "agent" {
+		return Conversation{}, ErrForbidden
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Conversation{}, err
+	}
+	defer tx.Rollback()
+	if err := enabledAgent(ctx, tx, caller.tenantID, caller.id); err != nil {
+		return Conversation{}, err
+	}
+	conversation, err := lockConversation(ctx, tx, caller, id)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if conversation.AgentID != caller.id {
+		if err := queueAccess(ctx, tx, caller.tenantID, conversation.QueueID, caller.id); err != nil {
+			return Conversation{}, err
+		}
+	}
+	if conversation.ClosedAt != nil {
+		return Conversation{}, ErrConflict
+	}
+	if conversation.AgentID == caller.id {
+		return conversation, nil
+	}
+	if conversation.AgentID != "" {
+		return Conversation{}, ErrConflict
+	}
+	if err := availableCapacity(ctx, tx, caller.tenantID, caller.id); err != nil {
+		return Conversation{}, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET agent_id = ?, first_assigned_at = COALESCE(first_assigned_at, UTC_TIMESTAMP(6))
+        WHERE tenant_id = ? AND id = ?`, caller.id, caller.tenantID, id)
+	if err != nil {
+		return Conversation{}, err
+	}
+	if err := s.notify(ctx, tx, queueChannel(caller.tenantID), actorChannel(caller.tenantID, conversation.RequesterID)); err != nil {
+		return Conversation{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Conversation{}, err
+	}
+	conversation.AgentID = caller.id
+	return conversation, nil
+}
+
+func (s *Service) send(ctx context.Context, caller actor, id, key, text string) (Message, error) {
+	if !validText(text, 4000) || !keyPattern.MatchString(key) {
+		return Message{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	defer tx.Rollback()
+	message, err := s.appendMessage(ctx, tx, caller, id, key, text, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	return message, tx.Commit()
+}
+
+const messageColumns = `m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, '')`
+
+const messagesWithAttachments = ` FROM messages m LEFT JOIN conversation_attachments a
+    ON a.tenant_id = m.tenant_id AND a.conversation_id = m.conversation_id AND a.message_seq = m.seq
+	LEFT JOIN outbound_email_messages o ON o.tenant_id = m.tenant_id AND o.conversation_id = m.conversation_id AND o.message_seq = m.seq`
+
+func scanMessage(row scanner) (Message, []byte, error) {
+	var message Message
+	var name, kind, mediaType sql.NullString
+	var size sql.NullInt64
+	var digest []byte
+	err := row.Scan(&message.Sequence, &message.AuthorID, &message.Body, &message.CreatedAt,
+		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery)
+	if err == nil && name.Valid {
+		message.Attachment = &Attachment{Name: name.String, Kind: kind.String, MediaType: mediaType.String, Size: int(size.Int64)}
+	}
+	return message, digest, err
+}
+
+func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id, key, text string, attachment *stagedAttachment) (Message, error) {
+	message, digest, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+messagesWithAttachments+`
+        WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.author_id = ? AND m.request_key = ?`, caller.tenantID, id, caller.id, key))
+	if err == nil {
+		if message.Body != text || (attachment == nil) != (message.Attachment == nil) {
+			return Message{}, ErrConflict
+		}
+		if attachment != nil && (*message.Attachment != attachment.Attachment || !bytes.Equal(digest, attachment.digest[:])) {
+			return Message{}, ErrConflict
+		}
+	}
+	return message, err
+}
+
+func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, id, key, text string, attachment *stagedAttachment) (Message, error) {
+	conversation, err := lockConversation(ctx, tx, caller, id)
+	if err != nil {
+		return Message{}, err
+	}
+	if !conversation.readableBy(caller) {
+		return Message{}, ErrNotFound
+	}
+	message, err := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return message, err
+	}
+	if conversation.ClosedAt != nil {
+		return Message{}, ErrConflict
+	}
+	var mailbox Mailbox
+	if caller.role == "agent" {
+		mailbox, err = s.outboundMailbox(ctx, tx, caller.tenantID, id, attachment != nil)
+		if err != nil {
+			return Message{}, err
+		}
+	}
+	seq := conversation.LastSequence + 1
+	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, author_id, request_key, body)
+		VALUES (?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, caller.id, key, text)
+	if err != nil {
+		return Message{}, err
+	}
+	if attachment != nil {
+		_, err := tx.ExecContext(ctx, `UPDATE conversation_attachments SET message_seq = ? WHERE object_id = ?`, seq, attachment.objectID)
+		if err != nil {
+			return Message{}, err
+		}
+		message.Attachment = &attachment.Attachment
+	}
+	err = tx.QueryRowContext(ctx, `SELECT created_at FROM messages WHERE tenant_id = ? AND conversation_id = ? AND seq = ?`,
+		caller.tenantID, id, seq).Scan(&message.CreatedAt)
+	if err != nil {
+		return Message{}, err
+	}
+	if mailbox.Outbound != nil {
+		if err := queueEmailReply(ctx, tx, caller.tenantID, id, seq, mailbox); err != nil {
+			return Message{}, err
+		}
+		message.EmailDelivery = "queued"
+	}
+	firstResponse := caller.role == "agent"
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET last_seq = ?,
+        first_response_seq = IF(? AND first_response_at IS NULL, ?, first_response_seq),
+        first_response_at = IF(? AND first_response_at IS NULL, ?, first_response_at)
+        WHERE tenant_id = ? AND id = ?`, seq, firstResponse, seq, firstResponse, message.CreatedAt, caller.tenantID, id)
+	if err != nil {
+		return Message{}, err
+	}
+	channels := []string{actorChannel(caller.tenantID, conversation.RequesterID)}
+	if conversation.AgentID != "" {
+		channels = append(channels, actorChannel(caller.tenantID, conversation.AgentID))
+	} else {
+		channels = append(channels, queueChannel(caller.tenantID))
+	}
+	if err := s.notify(ctx, tx, channels...); err != nil {
+		return Message{}, err
+	}
+	if err := s.queueMessagePush(ctx, tx, caller, conversation, seq); err != nil {
+		return Message{}, err
+	}
+	message.Sequence, message.AuthorID, message.Body = seq, caller.id, text
+	return message, nil
+}
+
+func (s *Service) history(ctx context.Context, caller actor, id string, after int64, limit int) ([]Message, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+`
+		FROM conversations WHERE tenant_id = ? AND id = ?`, caller.tenantID, id))
+	if err != nil {
+		return nil, err
+	}
+	if !conversation.readableBy(caller) {
+		return nil, ErrNotFound
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+messageColumns+messagesWithAttachments+`
+        WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.seq > ? ORDER BY m.seq LIMIT ?`, caller.tenantID, id, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	messages := make([]Message, 0)
+	for rows.Next() {
+		message, _, err := scanMessage(rows)
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, message)
+	}
+	return messages, rows.Err()
+}

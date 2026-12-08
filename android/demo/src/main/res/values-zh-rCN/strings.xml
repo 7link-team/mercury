@@ -1,0 +1,14 @@
+<resources>
+    <string name="im_incoming_call">客服来电</string>
+    <string name="im_new_message">新客服消息</string>
+    <string name="im_call_channel">客服来电</string>
+    <string name="im_message_channel">客服消息</string>
+    <string name="im_sign_out">退出登录</string>
+    <string name="im_enable_notifications">启用通知</string>
+    <string name="im_conversation_unavailable">此会话无法访问</string>
+    <string name="im_call_unavailable">来电已结束或已被处理</string>
+    <string name="im_firebase_unavailable">此版本尚未配置 Firebase</string>
+    <string name="im_notifications_failed">启用通知失败</string>
+    <string name="im_notifications_enabled">通知已启用</string>
+    <string name="im_notifications_denied">请在 Android 设置中允许通知以接收来电</string>
+</resources>

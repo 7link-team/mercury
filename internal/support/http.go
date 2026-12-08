@@ -1,0 +1,192 @@
+package support
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+	"sevenlink.im/internal/rtc"
+)
+
+type ConversationPath struct {
+	ID string `path:"id" maxLength:"36"`
+}
+type response[T any] struct{ Body T }
+
+func Register(api huma.API, s *Service) {
+	authorize(api, s)
+	s.protectPublicEndpoints(api)
+	api.OpenAPI().Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer"},
+	}
+	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/v1/tenants/{slug}/guest-sessions",
+		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 404, 429, 503}}, func(ctx context.Context, in *struct {
+		Slug string `path:"slug" maxLength:"63"`
+	}) (*response[Session], error) {
+		return respond(s.OpenGuest(ctx, in.Slug))
+	})
+	secured(api, "GET", "/v1/session", "getSession", func(_ context.Context, a actor, _ *struct{}) (SessionInfo, error) {
+		return SessionInfo{ActorID: a.id, Role: a.role, Admin: a.admin}, nil
+	})
+	secured(api, "GET", "/v1/conversations", "listConversations", func(ctx context.Context, a actor, _ *struct{}) ([]Conversation, error) {
+		return s.list(ctx, a)
+	})
+	secured(api, "GET", "/v1/conversations/page", "browseConversations", func(ctx context.Context, a actor, in *struct {
+		Query  string `query:"q" maxLength:"100"`
+		Cursor string `query:"cursor" maxLength:"150"`
+		Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"30"`
+	}) (InboxPage, error) {
+		return s.inbox(ctx, a, in.Query, in.Cursor, in.Limit)
+	})
+	secured(api, "PUT", "/v1/conversations/{id}/read", "markConversationRead", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+		Body struct {
+			Sequence int64 `json:"sequence" minimum:"1"`
+		}
+	}) (completedAction, error) {
+		err := s.readThrough(ctx, a, in.ID, in.Body.Sequence)
+		return completedAction{Completed: err == nil}, err
+	})
+	secured(api, "POST", "/v1/conversations", "createConversation", func(ctx context.Context, a actor, in *struct {
+		Body struct {
+			RequestKey string `json:"request_key" maxLength:"36"`
+			Subject    string `json:"subject" maxLength:"160"`
+			QueueID    string `json:"queue_id,omitempty" maxLength:"36"`
+		}
+	}) (Conversation, error) {
+		return s.create(ctx, a, in.Body.RequestKey, in.Body.Subject, in.Body.QueueID)
+	})
+	secured(api, "POST", "/v1/conversations/{id}/claim", "claimConversation", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+	}) (Conversation, error) {
+		return s.claim(ctx, a, in.ID)
+	})
+	secured(api, "POST", "/v1/conversations/{id}/messages", "sendMessage", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+		Body struct {
+			RequestKey string `json:"request_key" maxLength:"36"`
+			Body       string `json:"body" maxLength:"4000"`
+		}
+	}) (Message, error) {
+		return s.send(ctx, a, in.ID, in.Body.RequestKey, in.Body.Body)
+	})
+	secured(api, "GET", "/v1/conversations/{id}/messages", "listMessages", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+		After int64 `query:"after" minimum:"0"`
+		Limit int   `query:"limit" minimum:"1" maximum:"100" default:"50"`
+	}) ([]Message, error) {
+		return s.history(ctx, a, in.ID, in.After, in.Limit)
+	})
+	registerAttachments(api, s)
+	registerTickets(api, s)
+	registerCalls(api, s)
+	registerAccounts(api, s)
+	registerDevices(api, s)
+	registerQueues(api, s)
+	registerSchedules(api, s)
+	registerReports(api, s)
+	registerInboundEmail(api, s)
+	registerKnowledge(api, s)
+	secured(api, "GET", "/v1/routing", "getAgentRouting", func(ctx context.Context, caller actor, _ *struct{}) (AgentRouting, error) {
+		return s.agentRouting(ctx, caller)
+	})
+	secured(api, "PUT", "/v1/routing/availability", "markAgentAvailability", func(ctx context.Context, caller actor, in *struct {
+		Body struct {
+			Available bool `json:"available"`
+		}
+	}) (AgentRouting, error) {
+		return s.markAvailability(ctx, caller, in.Body.Available)
+	})
+	secured(api, "PUT", "/v1/staff/{id}/capacity", "setAgentCapacity", func(ctx context.Context, caller actor, in *struct {
+		ID   string `path:"id" maxLength:"36"`
+		Body struct {
+			Capacity int `json:"capacity" minimum:"1" maximum:"100"`
+		}
+	}) (completedAction, error) {
+		err := s.setAgentCapacity(ctx, caller, in.ID, in.Body.Capacity)
+		return completedAction{Completed: err == nil}, err
+	})
+	secured(api, "GET", "/v1/conversations/transfer-targets", "listTransferTargets", func(ctx context.Context, a actor, in *struct {
+		After string `query:"after" maxLength:"64"`
+		Room  string `query:"conversation_id" maxLength:"36"`
+	}) ([]TransferTarget, error) {
+		return s.transferTargets(ctx, a, in.After, in.Room)
+	})
+	secured(api, "POST", "/v1/conversations/{id}/transfer", "transferConversation", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+		Body struct {
+			AgentID string `json:"agent_id" maxLength:"36"`
+		}
+	}) (Conversation, error) {
+		return s.transfer(ctx, a, in.ID, in.Body.AgentID)
+	})
+	secured(api, "POST", "/v1/conversations/{id}/close", "closeConversation", func(ctx context.Context, a actor, in *ConversationPath) (Conversation, error) {
+		return s.closeConversation(ctx, a, in.ID)
+	})
+}
+
+func secured[I, O any](api huma.API, method, path, id string, handler func(context.Context, actor, *I) (O, error)) {
+	huma.Register(api, huma.Operation{Method: method, Path: path, OperationID: id, MaxBodyBytes: 32 * 1024,
+		Security: []map[string][]string{{"bearer": {}}},
+		Errors:   []int{400, 401, 403, 404, 409, 500, 503}},
+		func(ctx context.Context, in *I) (*response[O], error) {
+			caller, ok := ctx.Value(callerKey{}).(actor)
+			if !ok {
+				return nil, huma.Error401Unauthorized(ErrUnauthorized.Error())
+			}
+			return respond(handler(ctx, caller, in))
+		})
+}
+
+type callerKey struct{}
+
+func authorize(api huma.API, s *Service) {
+	api.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		if len(ctx.Operation().Security) == 0 {
+			next(ctx)
+			return
+		}
+		ctx.SetHeader("Cache-Control", "no-store")
+		caller, err := s.authenticate(ctx.Context(), ctx.Header("Authorization"))
+		if err != nil {
+			failure := httpError(err)
+			if failure.GetStatus() == 401 {
+				ctx.SetHeader("WWW-Authenticate", "Bearer")
+			}
+			_ = huma.WriteErr(api, ctx, failure.GetStatus(), failure.Error())
+			return
+		}
+		next(huma.WithContext(ctx, context.WithValue(ctx.Context(), callerKey{}, caller)))
+	})
+}
+
+func respond[T any](value T, err error) (*response[T], error) {
+	if err != nil {
+		return nil, httpError(err)
+	}
+	return &response[T]{Body: value}, nil
+}
+
+func httpError(err error) huma.StatusError {
+	switch {
+	case errors.Is(err, ErrInvalid):
+		return huma.Error400BadRequest(err.Error())
+	case errors.Is(err, ErrUnauthorized):
+		return huma.Error401Unauthorized(err.Error())
+	case errors.Is(err, ErrForbidden):
+		return huma.Error403Forbidden(err.Error())
+	case errors.Is(err, ErrNotFound):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable):
+		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, ErrAtCapacity):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, ErrConflict):
+		return huma.Error409Conflict(err.Error())
+	default:
+		slog.Error("support request failed", "error", err)
+		return huma.Error500InternalServerError("request failed")
+	}
+}

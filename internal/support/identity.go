@@ -1,0 +1,150 @@
+package support
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"sevenlink.im/internal/rtc"
+)
+
+var (
+	ErrNotFound     = errors.New("resource not found")
+	ErrUnauthorized = errors.New("invalid or expired session")
+	ErrForbidden    = errors.New("operation is not allowed")
+	ErrConflict     = errors.New("request conflicts with current state")
+	ErrInvalid      = errors.New("invalid input")
+	slugPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	keyPattern      = regexp.MustCompile(`^[A-Za-z0-9_-]{1,36}$`)
+)
+
+type Service struct {
+	push            map[string]PushProvider
+	mailboxes       map[string]Mailbox
+	db              *sql.DB
+	realtimeEnabled bool
+	rtc             *rtc.Registry
+	attachments     AttachmentStore
+	clientAddresses ClientAddresses
+}
+
+func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
+
+func New(db *sql.DB) *Service { return &Service{db: db} }
+
+func NewWithRealtime(db *sql.DB) *Service {
+	return &Service{db: db, realtimeEnabled: true}
+}
+
+// ConfigureRTC is called during service startup before serving requests.
+func (s *Service) ConfigureRTC(registry *rtc.Registry) { s.rtc = registry }
+
+type actor struct {
+	tenantID  string
+	id        string
+	role      string
+	admin     bool
+	expiresAt time.Time
+	tokenHash [32]byte
+}
+
+type SessionInfo struct {
+	ActorID string `json:"actor_id"`
+	Role    string `json:"role"`
+	Admin   bool   `json:"admin"`
+}
+
+type Session struct {
+	Token     string    `json:"token"`
+	ActorID   string    `json:"actor_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Service) Provision(ctx context.Context, slug, name string) (Session, error) {
+	name = strings.TrimSpace(name)
+	if !slugPattern.MatchString(slug) || !validText(name, 160) {
+		return Session{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO tenants (id, slug, display_name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, rand.Text(), slug, name)
+	if err != nil {
+		return Session{}, err
+	}
+	return createSession(ctx, tx, slug, "agent", 8*time.Hour)
+}
+
+func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
+	if !slugPattern.MatchString(slug) {
+		return Session{}, ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	return createSession(ctx, tx, slug, "guest", 24*time.Hour)
+}
+
+func createSession(ctx context.Context, tx *sql.Tx, slug, role string, lifetime time.Duration) (Session, error) {
+	var tenantID string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM tenants WHERE slug = ?`, slug).Scan(&tenantID)
+	if err != nil {
+		return Session{}, lookupError(err)
+	}
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return Session{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw[:])
+	hash := sha256.Sum256([]byte(token))
+	session := Session{Token: token, ActorID: rand.Text(), ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(lifetime)}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, ?)`, tenantID, session.ActorID, role); err != nil {
+		return Session{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at) VALUES (?, ?, ?, ?)`, hash[:], tenantID, session.ActorID, session.ExpiresAt); err != nil {
+		return Session{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+func (s *Service) authenticate(ctx context.Context, authorization string) (actor, error) {
+	scheme, token, ok := strings.Cut(authorization, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || len(token) != 43 {
+		return actor{}, ErrUnauthorized
+	}
+	hash := sha256.Sum256([]byte(token))
+	caller := actor{tokenHash: hash}
+	err := s.db.QueryRowContext(ctx, `SELECT a.tenant_id, a.id, a.role, a.is_admin, t.expires_at FROM chat_sessions AS t
+		JOIN actors AS a ON a.tenant_id = t.tenant_id AND a.id = t.actor_id
+		WHERE t.token_hash = ? AND a.enabled AND t.expires_at > CURRENT_TIMESTAMP`, hash[:]).
+		Scan(&caller.tenantID, &caller.id, &caller.role, &caller.admin, &caller.expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrUnauthorized
+	}
+	return caller, err
+}
+
+func validText(value string, max int) bool {
+	return utf8.ValidString(value) && strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= max
+}
+
+func lookupError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}

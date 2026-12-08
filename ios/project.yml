@@ -1,0 +1,39 @@
+name: SupportDemo
+options:
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  SevenLinkSupport:
+    path: .
+  Agora:
+    url: https://github.com/AgoraIO/AgoraRtcEngine_iOS.git
+    exactVersion: 4.6.2
+targets:
+  SupportDemo:
+    type: application
+    platform: iOS
+    sources: [Demo]
+    dependencies:
+      - package: SevenLinkSupport
+      - package: Agora
+        product: RtcBasic
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: im.sevenlink.iosdemo
+        SWIFT_VERSION: "6.0"
+    info:
+      path: SupportDemo.Info.plist
+      properties:
+        CFBundleDisplayName: 7link-IM
+        UILaunchScreen: {}
+        UIBackgroundModes: [voip, audio]
+        NSMicrophoneUsageDescription: Allow microphone access for support calls.
+    entitlements:
+      path: SupportDemo.entitlements
+      properties:
+        aps-environment: development
+schemes:
+  SupportDemo:
+    build:
+      targets:
+        SupportDemo: all

@@ -1,0 +1,283 @@
+package support
+
+import (
+	"context"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"regexp"
+	"strings"
+	"time"
+
+	mysql "github.com/go-sql-driver/mysql"
+)
+
+var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{2,63}$`)
+
+func staffLogin(login string) string { return strings.ToLower(strings.TrimSpace(login)) }
+
+func passwordKey(password string, salt []byte) ([]byte, error) {
+	return pbkdf2.Key(sha256.New, password, salt, 600000, 32)
+}
+
+func validateStaff(login, password string) bool {
+	return loginPattern.MatchString(login) && len(password) >= 12 && len(password) <= 256
+}
+
+func newToken() (string, [32]byte) {
+	token := base64.RawURLEncoding.EncodeToString(randBytes(32))
+	return token, sha256.Sum256([]byte(token))
+}
+
+func randBytes(size int) []byte {
+	result := make([]byte, size)
+	rand.Read(result)
+	return result
+}
+
+func dbConflict(err error) error {
+	var mysqlError *mysql.MySQLError
+	if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {
+		return ErrConflict
+	}
+	return err
+}
+
+func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, password string) error {
+	login, name = staffLogin(login), strings.TrimSpace(name)
+	if !slugPattern.MatchString(slug) || !validText(name, 160) || !validateStaff(login, password) {
+		return ErrInvalid
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO tenants (id, slug, display_name)
+		VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, rand.Text(), slug, name)
+	if err != nil {
+		return err
+	}
+	var tenant string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ? FOR UPDATE", slug).Scan(&tenant); err != nil {
+		return err
+	}
+	var adminCount int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM actors WHERE tenant_id = ? AND is_admin", tenant).Scan(&adminCount); err != nil {
+		return err
+	}
+	if adminCount != 0 {
+		return ErrConflict
+	}
+	if err := insertStaff(ctx, tx, tenant, login, password, true); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertStaff(ctx context.Context, tx *sql.Tx, tenant, login, password string, admin bool) error {
+	salt := randBytes(16)
+	hash, err := passwordKey(password, salt)
+	if err != nil {
+		return err
+	}
+	id := rand.Text()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO actors (tenant_id, id, role, is_admin)
+		VALUES (?, ?, 'agent', ?)`, tenant, id, admin); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO staff_accounts (tenant_id, login_name, actor_id, salt, password_hash)
+		VALUES (?, ?, ?, ?, ?)`, tenant, login, id, salt, hash)
+	return dbConflict(err)
+}
+
+func (s *Service) loginStaff(ctx context.Context, slug, login, password string) (Session, error) {
+	login = staffLogin(login)
+	if !slugPattern.MatchString(slug) || !validateStaff(login, password) {
+		return Session{}, ErrUnauthorized
+	}
+	var tenant, id string
+	var salt, stored []byte
+	err := s.db.QueryRowContext(ctx, `SELECT t.id, a.id, u.salt, u.password_hash
+		FROM tenants AS t JOIN staff_accounts AS u ON u.tenant_id = t.id
+		JOIN actors AS a ON a.tenant_id = u.tenant_id AND a.id = u.actor_id
+		WHERE t.slug = ? AND u.login_name = ? AND a.enabled`, slug, login).Scan(&tenant, &id, &salt, &stored)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Session{}, err
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		salt = make([]byte, 16)
+	}
+	hash, hashErr := passwordKey(password, salt)
+	if hashErr != nil {
+		return Session{}, hashErr
+	}
+	if subtle.ConstantTimeCompare(hash, stored) != 1 {
+		return Session{}, ErrUnauthorized
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	var enabled bool
+	if err := tx.QueryRowContext(ctx, "SELECT enabled FROM actors WHERE tenant_id = ? AND id = ? FOR UPDATE", tenant, id).Scan(&enabled); err != nil {
+		return Session{}, err
+	}
+	if !enabled {
+		return Session{}, ErrUnauthorized
+	}
+	token, digest := newToken()
+	session := Session{Token: token, ActorID: id, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(8 * time.Hour)}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at)
+		VALUES (?, ?, ?, ?)`, digest[:], tenant, id, session.ExpiresAt); err != nil {
+		return Session{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+type Invitation struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Service) inviteStaff(ctx context.Context, caller actor, login string) (Invitation, error) {
+	if !caller.admin {
+		return Invitation{}, ErrForbidden
+	}
+	login = staffLogin(login)
+	if !loginPattern.MatchString(login) {
+		return Invitation{}, ErrInvalid
+	}
+	token, hash := newToken()
+	invite := Invitation{Token: token, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(24 * time.Hour)}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO staff_invitations (token_hash, tenant_id, login_name, expires_at)
+		VALUES (?, ?, ?, ?)`, hash[:], caller.tenantID, login, invite.ExpiresAt)
+	if err != nil {
+		return Invitation{}, err
+	}
+	return invite, nil
+}
+
+func (s *Service) acceptInvite(ctx context.Context, token, password string) error {
+	if len(token) != 43 || len(password) < 12 || len(password) > 256 {
+		return ErrInvalid
+	}
+	hash := sha256.Sum256([]byte(token))
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var tenant, login string
+	err = tx.QueryRowContext(ctx, `SELECT tenant_id, login_name FROM staff_invitations
+		WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE`, hash[:]).Scan(&tenant, &login)
+	if err != nil {
+		return lookupError(err)
+	}
+	if err := insertStaff(ctx, tx, tenant, login, password, false); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE staff_invitations SET accepted_at = CURRENT_TIMESTAMP WHERE token_hash = ?", hash[:]); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type StaffMember struct {
+	ID      string `json:"id"`
+	Login   string `json:"login"`
+	Admin   bool   `json:"admin"`
+	Enabled bool   `json:"enabled"`
+}
+
+func (s *Service) staffMembers(ctx context.Context, caller actor, after string) ([]StaffMember, error) {
+	if !caller.admin {
+		return nil, ErrForbidden
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, a.is_admin, a.enabled
+		FROM staff_accounts AS sa JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+		WHERE sa.tenant_id = ? AND sa.login_name > ? ORDER BY sa.login_name LIMIT 100`, caller.tenantID, after)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	members := make([]StaffMember, 0)
+	for rows.Next() {
+		var member StaffMember
+		if err := rows.Scan(&member.ID, &member.Login, &member.Admin, &member.Enabled); err != nil {
+			return nil, err
+		}
+		members = append(members, member)
+	}
+	return members, rows.Err()
+}
+
+func (s *Service) disableStaff(ctx context.Context, caller actor, id string) error {
+	if !caller.admin {
+		return ErrForbidden
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var admin bool
+	err = tx.QueryRowContext(ctx, `SELECT is_admin FROM actors
+		WHERE tenant_id = ? AND id = ? AND role = 'agent' FOR UPDATE`, caller.tenantID, id).Scan(&admin)
+	if err != nil {
+		return lookupError(err)
+	}
+	if admin {
+		return ErrForbidden
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE actors SET enabled = FALSE WHERE tenant_id = ? AND id = ?`, caller.tenantID, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?`, caller.tenantID, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE calls SET state = 'ended', deadline = CURRENT_TIMESTAMP(6)
+		WHERE tenant_id = ? AND (caller_id = ? OR callee_id = ?) AND state IN ('ringing','accepted')`, caller.tenantID, id, id); err != nil {
+		return err
+	}
+	if s.realtimeEnabled {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO realtime_outbox (channel_name)
+			SELECT DISTINCT CONCAT('user:', tenant_id, ':', requester_id)
+			FROM conversations WHERE tenant_id = ? AND agent_id = ?`, caller.tenantID, id); err != nil {
+			return err
+		}
+	}
+	result, err := tx.ExecContext(ctx, "UPDATE conversations SET agent_id = NULL WHERE tenant_id = ? AND agent_id = ? AND closed_at IS NULL", caller.tenantID, id)
+	if err != nil {
+		return err
+	}
+	if err := releaseTicketAssignments(ctx, tx, caller, id, ""); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM support_queue_members WHERE tenant_id = ? AND agent_id = ?", caller.tenantID, id); err != nil {
+		return err
+	}
+	requeued, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if requeued > 0 {
+		if err := s.notify(ctx, tx, queueChannel(caller.tenantID)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Service) logout(ctx context.Context, caller actor) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", caller.tokenHash[:])
+	return err
+}

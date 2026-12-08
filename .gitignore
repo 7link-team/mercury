@@ -1,0 +1,15 @@
+/coverage.out
+/bin/
+/.env
+/web/node_modules/
+/web/dist/
+/web/sdk/dist/
+/desktop/node_modules/
+/desktop/dist/
+/android/demo/google-services.json
+/ios/.build/
+/ios/.swiftpm/
+/ios/SupportDemo.xcodeproj/
+/ios/SupportDemo.entitlements
+/ios/SupportDemo.Info.plist
+/deploy/im.env

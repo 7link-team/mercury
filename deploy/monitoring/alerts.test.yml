@@ -1,0 +1,107 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'im_dependency_up{job="7link-im",instance="node-a",dependency="redis"}'
+        values: '0 0 0 0 0 1'
+      - series: 'im_realtime_outbox_oldest_seconds{job="7link-im",instance="node-a"}'
+        values: '120x5'
+      - series: 'im_realtime_outbox_sample_up{job="7link-im",instance="node-a"}'
+        values: '1 1 1 1 1 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: IMDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: IMDependencyUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: 7link-im
+              instance: node-a
+              dependency: redis
+              severity: critical
+            exp_annotations:
+              summary: IM dependency probe failed
+      - eval_time: 2m30s
+        alertname: IMDependencyUnavailable
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: IMRealtimeOutboxStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Realtime delivery outbox is stalled
+      - eval_time: 2m30s
+        alertname: IMRealtimeOutboxStalled
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'up{job="7link-im",instance="node-a"}'
+        values: '0 0 0 0 0 1'
+      - series: 'up{job="7link-im",instance="node-b"}'
+        values: '1x5'
+      - series: 'im_realtime_outbox_sample_up{job="7link-im",instance="node-a"}'
+        values: '0 0 0 0 0 1'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: IMInstanceUnreachable
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: IMInstanceUnreachable
+        exp_alerts:
+          - exp_labels:
+              job: 7link-im
+              instance: node-a
+              severity: critical
+            exp_annotations:
+              summary: IM metrics endpoint unreachable
+      - eval_time: 2m
+        alertname: IMRealtimeOutboxSampleFailed
+        exp_alerts:
+          - exp_labels:
+              job: 7link-im
+              instance: node-a
+              severity: warning
+            exp_annotations:
+              summary: Realtime outbox metrics unavailable
+      - eval_time: 2m30s
+        alertname: IMInstanceUnreachable
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: IMRealtimeOutboxSampleFailed
+        exp_alerts: []
+
+  - interval: 30s
+    input_series:
+      - series: 'im_http_request_duration_seconds_count{job="7link-im",operation="sendMessage",status="500"}'
+        values: '0+30x16'
+      - series: 'im_http_request_duration_seconds_count{job="7link-im",operation="sendMessage",status="200"}'
+        values: '0+120x16'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IMHighAPIErrorRate
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: IMHighAPIErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: More than five percent of API requests are failing
+
+  - interval: 30s
+    input_series:
+      - series: 'im_http_request_duration_seconds_count{job="7link-im",operation="sendMessage",status="500"}'
+        values: '0+3x13'
+      - series: 'im_http_request_duration_seconds_count{job="7link-im",operation="getReadiness",status="503"}'
+        values: '0+300x13'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IMHighAPIErrorRate
+        exp_alerts: []

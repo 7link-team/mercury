@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": "src", "outDir": "sdk/dist", "declaration": true },
+  "include": ["src/sdk.ts"]
+}

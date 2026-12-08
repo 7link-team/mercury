@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Centrifuge } from "centrifuge";
+import { APIError, SupportClient } from "../sdk/dist/sdk.js";
+
+const origin = "https://support.example.test";
+const client = new SupportClient("guest-session", origin);
+const result = { completed: true };
+
+test("guest startup omits authentication and encodes the tenant path", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url.href, origin + "/v1/tenants/company%2Fshop/guest-sessions");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.get("accept"), "application/json");
+    assert.equal(init.headers.has("authorization"), false);
+    return Response.json({ token: "guest-session", actor_id: "visitor", expires_at: "2030-01-01T00:00:00Z" });
+  });
+  assert.equal((await new SupportClient(undefined, origin).openGuest("company/shop")).actor_id, "visitor");
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+const schedule = { enabled: true, revision: 2, shifts: [] };
+const article = { id: "article/01", title: "Help", revision: 5, published: false };
+const cases = [
+  ["identity", [], "GET", "/v1/session"],
+  ["staffLogin", ["shop", "operator", "example"], "POST", "/v1/staff/login", { tenant: "shop", login: "operator", password: "example" }],
+  ["acceptInvitation", ["invite", "example"], "POST", "/v1/staff/invitations/accept", { token: "invite", password: "example" }],
+  ["inviteStaff", ["operator"], "POST", "/v1/staff/invitations", { login: "operator" }],
+  ["staffMembers", ["A/B"], "GET", "/v1/staff?after=A%2FB"],
+  ["disableStaff", ["A/B"], "POST", "/v1/staff/A%2FB/disable"],
+  ["logout", [], "POST", "/v1/session/logout"],
+  ["createTicket", ["room/01"], "POST", "/v1/conversations/room%2F01/ticket"],
+  ["tickets", ["cursor/1", "resolved", 7], "GET", "/v1/tickets?after=cursor%2F1&limit=7&status=resolved"],
+  ["tickets", [], "GET", "/v1/tickets?after=&limit=30"],
+  ["ticketSLAPolicy", ["queue/1"], "GET", "/v1/tickets/sla-policy?queue_id=queue%2F1"],
+  ["setTicketSLAPolicy", ["queue/1", 60, 5, undefined, true], "PUT", "/v1/tickets/sla-policy?queue_id=queue%2F1", { resolution_minutes: 60, first_response_minutes: 5, escalate_overdue: true }],
+  ["ticket", ["ticket/1"], "GET", "/v1/tickets/ticket%2F1"],
+  ["ticketEvents", ["ticket/1", 4, 9], "GET", "/v1/tickets/ticket%2F1/events?after=4&limit=9"],
+  ["ticketAssignees", ["ticket/1", "after+1"], "GET", "/v1/tickets/ticket%2F1/assignees?after=after%2B1"],
+  ["updateTicketWork", ["ticket/1", 4, "note", "Follow up"], "PATCH", "/v1/tickets/ticket%2F1", { revision: 4, action: "note", value: "Follow up" }],
+  ["changeTicketStatus", ["ticket/1", 4, "resolved"], "PUT", "/v1/tickets/ticket%2F1/status", { revision: 4, status: "resolved" }],
+  ["conversations", [], "GET", "/v1/conversations"],
+  ["inbox", ["new + old", "cursor/1", 10], "GET", "/v1/conversations/page?q=new+%2B+old&cursor=cursor%2F1&limit=10"],
+  ["markRead", ["room/01", 13], "PUT", "/v1/conversations/room%2F01/read", { sequence: 13 }],
+  ["routing", [], "GET", "/v1/routing"],
+  ["availability", [false], "PUT", "/v1/routing/availability", { available: false }],
+  ["knowledge", ["help", "", true], "GET", "/v1/knowledge/articles?q=help&after=&drafts=true"],
+  ["article", ["article/01"], "GET", "/v1/knowledge/articles/article%2F01?draft=false"],
+  ["saveArticle", ["Help", "Details"], "POST", "/v1/knowledge/articles", { title: "Help", body: "Details" }],
+  ["saveArticle", ["Help", "Edited", article], "PUT", "/v1/knowledge/articles/article%2F01", { title: "Help", body: "Edited", revision: 5 }],
+  ["publishArticle", [article, true], "PUT", "/v1/knowledge/articles/article%2F01/publication", { published: true, revision: 5 }],
+  ["operationsReport", ["2026-01-01", "2026-01-02", "queue/1"], "GET", "/v1/reports/operations?from=2026-01-01&to=2026-01-02&queue=queue%2F1&after_agent="],
+  ["registerPushDevice", ["device/1", "fcm", "token"], "PUT", "/v1/devices/device%2F1/fcm", { token: "token" }],
+  ["unregisterPushDevice", ["device/1", "apns"], "DELETE", "/v1/devices/device%2F1/apns"],
+  ["staffSchedule", ["agent/1"], "GET", "/v1/staff/agent%2F1/schedule"],
+  ["setStaffSchedule", ["agent/1", schedule], "PUT", "/v1/staff/agent%2F1/schedule", schedule],
+  ["setCapacity", ["agent/1", 6], "PUT", "/v1/staff/agent%2F1/capacity", { capacity: 6 }],
+  ["queues", ["queue/1"], "GET", "/v1/queues?after=queue%2F1"],
+  ["createQueue", ["Returns"], "POST", "/v1/queues", { name: "Returns" }],
+  ["setQueueMember", ["queue/1", "agent/1", false], "PUT", "/v1/queues/queue%2F1/members/agent%2F1", { member: false }],
+  ["queueMembers", ["queue/1", "agent/1"], "GET", "/v1/queues/queue%2F1/members?after=agent%2F1"],
+  ["create", ["New conversation", "request-1"], "POST", "/v1/conversations", { request_key: "request-1", subject: "New conversation" }],
+  ["create", ["New conversation", "request-1", "queue/1"], "POST", "/v1/conversations", { request_key: "request-1", subject: "New conversation", queue_id: "queue/1" }],
+  ["claim", ["room/01"], "POST", "/v1/conversations/room%2F01/claim"],
+  ["transferTargets", ["next", "room/01"], "GET", "/v1/conversations/transfer-targets?after=next&conversation_id=room%2F01"],
+  ["transfer", ["room/01", "agent/1"], "POST", "/v1/conversations/room%2F01/transfer", { agent_id: "agent/1" }],
+  ["close", ["room/01"], "POST", "/v1/conversations/room%2F01/close"],
+  ["send", ["room/01", "Hello", "request-2"], "POST", "/v1/conversations/room%2F01/messages", { request_key: "request-2", body: "Hello" }],
+  ["history", ["room/01", 12], "GET", "/v1/conversations/room%2F01/messages?limit=100&after=12"],
+  ["capabilities", [], "GET", "/v1/capabilities"],
+  ["activeCalls", [], "GET", "/v1/calls"],
+  ["latestCall", ["room/01"], "GET", "/v1/conversations/room%2F01/calls/latest"],
+  ["startCall", ["room/01", "request-3"], "POST", "/v1/conversations/room%2F01/calls", { request_key: "request-3" }],
+  ["changeCallState", ["room/01", "call/1", "accept"], "POST", "/v1/conversations/room%2F01/calls/call%2F1/state", { action: "accept" }],
+  ["callCredentials", ["room/01", "call/1"], "POST", "/v1/conversations/room%2F01/calls/call%2F1/credentials"],
+];
+
+for (const [operation, args, method, path, body] of cases) {
+  test(`${operation} sends ${method} ${path}`, async (t) => {
+    const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
+      assert.equal(url.href, origin + path);
+      assert.equal(init.method, method);
+      assert.equal(init.headers.get("authorization"), "Bearer guest-session");
+      assert.equal(init.headers.get("accept"), "application/json");
+      assert.equal(init.headers.get("content-type"), body === undefined ? null : "application/json");
+      assert.deepEqual(init.body === undefined ? undefined : JSON.parse(init.body), body);
+      return Response.json(result);
+    });
+    assert.deepEqual(await client[operation](...args), result);
+    assert.equal(fetch.mock.callCount(), 1);
+  });
+}
+
+test("translates structured and non-JSON failures to APIError", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "Revision conflict" }, { status: 409 }));
+  await assert.rejects(client.ticket("id"), { constructor: APIError, status: 409, message: "Revision conflict" });
+  fetch.mock.mockImplementationOnce(async () => new Response("Service unavailable", { status: 503 }));
+  await assert.rejects(client.ticket("id"), { constructor: APIError, status: 503, message: "请求失败（503）" });
+});
+
+test("transfers binary attachments with idempotency and cancellation", async (t) => {
+  const content = new Blob(["private content"]);
+  const { signal } = new AbortController();
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/conversations/room%2F01/attachments?name=%E9%99%84%E4%BB%B6.txt&kind=file");
+    assert.equal(init.method, "POST");
+    assert.equal(init.headers.get("idempotency-key"), "request-4");
+    assert.equal(init.headers.get("content-type"), "application/octet-stream");
+    assert.equal(init.body, content);
+    assert.equal(init.signal, signal);
+    return Response.json({ sequence: 12 });
+  });
+  assert.equal((await client.sendAttachment("room/01", content, "附件.txt", "file", "request-4", signal)).sequence, 12);
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/conversations/room%2F01/attachments/12");
+    assert.equal(init.method, "GET");
+    assert.equal(init.signal, signal);
+    return new Response(content);
+  });
+  assert.equal(await (await client.downloadAttachment("room/01", 12, signal)).text(), "private content");
+});
+
+test("watch refreshes on connection and sync events and releases the fallback timer", (t) => {
+  assert.throws(() => new SupportClient(undefined, origin).watch(() => {}, () => {}), /需要会话令牌/);
+  const setInterval = t.mock.fn(() => 719);
+  const clearInterval = t.mock.fn();
+  t.mock.method(globalThis, "setInterval", setInterval);
+  t.mock.method(globalThis, "clearInterval", clearInterval);
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { setInterval, clearInterval, location: { origin } } });
+  t.after(() => { delete globalThis.window; });
+  const disconnect = t.mock.method(Centrifuge.prototype, "disconnect", function () { this.emit("disconnected", {}); });
+  t.mock.method(Centrifuge.prototype, "connect", function () {
+    this.emit("connecting", {});
+    this.emit("connected", {});
+    this.emit("publication", { data: { type: "sync" } });
+    this.emit("publication", { data: { type: "ignored" } });
+  });
+  const sync = t.mock.fn();
+  const states = [];
+  const stop = new SupportClient("guest-session").watch(sync, (state) => states.push(state));
+  assert.equal(sync.mock.callCount(), 2);
+  assert.deepEqual(setInterval.mock.calls[0].arguments, [sync, 15000]);
+  stop();
+  assert.deepEqual(clearInterval.mock.calls[0].arguments, [719]);
+  assert.equal(disconnect.mock.callCount(), 1);
+  assert.deepEqual(states, ["实时连接中", "实时在线", "实时断开 · 使用历史同步"]);
+});

@@ -1,0 +1,305 @@
+import { Centrifuge } from "centrifuge";
+
+export interface Session { token: string; actor_id: string; expires_at: string }
+export interface StaffMember { id: string; login: string; admin: boolean; enabled: boolean }
+export interface Invitation { token: string; expires_at: string }
+export interface Article { id: string; title: string; body?: string; revision: number; published: boolean }
+export interface OperationsReport {
+  conversations: number; closed: number; waiting: number; active: number;
+  queue_samples: number; average_queue_seconds: number;
+  response_samples: number; average_response_seconds: number;
+  tickets: number; tickets_resolved: number; resolution_samples: number; average_resolution_seconds: number;
+  first_response_sla: { met: number; breached: number };
+  resolution_sla: { met: number; breached: number };
+  agents: { id: string; login?: string; conversations: number; active: number }[];
+}
+export interface Routing { available: boolean; capacity: number; active: number; on_shift: boolean }
+export interface AgentShift { starts_at: string; ends_at: string }
+export interface AgentSchedule { enabled: boolean; revision: number; shifts: AgentShift[] }
+export interface Queue { id: string; name: string }
+export type TicketSLAState = "running" | "overdue" | "met" | "breached";
+export interface TicketSLA { resolution_minutes: number; due_at: string; resolved_at?: string; escalated_at?: string; state: TicketSLAState }
+export interface BusinessDay { weekday: number; start_minute: number; end_minute: number }
+export interface BusinessDate { date: string; closed: boolean; start_minute?: number; end_minute?: number }
+export interface BusinessHours {
+  mode: "always" | "business"; time_zone?: string; days?: BusinessDay[]; exceptions?: BusinessDate[];
+}
+export interface TicketSLAPolicy { resolution_minutes: number; first_response_minutes: number; business_hours?: BusinessHours; escalate_overdue: boolean }
+export interface FirstResponseSLA { due_at: string; responded_at?: string; escalated_at?: string; message_sequence?: number; state: TicketSLAState | "canceled" }
+export type TicketPriority = "low" | "normal" | "high" | "urgent";
+export type TicketWorkAction = "assignment" | "priority" | "note";
+export type TicketStatus = "open" | "pending" | "resolved";
+export interface Ticket {
+  id: string; conversation_id: string; queue_id?: string; subject: string; status: TicketStatus; revision: number; priority: TicketPriority; assignee_id?: string; sla?: TicketSLA;
+}
+export interface TicketEvent {
+  revision: number; actor_id?: string; status: TicketStatus; occurred_at: string;
+  kind: "status" | "sla_escalation" | TicketWorkAction; priority: TicketPriority; assignee_id?: string; note?: string; sla_due_at?: string; sla_resolved_at?: string;
+}
+export interface Conversation {
+  id: string; subject: string; requester_id: string; agent_id: string;
+  last_sequence: number; created_at: string; closed_at?: string; closed_by?: string; queue_id?: string;
+}
+export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA }
+export interface InboxPage { items: InboxItem[]; next_cursor?: string }
+export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
+export interface Message { sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
+export const maxAttachmentBytes = 10 * 1024 * 1024;
+
+export interface Call {
+  id: string;
+  conversation_id: string;
+  caller_id: string;
+  callee_id: string;
+  state: "ringing" | "accepted" | "declined" | "ended" | "expired";
+  deadline: string;
+  provider: { provider: string; version: string };
+}
+
+export interface CallCredentials {
+  provider: string;
+  room: string;
+  participant: string;
+  expires_at: string;
+  token: string;
+  app_id?: string;
+}
+
+export class APIError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export class SupportClient {
+  private readonly baseURL: URL;
+
+  constructor(private readonly token?: string, baseURL = window.location.origin) {
+    this.baseURL = new URL(baseURL);
+  }
+
+  openGuest(tenant: string) {
+    return this.request<Session>("POST", "/v1/tenants/" + encodeURIComponent(tenant) + "/guest-sessions");
+  }
+
+  identity() { return this.request<{ actor_id: string; role: string; admin: boolean }>("GET", "/v1/session"); }
+
+  staffLogin(tenant: string, login: string, password: string) {
+    return this.request<Session>("POST", "/v1/staff/login", { tenant, login, password });
+  }
+
+  acceptInvitation(token: string, password: string) {
+    return this.request<{ completed: boolean }>("POST", "/v1/staff/invitations/accept", { token, password });
+  }
+
+  inviteStaff(login: string) { return this.request<Invitation>("POST", "/v1/staff/invitations", { login }); }
+
+  staffMembers(after = "") {
+    return this.request<StaffMember[]>("GET", "/v1/staff?after=" + encodeURIComponent(after));
+  }
+
+  disableStaff(id: string) {
+    return this.request<{ completed: boolean }>("POST", "/v1/staff/" + encodeURIComponent(id) + "/disable");
+  }
+
+  logout() { return this.request<{ completed: boolean }>("POST", "/v1/session/logout"); }
+
+  createTicket(conversationID: string) { return this.request<Ticket>("POST", this.room(conversationID) + "/ticket"); }
+
+  tickets(after = "", status?: TicketStatus, limit = 30) {
+    const query = new URLSearchParams({ after, limit: String(limit) });
+    if (status) query.set("status", status);
+    return this.request<Ticket[]>("GET", "/v1/tickets?" + query);
+  }
+
+  ticketSLAPolicy(queueID = "") {
+    return this.request<TicketSLAPolicy>("GET", "/v1/tickets/sla-policy?" + new URLSearchParams({ queue_id: queueID }));
+  }
+
+  setTicketSLAPolicy(queueID: string, resolutionMinutes: number, firstResponseMinutes?: number, businessHours?: BusinessHours, escalateOverdue?: boolean) {
+    return this.request<TicketSLAPolicy>("PUT", "/v1/tickets/sla-policy?" + new URLSearchParams({ queue_id: queueID }),
+      { resolution_minutes: resolutionMinutes, first_response_minutes: firstResponseMinutes, business_hours: businessHours, escalate_overdue: escalateOverdue });
+  }
+
+  ticket(id: string) { return this.request<Ticket>("GET", "/v1/tickets/" + encodeURIComponent(id)); }
+
+  ticketEvents(id: string, after = 0, limit = 30) {
+    return this.request<TicketEvent[]>("GET", "/v1/tickets/" + encodeURIComponent(id) + "/events?" +
+      new URLSearchParams({ after: String(after), limit: String(limit) }));
+  }
+
+  ticketAssignees(id: string, after = "") {
+    return this.request<{ id: string; login: string }[]>("GET", "/v1/tickets/" + encodeURIComponent(id) +
+      "/assignees?" + new URLSearchParams({ after }));
+  }
+
+  updateTicketWork(id: string, revision: number, action: TicketWorkAction, value: string) {
+    return this.request<Ticket>("PATCH", "/v1/tickets/" + encodeURIComponent(id), { revision, action, value });
+  }
+
+  changeTicketStatus(id: string, revision: number, status: TicketStatus) {
+    return this.request<Ticket>("PUT", "/v1/tickets/" + encodeURIComponent(id) + "/status", { revision, status });
+  }
+
+  conversations() { return this.request<Conversation[]>("GET", "/v1/conversations"); }
+
+  inbox(query = "", cursor = "", limit = 30) {
+    const params = new URLSearchParams({ q: query, cursor, limit: String(limit) });
+    return this.request<InboxPage>("GET", "/v1/conversations/page?" + params);
+  }
+
+  markRead(id: string, sequence: number) {
+    return this.request<{ completed: boolean }>("PUT", this.room(id) + "/read", { sequence });
+  }
+
+  routing() { return this.request<Routing>("GET", "/v1/routing"); }
+
+  availability(available: boolean) {
+    return this.request<Routing>("PUT", "/v1/routing/availability", { available });
+  }
+
+  knowledge(query: string, after = "", drafts = false) {
+    return this.request<Article[]>("GET", "/v1/knowledge/articles?" + new URLSearchParams({ q: query, after, drafts: String(drafts) }));
+  }
+
+  article(id: string, draft = false) {
+    return this.request<Article>("GET", "/v1/knowledge/articles/" + encodeURIComponent(id) + "?draft=" + draft);
+  }
+
+  saveArticle(title: string, body: string, article?: Article) {
+    const base = "/v1/knowledge/articles";
+    if (!article) return this.request<Article>("POST", base, { title, body });
+    return this.request<Article>("PUT", base + "/" + encodeURIComponent(article.id), { title, body, revision: article.revision });
+  }
+
+  publishArticle(article: Article, published: boolean) {
+    return this.request<Article>("PUT", "/v1/knowledge/articles/" + encodeURIComponent(article.id) + "/publication",
+      { published, revision: article.revision });
+  }
+
+  operationsReport(from: string, to: string, queue: string, afterAgent = "") {
+    return this.request<OperationsReport>("GET", "/v1/reports/operations?" +
+      new URLSearchParams({ from, to, queue, after_agent: afterAgent }));
+  }
+
+  registerPushDevice(installationID: string, platform: "apns" | "pushkit" | "fcm", token: string) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/devices/" + encodeURIComponent(installationID) + "/" + platform, { token });
+  }
+
+  unregisterPushDevice(installationID: string, platform: "apns" | "pushkit" | "fcm") {
+    return this.request<{ completed: boolean }>("DELETE", "/v1/devices/" + encodeURIComponent(installationID) + "/" + platform);
+  }
+
+  staffSchedule(actorID: string) {
+    return this.request<AgentSchedule>("GET", "/v1/staff/" + encodeURIComponent(actorID) + "/schedule");
+  }
+
+  setStaffSchedule(actorID: string, schedule: AgentSchedule) {
+    return this.request<AgentSchedule>("PUT", "/v1/staff/" + encodeURIComponent(actorID) + "/schedule", schedule);
+  }
+
+  setCapacity(actorID: string, capacity: number) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/staff/" + encodeURIComponent(actorID) + "/capacity", { capacity });
+  }
+
+  queues(after = "") { return this.request<Queue[]>("GET", "/v1/queues?after=" + encodeURIComponent(after)); }
+
+  createQueue(name: string) { return this.request<Queue>("POST", "/v1/queues", { name }); }
+
+  setQueueMember(queue: string, agent: string, member: boolean) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/queues/" + encodeURIComponent(queue) + "/members/" + encodeURIComponent(agent), { member });
+  }
+
+  queueMembers(queue: string, after = "") {
+    return this.request<{ id: string; login: string }[]>("GET", "/v1/queues/" + encodeURIComponent(queue) + "/members?after=" + encodeURIComponent(after));
+  }
+
+  create(subject: string, key: string, queueID = "") {
+    return this.request<Conversation>("POST", "/v1/conversations", { request_key: key, subject, queue_id: queueID || undefined });
+  }
+
+  claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
+
+  transferTargets(after = "", roomID = "") {
+    return this.request<{ id: string; login: string }[]>("GET", "/v1/conversations/transfer-targets?after=" + encodeURIComponent(after) + "&conversation_id=" + encodeURIComponent(roomID));
+  }
+
+  transfer(id: string, agentID: string) {
+    return this.request<Conversation>("POST", this.room(id) + "/transfer", { agent_id: agentID });
+  }
+
+  close(id: string) { return this.request<Conversation>("POST", this.room(id) + "/close"); }
+
+  send(id: string, body: string, key: string) {
+    return this.request<Message>("POST", this.room(id) + "/messages", { request_key: key, body });
+  }
+
+  history(id: string, after = 0) {
+    return this.request<Message[]>("GET", this.room(id) + "/messages?limit=100&after=" + after);
+  }
+
+  capabilities() { return this.request<{ voice: boolean; attachments: boolean }>("GET", "/v1/capabilities"); }
+
+  async sendAttachment(id: string, content: Blob, name: string, kind: Attachment["kind"], key: string, signal?: AbortSignal) {
+    const params = new URLSearchParams({ name, kind });
+    const response = await this.fetch("POST", this.room(id) + "/attachments?" + params, {
+      body: content, signal, headers: { "Content-Type": "application/octet-stream", "Idempotency-Key": key },
+    });
+    return response.json() as Promise<Message>;
+  }
+
+  async downloadAttachment(id: string, sequence: number, signal?: AbortSignal) {
+    const response = await this.fetch("GET", this.room(id) + "/attachments/" + sequence, { signal });
+    return response.blob();
+  }
+
+  activeCalls() { return this.request<Call[]>("GET", "/v1/calls"); }
+
+  latestCall(id: string) { return this.request<Call>("GET", this.room(id) + "/calls/latest"); }
+
+  startCall(id: string, key: string) {
+    return this.request<Call>("POST", this.room(id) + "/calls", { request_key: key });
+  }
+
+  changeCallState(id: string, callID: string, action: "accept" | "decline" | "end") {
+    return this.request<Call>("POST", this.call(id, callID) + "/state", { action });
+  }
+
+  callCredentials(id: string, callID: string) {
+    return this.request<CallCredentials>("POST", this.call(id, callID) + "/credentials");
+  }
+
+  watch(onSync: () => void, onState: (state: string) => void) {
+    if (!this.token) throw new Error("需要会话令牌");
+    const endpoint = new URL("/connection/websocket", this.baseURL);
+    endpoint.protocol = this.baseURL.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new Centrifuge(endpoint.toString(), { token: this.token });
+    socket.on("connected", () => { onState("实时在线"); onSync(); });
+    socket.on("connecting", () => onState("实时连接中"));
+    socket.on("disconnected", () => onState("实时断开 · 使用历史同步"));
+    socket.on("publication", ({ data }) => { if (data?.type === "sync") onSync(); });
+    socket.connect();
+    const interval = window.setInterval(onSync, 15000);
+    return () => { window.clearInterval(interval); socket.disconnect(); };
+  }
+
+  private call(id: string, callID: string) { return this.room(id) + "/calls/" + encodeURIComponent(callID); }
+
+  private room(id: string) { return "/v1/conversations/" + encodeURIComponent(id); }
+
+  private async request<T>(method: string, path: string, body?: object): Promise<T> {
+    const headers = new Headers({ Accept: "application/json" });
+    if (body) headers.set("Content-Type", "application/json");
+    const response = await this.fetch(method, path, { headers, body: body && JSON.stringify(body) });
+    return response.json() as Promise<T>;
+  }
+
+  private async fetch(method: string, path: string, init: RequestInit) {
+    const headers = new Headers(init.headers);
+    if (this.token) headers.set("Authorization", "Bearer " + this.token);
+    const response = await globalThis.fetch(new URL(path, this.baseURL), { ...init, method, headers });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => null);
+      throw new APIError(response.status, failure?.detail || "请求失败（" + response.status + "）");
+    }
+    return response;
+  }
+}

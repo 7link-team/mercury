@@ -1,0 +1,423 @@
+import "./style.css";
+import { initStaffUI } from "./staff";
+import { initRouting } from "./routing";
+import { initQueues } from "./queues";
+import { initLifecycle } from "./lifecycle";
+import { CallPanel } from "./call-panel";
+import { AttachmentPanel } from "./attachments";
+import { initKnowledge } from "./knowledge";
+import { initOperations } from "./operations";
+import { initTickets } from "./tickets";
+import { SupportClient, type Conversation, type InboxItem, type Message } from "./sdk";
+import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
+
+function element<T extends HTMLElement>(id: string) {
+  const value = document.getElementById(id);
+  if (!value) throw new Error("Missing element " + id);
+  return value as T;
+}
+
+let client: SupportClient | undefined;
+let stopWatching: (() => void) | undefined;
+let current: (Conversation & Partial<InboxItem>) | undefined;
+let query = "";
+let pages = 1;
+let messages: Message[] = [];
+let actorID = "";
+let agent = false;
+let syncClient: SupportClient | undefined;
+let pending = false;
+let createDraft: { subject: string; key: string; queue: string } | undefined;
+let sendDraft: { id: string; body: string; key: string } | undefined;
+
+const error = element("error");
+const status = element("status");
+const roomList = element("rooms");
+const searchForm = element<HTMLFormElement>("inbox-search");
+const inboxStatus = element("inbox-status");
+const inboxMore = element<HTMLButtonElement>("inbox-more");
+const language = element<HTMLSelectElement>("staff-language");
+const labelFor = (key: ConversationLabel) => conversationLabel(language.value, key);
+const statusLabels: Record<string, ConversationLabel> = {
+  "实时连接中": "connecting",
+  "实时在线": "connected",
+  "实时断开 · 使用历史同步": "disconnected",
+};
+let connectionLabel: ConversationLabel = "signedOut";
+let errorLabel: ConversationLabel | undefined;
+
+function renderConversationLabels() {
+  document.documentElement.lang = language.value;
+  document.title = "7link " + labelFor("brand");
+  const labels: Record<string, ConversationLabel> = {
+    ".brand span": "brand",
+    "aside h1": "conversations",
+    "label[for=tenant]": "tenant",
+    "#guest button": "guest",
+    "label[for=token]": "agentToken",
+    "#agent button": "agentLogin",
+    "label[for=subject]": "subject",
+    "#create button": "create",
+    "#claim": "claim",
+    "label[for=text]": "message",
+    "#composer button:not([type])": "send",
+  };
+  for (const [selector, key] of Object.entries(labels)) {
+    document.querySelector(selector)!.textContent = labelFor(key);
+  }
+  roomList.setAttribute("aria-label", labelFor("conversations"));
+  element("messages").setAttribute("aria-label", labelFor("log"));
+  element<HTMLInputElement>("text").placeholder = labelFor("input");
+  status.textContent = labelFor(connectionLabel);
+  if (errorLabel) error.textContent = labelFor(errorLabel);
+}
+const inboxCopy = () => ({
+  "zh-CN": ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","对方已读"],
+  "en-US": ["Find conversations","Search","Load more","No matching conversations.","unread","Read by recipient"],
+  "ms-MY": ["Cari perbualan","Cari","Muat lagi","Tiada perbualan sepadan.","belum dibaca","Dibaca penerima"],
+}[language.value] ?? ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","对方已读"]);
+
+const firstResponseCopy = {
+  "zh-CN": { title: "首次响应", escalated: "已升级", running: "计时中", overdue: "已超时", met: "按时响应", breached: "未达标", canceled: "已取消" },
+  "en-US": { title: "First response", escalated: "Escalated", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", canceled: "Canceled" },
+  "ms-MY": { title: "Respons pertama", escalated: "Dinaik taraf", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", canceled: "Dibatalkan" },
+};
+
+function renderInboxLabels() {
+  const [label, search, more] = inboxCopy();
+  searchForm.querySelector("label")!.textContent = label;
+  searchForm.querySelector("button")!.textContent = search;
+  inboxMore.textContent = more;
+}
+const log = element("messages");
+const composer = element<HTMLFormElement>("composer");
+const claim = element<HTMLButtonElement>("claim");
+const createForm = element<HTMLFormElement>("create");
+const attachments = new AttachmentPanel(element, () => language.value, () => void sync(), showError);
+const callPanel = new CallPanel({
+  panel: element("call-panel"), text: element("call-status"), error: element("call-error"),
+  start: element("call-start"), accept: element("call-accept"), decline: element("call-decline"),
+  end: element("call-end"), join: element("call-join"), mute: element("call-mute"),
+  playback: element("call-play"),
+}, () => current?.agent_id && !current.closed_at && current.channel !== "email" ? current.id : undefined,
+() => actorID, () => language.value);
+const tickets = initTickets(element, () => ({ client, current, agent, actorID }), () => language.value, showError);
+const lifecycle = initLifecycle(() => ({ client, current, agent, actorID }), () => void sync(), (room) => {
+  if (current?.id === room.id) { current = { ...current, ...room }; renderRoom(); }
+});
+
+function showError(cause: unknown) {
+  errorLabel = conversationErrorLabel(cause);
+  error.textContent = errorLabel ? labelFor(errorLabel) : cause instanceof Error ? cause.message : String(cause);
+}
+
+function clearError() {
+  errorLabel = undefined;
+  error.textContent = "";
+}
+
+function renderRoom() {
+  callPanel.render();
+  lifecycle.render();
+  tickets.render();
+  element("title").textContent = current?.subject || labelFor("select");
+  element("detail").textContent = current ? (current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting")) : labelFor("selectHint");
+  const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
+  claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
+  composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
+  attachments.render(client, current?.id, canWrite && current?.channel !== "email");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+  log.replaceChildren(...messages.map((message) => {
+    const bubble = document.createElement("article");
+    bubble.className = message.author_id === actorID ? "bubble own" : "bubble";
+    const label = document.createElement("small");
+    label.textContent = labelFor(message.author_id === actorID ? "own" : "peer") + " · " +
+      new Date(message.created_at).toLocaleTimeString(language.value, { hour: "2-digit", minute: "2-digit" });
+    const text = document.createElement("p");
+    text.textContent = message.body;
+    bubble.append(label);
+    if (message.body) bubble.append(text);
+    if (message.email_delivery) {
+      const states = {
+        "zh-CN": { queued: "待投递", accepted: "网关已接收", failed: "投递失败" },
+        "en-US": { queued: "Queued", accepted: "Gateway accepted", failed: "Delivery failed" },
+        "ms-MY": { queued: "Dalam giliran", accepted: "Gerbang menerima", failed: "Penghantaran gagal" },
+      };
+      const delivery = document.createElement("small");
+      delivery.textContent = (states[language.value as keyof typeof states] ?? states["zh-CN"])[message.email_delivery];
+      bubble.append(delivery);
+    }
+    if (client && current && message.attachment) {
+      bubble.append(attachments.message(client, current.id, message.sequence, message.attachment));
+    }
+    if (message.author_id === actorID && (current?.peer_read_sequence ?? 0) >= message.sequence) {
+      const receipt = document.createElement("small");
+      receipt.textContent = inboxCopy()[5];
+      bubble.append(receipt);
+    }
+    return bubble;
+  }));
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+async function sync() {
+  if (!client) return;
+  const source = client;
+  if (syncClient === source) { pending = true; return; }
+  syncClient = source;
+  try {
+    do {
+      pending = false;
+      const searched = query;
+      const count = pages;
+      let cursor = "";
+      const rooms: InboxItem[] = [];
+      for (let index = 0; index < count; index++) {
+        const page = await source.inbox(searched, cursor);
+        if (client !== source) return;
+        rooms.push(...page.items);
+        cursor = page.next_cursor ?? "";
+        if (!cursor) break;
+      }
+      if (searched !== query || count !== pages) { pending = true; continue; }
+      inboxMore.hidden = !cursor;
+      inboxMore.disabled = false;
+      inboxStatus.textContent = query && rooms.length === 0 ? inboxCopy()[3] : "";
+      if (current) {
+        const refreshed = rooms.find(({ id }) => id === current?.id);
+        if (!refreshed) messages = [];
+        current = refreshed;
+      }
+      roomList.replaceChildren(...rooms.map((room) => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "room";
+        button.setAttribute("aria-pressed", String(room.id === current?.id));
+        const subject = document.createElement("strong");
+        subject.textContent = room.subject;
+        const progress = document.createElement("small");
+        progress.textContent = room.closed_at ? lifecycle.closed() : labelFor(room.agent_id ? "assigned" : "unassigned");
+        if (room.channel === "email") {
+          const email = { "zh-CN": "邮件", "ms-MY": "E-mel", "en-US": "Email" };
+          progress.textContent += " · " + (email[language.value as keyof typeof email] ?? email["zh-CN"]);
+        }
+        button.append(subject, progress);
+        if (room.first_response_sla) {
+          const locale = language.value as keyof typeof firstResponseCopy;
+          const text = firstResponseCopy[locale] ?? firstResponseCopy["zh-CN"];
+          const sla = document.createElement("small");
+          const due = document.createElement("time");
+          due.dateTime = room.first_response_sla.due_at;
+          due.textContent = new Date(due.dateTime).toLocaleString(locale);
+          sla.append(text.title + " · " + text[room.first_response_sla.state] + " · ", due);
+          if (room.first_response_sla.escalated_at) sla.append(" · " + text.escalated);
+          button.append(sla);
+        }
+        if (room.unread > 0) {
+          const badge = document.createElement("small");
+          badge.className = "unread";
+          badge.textContent = room.unread + " " + inboxCopy()[4];
+          button.append(badge);
+        }
+        button.onclick = () => {
+          if (current?.id !== room.id) {
+            messages = [];
+            log.replaceChildren();
+            element<HTMLTextAreaElement>("text").value = sendDraft?.id === room.id ? sendDraft.body : "";
+          }
+          current = room;
+          renderRoom();
+          void sync();
+        };
+        item.append(button);
+        return item;
+      }));
+      renderRoom();
+      const selected = current;
+      if (selected && (!agent || selected.agent_id === actorID)) {
+        const queuedIndex = messages.findIndex(message => message.email_delivery === "queued");
+        let offset = queuedIndex < 0 ? messages.length : queuedIndex;
+        let after = messages[offset - 1]?.sequence ?? 0;
+        while (true) {
+          const page = await source.history(selected.id, after);
+          if (client !== source || selected.id !== current?.id) break;
+          messages.splice(offset, page.length, ...page);
+          offset += page.length;
+          if (page.length < 100) break;
+          after = page[page.length - 1].sequence;
+        }
+        if (client !== source) return;
+        renderRoom();
+        const tail = messages.at(-1)?.sequence;
+        if (current?.id === selected.id && tail && tail > (current.read_sequence ?? 0) && document.visibilityState === "visible"
+          && log.scrollHeight - log.scrollTop - log.clientHeight < 48) {
+          await source.markRead(selected.id, tail);
+          if (client === source) pending = true;
+        }
+      }
+    } while (pending && client === source);
+  } catch (cause) {
+    if (client === source) { inboxMore.disabled = false; showError(cause); }
+  } finally {
+    if (syncClient === source) syncClient = undefined;
+  }
+}
+
+const staffUI = initStaffUI(start);
+const queueUI = initQueues();
+const operations = initOperations(element, language);
+const knowledge = initKnowledge(element, language, () => !!current && !current.closed_at && current.agent_id === actorID,
+  (body) => {
+    const composer = element<HTMLTextAreaElement>("text");
+    const combined = composer.value ? composer.value + "\n\n" + body : body;
+    if (combined.length > composer.maxLength) return false;
+    composer.value = combined;
+    queueMicrotask(() => composer.focus());
+    return true;
+  });
+const routingUI = initRouting();
+
+function start(token: string, id: string, isAgent: boolean, admin = false) {
+  stopWatching?.();
+  actorID = id;
+  agent = isAgent;
+  const selectedClient = new SupportClient(token);
+  client = selectedClient;
+  staffUI.setClient(admin ? selectedClient : undefined);
+  operations.setClient(admin ? selectedClient : undefined);
+  knowledge.setClient(isAgent ? selectedClient : undefined, admin);
+  queueUI.setClient(selectedClient, isAgent, admin);
+  routingUI.setClient(isAgent ? selectedClient : undefined, admin);
+  callPanel.setClient(selectedClient);
+  void attachments.connect(selectedClient);
+  element("login").hidden = true;
+  element("logout").hidden = false;
+  createForm.hidden = agent;
+  searchForm.hidden = false;
+  renderInboxLabels();
+  tickets.render();
+  stopWatching = selectedClient.watch(() => { void sync(); void callPanel.refresh(); }, (state) => {
+    if (client !== selectedClient) return;
+    connectionLabel = statusLabels[state] ?? "disconnected";
+    status.textContent = labelFor(connectionLabel);
+  });
+  void sync();
+}
+
+function onSubmit(id: string, handler: (data: FormData) => Promise<void>) {
+  const form = element<HTMLFormElement>(id);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button");
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
+    clearError();
+    try { await handler(new FormData(form)); }
+    catch (cause) { showError(cause); }
+    finally { if (button) button.disabled = false; }
+  });
+}
+
+onSubmit("inbox-search", async (data) => {
+  query = String(data.get("query")).trim();
+  pages = 1;
+  await sync();
+});
+inboxMore.onclick = () => {
+  inboxMore.disabled = true;
+  pages++;
+  void sync();
+};
+language.addEventListener("change", () => {
+  renderConversationLabels();
+  renderInboxLabels();
+  renderRoom();
+  void sync();
+});
+log.addEventListener("scroll", () => {
+  const tail = messages.at(-1)?.sequence;
+  if (tail && tail > (current?.read_sequence ?? 0) && log.scrollHeight - log.scrollTop - log.clientHeight < 48) {
+    void sync();
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void sync();
+});
+
+onSubmit("guest", async (data) => {
+  const session = await new SupportClient().openGuest(String(data.get("tenant")).trim());
+  start(session.token, session.actor_id, false);
+});
+onSubmit("agent", async (data) => {
+  const token = String(data.get("token")).trim();
+  const agent = await new SupportClient(token).identity();
+  if (agent.role !== "agent") throw new Error(labelFor("badToken"));
+  element<HTMLInputElement>("token").value = "";
+  start(token, agent.actor_id, true, agent.admin);
+});
+onSubmit("create", async (data) => {
+  if (!client) return;
+  const subject = String(data.get("subject")).trim();
+  const queue = String(data.get("queue") ?? "");
+  if (createDraft?.subject !== subject || createDraft.queue !== queue) createDraft = { subject, queue, key: crypto.randomUUID() };
+  current = await client.create(subject, createDraft.key, queue);
+  if (query) { query = ""; pages = 1; searchForm.reset(); }
+  createDraft = undefined;
+  createForm.reset();
+  messages = [];
+  await sync();
+});
+onSubmit("composer", async (data) => {
+  if (!client || !current) return;
+  const id = current.id;
+  const body = String(data.get("text")).trim();
+  if (sendDraft?.id !== id || sendDraft.body !== body) sendDraft = { id, body, key: crypto.randomUUID() };
+  await client.send(id, body, sendDraft.key);
+  sendDraft = undefined;
+  if (current?.id === id) composer.reset();
+  await sync();
+});
+claim.onclick = async () => {
+  if (!client || !current || claim.disabled) return;
+  claim.disabled = true;
+  clearError();
+  try { await client.claim(current.id); }
+  catch (cause) { showError(cause); }
+  finally { claim.disabled = false; await sync(); }
+};
+element("logout").onclick = () => {
+  stopWatching?.();
+  const active = client;
+  client = undefined;
+  staffUI.setClient();
+  operations.setClient();
+  knowledge.setClient();
+  queueUI.setClient();
+  routingUI.setClient();
+  lifecycle.reset();
+  tickets.reset();
+  void active?.logout().catch(() => undefined);
+  callPanel.setClient();
+  current = undefined;
+  messages = [];
+  createDraft = undefined;
+  sendDraft = undefined;
+  createForm.reset();
+  composer.reset();
+  query = "";
+  pages = 1;
+  searchForm.reset();
+  searchForm.hidden = true;
+  inboxMore.hidden = true;
+  inboxStatus.textContent = "";
+  roomList.replaceChildren();
+  element("login").hidden = false;
+  element("logout").hidden = true;
+  createForm.hidden = true;
+  clearError();
+  connectionLabel = "signedOut";
+  status.textContent = labelFor(connectionLabel);
+  renderRoom();
+};
+renderConversationLabels();

@@ -1,0 +1,208 @@
+package support
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const MaxAttachmentBytes = 10 * 1024 * 1024
+
+var ErrAttachmentsUnavailable = errors.New("attachment storage unavailable")
+
+type AttachmentStore interface {
+	Put(context.Context, string, []byte) error
+	Open(context.Context, string, int) (io.ReadCloser, error)
+	Delete(context.Context, string) error
+}
+
+type Attachment struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind" enum:"file,voice"`
+	MediaType string `json:"media_type"`
+	Size      int    `json:"size"`
+}
+
+type stagedAttachment struct {
+	Attachment
+	objectID string
+	digest   [32]byte
+}
+
+func (s *Service) ConfigureAttachments(store AttachmentStore) { s.attachments = store }
+
+func attachmentDetails(name, kind string, data []byte) (Attachment, error) {
+	if len(data) == 0 || len(data) > MaxAttachmentBytes || !utf8.ValidString(name) ||
+		!validText(name, 180) || name == "." || name == ".." ||
+		strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
+		return Attachment{}, ErrInvalid
+	}
+	meta := Attachment{Name: name, Kind: kind, Size: len(data), MediaType: "application/octet-stream"}
+	switch kind {
+	case "file":
+	case "voice":
+		switch http.DetectContentType(data) {
+		case "video/webm":
+			meta.MediaType = "audio/webm"
+		case "application/ogg":
+			meta.MediaType = "audio/ogg"
+		case "video/mp4":
+			meta.MediaType = "audio/mp4"
+		default:
+			return Attachment{}, ErrInvalid
+		}
+	default:
+		return Attachment{}, ErrInvalid
+	}
+	return meta, nil
+}
+
+func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key string, meta Attachment, data []byte) (Message, error) {
+	if s.attachments == nil {
+		return Message{}, ErrAttachmentsUnavailable
+	}
+	if !keyPattern.MatchString(key) {
+		return Message{}, ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	attachment := stagedAttachment{Attachment: meta, objectID: rand.Text(), digest: sha256.Sum256(data)}
+	// Resolve retries and permission failures before writing an object.
+	message, err := s.checkAttachmentRequest(ctx, caller, id, key, &attachment)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return message, err
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO conversation_attachments
+        (object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, attachment.objectID, caller.tenantID, id,
+		meta.Name, meta.Kind, meta.MediaType, meta.Size, attachment.digest[:])
+	if err != nil {
+		return Message{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	defer tx.Rollback()
+	var objectID string
+	err = tx.QueryRowContext(ctx, `SELECT object_id FROM conversation_attachments
+        WHERE object_id = ? AND message_seq IS NULL FOR UPDATE`, attachment.objectID).Scan(&objectID)
+	if err != nil {
+		return Message{}, err
+	}
+
+	// Hold only the staging row during I/O. Unrelated chat operations can proceed.
+	if err := s.attachments.Put(ctx, objectID, data); err != nil {
+		return Message{}, errors.Join(ErrAttachmentsUnavailable, err)
+	}
+	message, err = s.appendMessage(ctx, tx, caller, id, key, "", &attachment)
+	if err != nil {
+		return Message{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		// On an ambiguous commit the cleanup query can see whether this row was linked.
+		return Message{}, err
+	}
+	return message, nil
+}
+
+func (s *Service) checkAttachmentRequest(ctx context.Context, caller actor, id, key string, attachment *stagedAttachment) (Message, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Message{}, err
+	}
+	defer tx.Rollback()
+	conversation, err := lockConversation(ctx, tx, caller, id)
+	if err != nil {
+		return Message{}, err
+	}
+	if !conversation.readableBy(caller) {
+		return Message{}, ErrNotFound
+	}
+	message, err := findMessageRequest(ctx, tx, caller, id, key, "", attachment)
+	if errors.Is(err, sql.ErrNoRows) && conversation.ClosedAt != nil {
+		return Message{}, ErrConflict
+	}
+	return message, err
+}
+
+func (s *Service) attachment(ctx context.Context, caller actor, id string, sequence int64) (Attachment, io.ReadCloser, error) {
+	if s.attachments == nil {
+		return Attachment{}, nil, ErrAttachmentsUnavailable
+	}
+	var meta Attachment
+	var objectID string
+	err := s.db.QueryRowContext(ctx, `SELECT a.object_id, a.file_name, a.kind, a.media_type, a.size_bytes
+        FROM conversation_attachments a
+        JOIN conversations c ON c.tenant_id = a.tenant_id AND c.id = a.conversation_id
+        WHERE a.tenant_id = ? AND a.conversation_id = ? AND a.message_seq = ?
+        AND ((? = 'guest' AND c.requester_id = ?) OR (? = 'agent' AND c.agent_id = ?))`,
+		caller.tenantID, id, sequence, caller.role, caller.id, caller.role, caller.id).
+		Scan(&objectID, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
+	if err != nil {
+		return Attachment{}, nil, lookupError(err)
+	}
+	body, err := s.attachments.Open(ctx, objectID, meta.Size)
+	if err != nil {
+		return Attachment{}, nil, errors.Join(ErrAttachmentsUnavailable, err)
+	}
+	return meta, body, nil
+}
+
+func (s *Service) CleanAttachments(ctx context.Context, logger *slog.Logger) {
+	timer := time.NewTicker(time.Minute)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			for range 30 {
+				workCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				found, err := s.cleanAttachment(workCtx)
+				cancel()
+				if err != nil && ctx.Err() == nil {
+					logger.Warn("clean uncommitted attachment", "error", err)
+				}
+				if !found || err != nil {
+					break
+				}
+			}
+		}
+	}
+}
+
+func (s *Service) cleanAttachment(ctx context.Context) (bool, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id string
+	err = tx.QueryRowContext(ctx, `SELECT object_id FROM conversation_attachments
+        WHERE message_seq IS NULL AND created_at < CURRENT_TIMESTAMP(6) - INTERVAL 1 HOUR
+        ORDER BY created_at, object_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := s.attachments.Delete(ctx, id); err != nil {
+		return true, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM conversation_attachments WHERE object_id = ?", id); err != nil {
+		return true, err
+	}
+	return true, tx.Commit()
+}

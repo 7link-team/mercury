@@ -1,0 +1,142 @@
+name: Go CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  compose-deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash deploy/test-compose.sh
+  android-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36'
+      - working-directory: android
+        run: bash gradlew :sdk:createDebugUnitTestCoverageReport :sdk:assembleRelease :demo:assembleDebug
+  desktop-demo:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix web
+      - run: npm run build --prefix web
+      - run: npm run test:sdk --prefix web
+      - run: npm ci --prefix desktop
+      - run: npm run package --prefix desktop
+      - shell: pwsh
+        run: |
+          $env:IM_TEST_DESKTOP_EXE = (Resolve-Path 'desktop/dist/SevenLinkSupport-win32-x64/SevenLinkSupport.exe').Path
+          npm test --prefix desktop
+  swift-sdk:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path ios
+      - name: Build iOS SDK for Simulator
+        working-directory: ios
+        run: xcodebuild -scheme SevenLinkSupport -destination 'generic/platform=iOS Simulator' build
+      - name: Build iOS demo for Simulator
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project SupportDemo.xcodeproj -scheme SupportDemo -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Format and vet
+        run: |
+          test -z "$(gofmt -l cmd internal)"
+          go vet ./...
+      - name: Test with race detection
+        run: go test -race -covermode=atomic -coverprofile=coverage.out ./...
+      - name: Enforce HTTP coverage
+        run: |
+          awk '$1 ~ /^sevenlink[.]im\/internal\/httpserver\// { total += $2; if ($3 > 0) covered += $2 } END { if (!total) exit 1; printf "HTTP coverage: %.1f%%\n", 100 * covered / total; exit (covered * 100 < total * 90) }' coverage.out
+      - name: Build
+        run: go build ./...
+
+      - name: Start binary and check health
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/7link-im" ./cmd/7link-im
+          IM_HTTP_ADDR=127.0.0.1:18480 "$RUNNER_TEMP/7link-im" > "$RUNNER_TEMP/7link-im.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          curl --silent --show-error --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:18480/livez
+          curl --silent --show-error --fail http://127.0.0.1:18480/readyz
+          kill -TERM "$pid"
+          wait "$pid"
+
+  mysql-migrations:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: im_test
+          MYSQL_USER: im_test
+          MYSQL_PASSWORD: im_test_password
+          MYSQL_ROOT_PASSWORD: im_test_root_password
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7.4
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Verify MySQL migrations and chat workflow
+        env:
+          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/im_test
+        run: go test -race -p 1 -count=1 -run '^(TestMigrateMySQL|TestChatMySQL|TestCallMySQL|TestStaffMySQL|TestPublicRateMySQL|TestConversationLifecycleMySQL|TestQueuesMySQL|TestRoutingMySQL|TestInboxMySQL|TestAttachmentsMySQL|TestAttachmentCleanupMySQL|TestTicketsMySQL|TestInboundEmailMySQL|TestPushDevicesMySQL)$' ./internal/storage ./internal/httpserver ./internal/support
+      - name: Test Redis broker and outbox dispatch
+        env:
+          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports[6379] }}
+        run: go test -race -count=1 -cover ./internal/realtime
+      - name: Build Web demo
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Verify Redis delivery and IM replica replacement
+        env:
+          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/im_test
+          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports[6379] }}
+          IM_TEST_BINARY: ${{ runner.temp }}/7link-im
+        run: |
+          go build -o "$IM_TEST_BINARY" ./cmd/7link-im
+          npm --prefix web run test:cluster

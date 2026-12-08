@@ -1,0 +1,11 @@
+.git
+android
+desktop
+ios
+bin
+coverage.out
+web/node_modules
+web/dist
+web/sdk/dist
+.env
+deploy/im.env

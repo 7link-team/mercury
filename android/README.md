@@ -1,0 +1,36 @@
+# Android SDK 与示例
+
+使用 JDK 17、Android SDK 36 和项目附带的 Gradle Wrapper。在仓库根目录运行：
+
+```powershell
+.\android\gradlew.bat -p android :sdk:assembleRelease :demo:assembleDebug
+```
+
+SDK 模块可构建 AAR。直接使用本地 AAR 时，应用需同时声明 `io.github.centrifugal:centrifuge-java:0.8.1` 和 Kotlin 标准库依赖。示例模块生成可安装的调试 APK。SDK 的网络调用为同步操作，应用应从工作线程调用。部署地址使用 HTTPS。调试示例可以通过模拟器的 `10.0.2.2` 连接本机服务。
+
+启动 Go 服务并准备一个测试租户。打开示例，填写服务地址和租户标识，以访客身份连接并创建会话。在 Web 工作台领取会话，使用两端分别发送消息。示例在前台通过 Centrifuge WebSocket 接收同步信号，连接或重连后按消息序号补拉，保留每 15 秒一次的历史同步。收到消息后上报已读。发送文本的重试复用原请求键。
+
+SDK 提供 `watch` 监听实时状态和同步信号。回调运行在 Centrifuge 客户端线程，应用应将界面更新分派到主线程，并在停止监听时关闭返回的 `AutoCloseable`。SDK 还提供会话、文本消息、历史补拉、已读、设备令牌注册、来电信令和 RTC 凭证接口。示例可以发起、接听、拒绝和挂断通话信令。
+
+启用服务端 Agora 提供方后，通话接通时可在示例点击 **Join audio** 并授权麦克风。加入后可以静音，挂断或退到后台时释放音频。Agora 依赖在示例应用内。Android 与 Web 的双向音频仍待集成验收。
+
+## SDK 测试
+
+在仓库根目录运行以下命令。报告位于 `android/sdk/build/reports/coverage/test/debug/index.html`。测试使用本地 HTTP 服务核对鉴权、会话、消息分页、通话和设备接口，并使用本地 WebSocket 服务验证 Centrifuge 握手、同步事件过滤和断开通知。
+
+```powershell
+.\android\gradlew.bat -p android :sdk:createDebugUnitTestCoverageReport
+```
+
+## Android 通知
+
+使用同一个 Firebase 项目为 Go 服务配置 FCM，并为 `im.sevenlink.demo` 下载 `google-services.json` 放到 `android/demo/`。重新构建安装，访客登录后点击 **Enable notifications** 并授予 Android 通知权限。应用用系统通知显示来电。点击通知进入对应会话，服务端确认通话仍在响铃后才显示接听和拒绝。来电通知只包含通用标题，并在来电期限结束时自动消失。退出登录撤销服务端会话并清除本地通知。
+
+在 Android 36 模拟器运行本地来电通知测试，验证通知订阅、过期过滤和重复推送。实际 FCM 到设备的投递需使用已配置的 Firebase 项目单独验证。
+
+```powershell
+.\android\gradlew.bat -p android :demo:assembleDebug :demo:assembleDebugAndroidTest
+adb install -r android/demo/build/outputs/apk/debug/demo-debug.apk
+adb install -r -t android/demo/build/outputs/apk/androidTest/debug/demo-debug-androidTest.apk
+adb shell am instrument -w -r im.sevenlink.demo.test/androidx.test.runner.AndroidJUnitRunner
+```

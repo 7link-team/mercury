@@ -1,0 +1,14 @@
+<resources>
+    <string name="im_incoming_call">Incoming support call</string>
+    <string name="im_new_message">New support message</string>
+    <string name="im_call_channel">Support calls</string>
+    <string name="im_message_channel">Support messages</string>
+    <string name="im_sign_out">Sign out</string>
+    <string name="im_enable_notifications">Enable notifications</string>
+    <string name="im_conversation_unavailable">This conversation is unavailable</string>
+    <string name="im_call_unavailable">This call is no longer ringing</string>
+    <string name="im_firebase_unavailable">Firebase is not configured for this build</string>
+    <string name="im_notifications_failed">Could not enable notifications</string>
+    <string name="im_notifications_enabled">Notifications enabled</string>
+    <string name="im_notifications_denied">Allow notifications in Android settings to receive calls</string>
+</resources>

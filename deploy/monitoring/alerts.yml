@@ -1,0 +1,41 @@
+groups:
+  - name: 7link-im
+    rules:
+      - alert: IMInstanceUnreachable
+        expr: up{job="7link-im"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: IM metrics endpoint unreachable
+      - alert: IMDependencyUnavailable
+        expr: im_dependency_up{job="7link-im"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: IM dependency probe failed
+      - alert: IMRealtimeOutboxStalled
+        expr: max(im_realtime_outbox_oldest_seconds{job="7link-im"} and on(job,instance) (im_realtime_outbox_sample_up{job="7link-im"} == 1)) > 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Realtime delivery outbox is stalled
+      - alert: IMRealtimeOutboxSampleFailed
+        expr: im_realtime_outbox_sample_up{job="7link-im"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Realtime outbox metrics unavailable
+      - alert: IMHighAPIErrorRate
+        expr: |
+          (sum(rate(im_http_request_duration_seconds_count{job="7link-im",status=~"5..",operation!~"getLiveness|getReadiness"}[5m]))
+          / sum(rate(im_http_request_duration_seconds_count{job="7link-im",operation!~"getLiveness|getReadiness"}[5m]))) > 0.05
+          and sum(rate(im_http_request_duration_seconds_count{job="7link-im",operation!~"getLiveness|getReadiness"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than five percent of API requests are failing
