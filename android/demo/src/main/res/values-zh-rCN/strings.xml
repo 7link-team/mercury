@@ -13,4 +13,6 @@
     <string name="im_notifications_denied">请在 Android 设置中允许通知以接收来电</string>
     <string name="im_requester_token">客户会话令牌</string>
     <string name="im_requester_connect">进入客服会话</string>
+    <string name="im_open_conversations">查看会话</string>
+    <string name="im_no_conversations">暂无会话。</string>
 </resources>

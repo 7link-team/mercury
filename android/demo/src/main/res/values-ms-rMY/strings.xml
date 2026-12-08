@@ -13,4 +13,6 @@
     <string name="im_notifications_denied">Benarkan pemberitahuan dalam tetapan Android untuk menerima panggilan</string>
     <string name="im_requester_token">Token sesi pelanggan</string>
     <string name="im_requester_connect">Buka perbualan khidmat pelanggan</string>
+    <string name="im_open_conversations">Lihat perbualan</string>
+    <string name="im_no_conversations">Belum ada perbualan.</string>
 </resources>

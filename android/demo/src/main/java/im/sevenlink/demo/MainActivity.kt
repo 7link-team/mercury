@@ -2,6 +2,7 @@ package im.sevenlink.demo
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +63,7 @@ class MainActivity : Activity() {
     private lateinit var audioStatus: TextView
     private lateinit var connect: Button
     private lateinit var connectRequester: Button
+    private lateinit var openConversations: Button
     private lateinit var signOut: Button
     private lateinit var notifications: Button
     private val audio by lazy { CallAudio(this, ::showAudioStatus, ::renewAudio) }
@@ -131,6 +133,23 @@ class MainActivity : Activity() {
         }
         notifications = button(getString(R.string.im_enable_notifications)) { enableNotifications() }
         status = label("").apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        openConversations = button(getString(R.string.im_open_conversations)) {
+            val api = client ?: return@button
+            perform({ api.conversations() }) { conversations ->
+                if (conversations.isEmpty()) {
+                    status.setText(R.string.im_no_conversations)
+                } else {
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.im_open_conversations)
+                        .setItems(conversations.map { it.subject }.toTypedArray()) { _, index ->
+                            selectConversation(conversations[index])
+                            refresh()
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            }
+        }
         subject = input("Conversation subject", "")
         button("Create conversation") {
             val api = client ?: return@button
@@ -140,12 +159,7 @@ class MainActivity : Activity() {
             createKey = title to key
             perform({ api.createConversation(title, key) }) { selected ->
                 createKey = null
-                room = selected
-                call = null
-                sendKey = null
-                messages.clear()
-                cursor = 0
-                render()
+                selectConversation(selected)
             }
         }
         history = label("")
@@ -252,16 +266,21 @@ class MainActivity : Activity() {
             if (selected == null) {
                 status.setText(R.string.im_conversation_unavailable)
             } else {
-                room = selected
-                call = null
-                sendKey = null
-                messages.clear()
-                cursor = 0
-                render()
+                selectConversation(selected)
                 if (!ringing) audioStatus.setText(R.string.im_call_unavailable)
                 refresh()
             }
         }
+    }
+
+    private fun selectConversation(selected: Conversation) {
+        room = selected
+        call = null
+        sendKey = null
+        reply.text.clear()
+        messages.clear()
+        cursor = 0
+        render()
     }
 
     private fun enableNotifications() {
@@ -435,6 +454,7 @@ class MainActivity : Activity() {
     private fun render() {
         connect.isEnabled = client == null
         connectRequester.isEnabled = client == null
+        openConversations.isEnabled = client != null
         signOut.isEnabled = client != null
         notifications.isEnabled = client != null
         val selected = room
