@@ -1,10 +1,7 @@
-//go:build cgo && platform_sqlite
-
 package gormx
 
 import (
 	"context"
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -50,13 +47,14 @@ type observedWidget struct {
 
 func TestDatasourceRouterObservesSanitizedSQLTemplates(t *testing.T) {
 	router, err := NewDatasourceRouter(t.Context(), false, map[string]Datasource{
-		"primary": {Type: "sqlite", DSN: filepath.Join(t.TempDir(), "observed.sqlite"), Writable: true, Readable: true},
+		"primary": {Type: "mysql", DSN: mysqlTestDSN(t), Writable: true, Readable: true},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, router.Close()) })
 	observer := &recordingQueryObserver{}
 	require.NoError(t, router.RegisterQueryObserver(observer))
 	db := router.Write()
+	t.Cleanup(func() { _ = db.Migrator().DropTable(&observedWidget{}) })
 	require.NoError(t, db.AutoMigrate(&observedWidget{}))
 	require.NoError(t, db.Create(&observedWidget{Name: "private-value"}).Error)
 	var widgets []observedWidget

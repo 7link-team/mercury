@@ -36,7 +36,7 @@ func (l *sqlLogger) Trace(ctx context.Context, start time.Time, query func() (st
 		return
 	}
 	level := slog.LevelDebug
-	if err != nil && !IsSQLiteBusy(err) {
+	if err != nil {
 		level = slog.LevelError
 	} else if err == nil && l.level < logger.Info {
 		return

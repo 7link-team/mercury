@@ -28,8 +28,7 @@ func (m *Module) transactionGuard(ctx context.Context, tx *gorm.DB, name string)
 	if err := locks.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row); err != nil {
 		return err
 	}
-	// A write (including an unchanged value) holds the row until commit on all
-	// engines. SQLite already owns the writer lock; no unsupported FOR UPDATE.
+	// The update holds the MySQL row lock until commit.
 	_, err := locks.WithContext(ctx).Where(locks.Name.Eq(key)).UpdateSimple(locks.ExpiresAt.Value(0))
 	return err
 }

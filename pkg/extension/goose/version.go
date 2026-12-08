@@ -19,11 +19,7 @@ var tableNamePattern = regexp.MustCompile(`^[a-z_][a-z0-9_]{0,62}$`)
 // Goose owns this table, so its schema access stays inside this adapter instead
 // of leaking framework column names into application services.
 //
-// The table's existence is checked before it is read: PostgreSQL aborts the
-// enclosing transaction on a query against a missing table, so probing by
-// error would leave the caller unable to continue. The check is GetTables, not
-// HasTable, because HasTable reports a failed lookup as a missing table, which
-// would read as "never installed" rather than as the error it is.
+// GetTables distinguishes an absent version table from a failed lookup.
 func CurrentVersion(ctx context.Context, db *gorm.DB, source Source) (int64, error) {
 	if db == nil {
 		return 0, errors.New("goose: nil database")

@@ -1,5 +1,3 @@
-//go:build cgo && platform_sqlite
-
 package gormx
 
 import (
@@ -10,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -30,8 +27,6 @@ func TestSQLTraceLevelsAndExpectedFailures(t *testing.T) {
 		{"dev debug handler", true, slog.LevelDebug, nil, logger.Error, ""},
 		{"explicit query debug", true, slog.LevelDebug, nil, logger.Info, `"level":"DEBUG"`},
 		{"expected missing", true, slog.LevelDebug, gorm.ErrRecordNotFound, logger.Error, ""},
-		{"contention", true, slog.LevelInfo, sqlite3.Error{Code: sqlite3.ErrBusy}, logger.Error, ""},
-		{"contention debug", true, slog.LevelDebug, sqlite3.Error{Code: sqlite3.ErrLocked}, logger.Error, `"level":"DEBUG"`},
 		{"real failure", false, slog.LevelInfo, errors.New("broken storage"), logger.Error, `"level":"ERROR"`},
 		{"silent", true, slog.LevelDebug, errors.New("broken storage"), logger.Silent, ""},
 	} {

@@ -1,5 +1,3 @@
-//go:build cgo && platform_sqlite
-
 package query
 
 import (
@@ -8,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
+	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	gormx "sevenlink.im/pkg/extension/gorm"
@@ -41,8 +39,13 @@ func TestBindNamesCarryThePrefixExactlyOnce(t *testing.T) {
 // without a prefix.
 func TestBindAppliesThePrefix(t *testing.T) {
 	t.Parallel()
-	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{DryRun: true, Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(mysql.New(mysql.Config{DSN: "unused@tcp(localhost:3306)/unused", SkipInitializeWithVersion: true}), &gorm.Config{
+		DryRun: true, DisableAutomaticPing: true, Logger: logger.Discard,
+	})
 	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pool.Close() })
 	plain, prefixed := Bind(db, ""), Bind(db, "sl_")
 	assert.Equal(t, "sl_"+plain.TableName(), prefixed.TableName())
 }

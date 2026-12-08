@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
+
 	"sort"
 	"strings"
 	"sync"
@@ -14,12 +14,9 @@ import (
 	"time"
 
 	mysqldriver "github.com/go-sql-driver/mysql"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/stdlib"
+
 	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
+
 	"gorm.io/gorm"
 )
 
@@ -59,70 +56,28 @@ func (d Datasource) open(ctx context.Context, debug bool) (*gorm.DB, error) {
 		return nil, fmt.Errorf("gormx: invalid datasource timezone %q: %w", d.Timezone, err)
 	}
 
-	var (
-		dialector gorm.Dialector
-		ownedPool *sql.DB
-	)
-	switch dialect {
-	case "sqlite":
-		dsn, err = normalizeSQLiteDSN(dsn)
-		if err != nil {
-			return nil, fmt.Errorf("gormx: configure sqlite datasource: %w", err)
-		}
-		dialector = sqlite.Open(dsn)
-	case "mysql":
-		dsn, err = mysqlDSNWithTimezone(dsn, location)
-		if err != nil {
-			return nil, fmt.Errorf("gormx: configure mysql timezone: %w", err)
-		}
-		dialector = mysql.Open(dsn)
-	case "postgres":
-		config, configErr := postgresConfigWithTimezone(dsn, location)
-		if configErr != nil {
-			return nil, fmt.Errorf("gormx: configure postgres timezone: %w", configErr)
-		}
-		ownedPool = stdlib.OpenDB(*config, stdlib.OptionAfterConnect(func(_ context.Context, conn *pgx.Conn) error {
-			conn.TypeMap().RegisterType(&pgtype.Type{
-				Name: "timestamp", OID: pgtype.TimestampOID,
-				Codec: &pgtype.TimestampCodec{ScanLocation: location},
-			})
-			conn.TypeMap().RegisterType(&pgtype.Type{
-				Name: "timestamptz", OID: pgtype.TimestamptzOID,
-				Codec: &pgtype.TimestamptzCodec{ScanLocation: location},
-			})
-			return nil
-		}))
-		dialector = postgres.New(postgres.Config{Conn: ownedPool})
+	dsn, err = mysqlDSNWithTimezone(dsn, location)
+	if err != nil {
+		return nil, fmt.Errorf("gormx: configure mysql timezone: %w", err)
 	}
 
-	db, err := gorm.Open(dialector, &gorm.Config{
+	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
 		DisableAutomaticPing: true,
 		TranslateError:       true,
 		Logger:               newSQLLogger(slog.Default(), debug),
 	})
 	if err != nil {
-		if ownedPool != nil {
-			_ = ownedPool.Close()
-		}
 		return nil, fmt.Errorf("gormx: open %s datasource: %w", dialect, err)
 	}
 
 	sqlDB, err := db.DB()
 	if err != nil {
-		if ownedPool != nil {
-			_ = ownedPool.Close()
-		}
 		return nil, fmt.Errorf("gormx: get %s connection pool: %w", dialect, err)
 	}
 	d.applyPool(sqlDB)
 	if err := sqlDB.PingContext(ctx); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("gormx: ping %s datasource: %w", dialect, err)
-	}
-	if dialect == "sqlite" {
-		pool := &sqlitePool{DB: sqlDB, writer: make(chan struct{}, 1)}
-		db.ConnPool = pool
-		db.Statement.ConnPool = pool
 	}
 	return db, nil
 }
@@ -153,69 +108,12 @@ func mysqlDSNWithTimezone(dsn string, location *time.Location) (string, error) {
 	return config.FormatDSN(), nil
 }
 
-func postgresConfigWithTimezone(dsn string, location *time.Location) (*pgx.ConnConfig, error) {
-	config, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		return nil, err
-	}
-	config.RuntimeParams["timezone"] = location.String()
-	return config, nil
-}
-
 // NormalizeDialect returns the canonical GORM driver name.
 func NormalizeDialect(value string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "sqlite", "sqlite3":
-		return "sqlite", nil
-	case "mysql":
+	if strings.EqualFold(strings.TrimSpace(value), "mysql") {
 		return "mysql", nil
-	case "pg", "pgsql", "postgres", "postgresql":
-		return "postgres", nil
-	default:
-		return "", fmt.Errorf("gormx: unsupported datasource type %q", value)
 	}
-}
-
-func normalizeSQLiteDSN(dsn string) (string, error) {
-	dsn = strings.TrimPrefix(dsn, "sqlite://")
-	filename, rawQuery, _ := strings.Cut(dsn, "?")
-	params, err := url.ParseQuery(rawQuery)
-	if err != nil {
-		return "", fmt.Errorf("parse DSN parameters: %w", err)
-	}
-
-	foreignKeyConfigured := false
-	for _, key := range []string{"_foreign_keys", "_fk"} {
-		values, ok := params[key]
-		if !ok {
-			continue
-		}
-		foreignKeyConfigured = true
-		for _, value := range values {
-			switch strings.ToLower(value) {
-			case "1", "yes", "true", "on":
-			case "0", "no", "false", "off":
-				return "", fmt.Errorf("foreign keys cannot be disabled with %s=%q", key, value)
-			default:
-				return "", fmt.Errorf("invalid %s value %q: expected 1, yes, true, or on", key, value)
-			}
-		}
-	}
-	if !foreignKeyConfigured {
-		params.Set("_foreign_keys", "on")
-	}
-	if params.Get("_txlock") == "" {
-		params.Set("_txlock", "immediate")
-	}
-	// WAL lets request readers coexist with background job/session writers.
-	// Preserve explicit driver options and never change a read-only database.
-	if !params.Has("_journal_mode") && !params.Has("_journal") && params.Get("mode") != "ro" && params.Get("immutable") != "1" {
-		params.Set("_journal_mode", "WAL")
-	}
-	if !params.Has("_busy_timeout") && !params.Has("_timeout") {
-		params.Set("_busy_timeout", "5000")
-	}
-	return filename + "?" + params.Encode(), nil
+	return "", fmt.Errorf("gormx: unsupported datasource type %q", value)
 }
 
 func (d Datasource) applyPool(db interface {

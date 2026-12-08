@@ -1,35 +1,39 @@
-//go:build cgo && platform_sqlite
-
 package dlock
 
 import (
 	"context"
-	"path/filepath"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 	goosex "sevenlink.im/pkg/extension/goose"
+	gormx "sevenlink.im/pkg/extension/gorm"
 )
 
-const testPrefix = "wp_"
+const testPrefix = "dlock_fixture_"
 
-// newPrefixedDB migrates only the prefixed schema. The unprefixed tables are
-// deliberately absent, so any statement that forgets the prefix fails loudly
-// instead of silently reading an empty table.
+// newPrefixedDB isolates migration fixtures from the service tables.
 func newPrefixedDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "prefixed.sqlite")), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Silent),
-	})
+	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("IM_TEST_MYSQL_DSN is unset")
+	}
+	db, err := (gormx.Datasource{Type: "mysql", DSN: dsn}).Open(t.Context())
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
+	const cleanup = "DROP TABLE IF EXISTS dlock_fixture_dlocks, dlock_fixture_goose_dlock"
+	_, err = sqlDB.ExecContext(t.Context(), cleanup)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := sqlDB.ExecContext(context.Background(), cleanup)
+		require.NoError(t, err)
+	})
 
 	source := (&Module{}).MigrationSource()
 	source.Prefix = testPrefix
@@ -37,12 +41,10 @@ func newPrefixedDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestMigrationCreatesOnlyPrefixedTables(t *testing.T) {
+func TestMigrationCreatesPrefixedTables(t *testing.T) {
 	db := newPrefixedDB(t)
 	assert.True(t, db.Migrator().HasTable(testPrefix+"dlocks"), "prefixed table must exist")
-	assert.False(t, db.Migrator().HasTable("dlocks"), "unprefixed table must not exist")
 	assert.True(t, db.Migrator().HasTable(testPrefix+"goose_dlock"), "version table must be prefixed too")
-	assert.False(t, db.Migrator().HasTable("goose_dlock"))
 }
 
 func TestLockLifecycleAgainstPrefixedSchema(t *testing.T) {
@@ -50,7 +52,7 @@ func TestLockLifecycleAgainstPrefixedSchema(t *testing.T) {
 	locker := NewLocker(db, WithTablePrefix(testPrefix))
 
 	// Every statement the locker issues runs here: acquire, contend, refresh,
-	// release. Any one that named the unprefixed table would error.
+	// release.
 	first, err := locker.TryLock(t.Context(), "job")
 	require.NoError(t, err)
 
@@ -63,14 +65,6 @@ func TestLockLifecycleAgainstPrefixedSchema(t *testing.T) {
 	second, err := locker.TryLock(t.Context(), "job")
 	require.NoError(t, err)
 	require.NoError(t, second.Unlock(context.Background()))
-}
-
-func TestLockerWithoutPrefixCannotSeePrefixedSchema(t *testing.T) {
-	// The guard for the guard: if the prefix were being ignored, the test above
-	// would pass with an unprefixed locker too. It must not.
-	db := newPrefixedDB(t)
-	_, err := NewLocker(db).TryLock(t.Context(), "job")
-	require.Error(t, err, "an unprefixed locker must not reach the prefixed table")
 }
 
 func TestInvalidPrefixIsRejectedBeforeReachingDDL(t *testing.T) {

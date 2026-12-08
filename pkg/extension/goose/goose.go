@@ -54,12 +54,8 @@ type Status struct {
 // subdirectory holding that dialect's migrations.
 func ResolveDialect(dialect string) (goosev3.Dialect, string, error) {
 	switch strings.ToLower(strings.TrimSpace(dialect)) {
-	case "sqlite", "sqlite3":
-		return goosev3.DialectSQLite3, "sql/sqlite", nil
 	case "mysql":
 		return goosev3.DialectMySQL, "sql/mysql", nil
-	case "postgres", "postgresql", "pgsql", "pg":
-		return goosev3.DialectPostgres, "sql/postgres", nil
 	default:
 		return "", "", fmt.Errorf("goose: unsupported dialect %q", dialect)
 	}

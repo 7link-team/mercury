@@ -1,5 +1,4 @@
-// Package dlock provides database-backed distributed locks for SQLite, MySQL,
-// and PostgreSQL. Each lock is a row with an owner token and a TTL lease.
+// Package dlock provides MySQL-backed distributed locks with owner tokens and TTL leases.
 // Expired leases can be reclaimed, and release only succeeds for the current
 // owner, so a stale holder cannot release a lock acquired by another process.
 package dlock
@@ -133,8 +132,7 @@ func (lk *Lock) Owner() string { return lk.owner }
 
 // FenceOn checks the unexpired owner token and locks its row until the caller's
 // transaction ends. Call it before any protected read or write, on the same
-// database as the lease. PostgreSQL/MySQL use FOR UPDATE; SQLite's transaction
-// locking rejects competing writes or a stale snapshot's write upgrade.
+// database as the lease. FOR UPDATE serializes changes to the lease row.
 // An error requires rollback. Unlock only after committing or rolling back.
 func (lk *Lock) FenceOn(ctx context.Context, tx *gorm.DB) error {
 	if tx == nil || tx.Statement == nil {
