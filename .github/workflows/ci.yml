@@ -183,6 +183,35 @@ jobs:
           app="$RUNNER_TEMP/mercury-ios/Build/Products/Debug-iphonesimulator/SupportDemo.app"
           test -d "$app"
           ditto -c -k --keepParent "$app" release/mercury-ios-simulator-demo.zip
+      - name: Smoke-test the packaged iOS demo
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          device="$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries | sort_by(.key) | reverse | .[]
+             | select(.key | startswith("com.apple.CoreSimulator.SimRuntime.iOS-"))
+             | .value[] | select(.isAvailable and (.name | startswith("iPhone")))]
+            | first | .udid // error("No available iPhone simulator")
+          ')"
+          xcrun simctl bootstatus "$device" -b
+          unpacked="$(mktemp -d)"
+          ditto -x -k release/mercury-ios-simulator-demo.zip "$unpacked"
+          app="$unpacked/SupportDemo.app"
+          bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          xcrun simctl install "$device" "$app"
+          launch_result="$(xcrun simctl launch "$device" "$bundle_id")"
+          pid="$(printf '%s\n' "$launch_result" | awk -F ': ' -v bundle="$bundle_id" '$1 == bundle && $2 ~ /^[0-9]+$/ { print $2 }')"
+          test -n "$pid"
+          sleep 5
+          ps -p "$pid" -o comm= | grep -F "/$executable"
+          xcrun simctl terminate "$device" "$bundle_id"
+          printf 'PASS: Installed and launched %s on simulator %s\n' "$bundle_id" "$device" | tee ios-simulator-smoke.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-report
+          path: ios-simulator-smoke.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: ios
@@ -452,7 +481,7 @@ jobs:
           cp "$(find artifacts/android -type f -name demo-debug.apk)" release/mercury-android-demo.apk
           cp "$(find artifacts/android -type f -name demo-debug-androidTest.apk)" release/mercury-android-demo-tests.apk
           tar -czf release/mercury-test-reports.tar.gz -C artifacts \
-            go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report mysql-tls-report \
+            go-unit-coverage go-integration-coverage android-coverage ios-test-report web-test-report mysql-restore-report mysql-tls-report \
             desktop-test-win32-x64 desktop-test-darwin-arm64 desktop-test-darwin-x64 desktop-test-linux-x64
           tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/compose.rds-tls.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
