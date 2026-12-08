@@ -66,7 +66,7 @@ func (s *Service) markAvailability(ctx context.Context, caller actor, available 
 	return s.agentRouting(ctx, caller)
 }
 
-func (s *Service) setAgentCapacity(ctx context.Context, caller actor, id string, capacity int) error {
+func (s *Service) setAgentCapacity(ctx context.Context, caller actor, id guid.ID, capacity int) error {
 	if !caller.admin {
 		return ErrForbidden
 	}
@@ -91,7 +91,7 @@ func (s *Service) setAgentCapacity(ctx context.Context, caller actor, id string,
 }
 
 // The caller holds the enabled agent row lock before reserving capacity.
-func availableCapacity(ctx context.Context, tx *sql.Tx, tenant guid.ID, agent string) error {
+func availableCapacity(ctx context.Context, tx *sql.Tx, tenant guid.ID, agent guid.ID) error {
 	var room bool
 	err := tx.QueryRowContext(ctx, `SELECT a.capacity > (SELECT COUNT(*) FROM conversations
 		WHERE tenant_id = a.tenant_id AND agent_id = a.id AND closed_at IS NULL)
@@ -133,7 +133,7 @@ func (s *Service) assignOne(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 	var tenant guid.ID
-	var agent string
+	var agent guid.ID
 	err = tx.QueryRowContext(ctx, `SELECT a.tenant_id, a.id
 		FROM actors AS a
 		WHERE a.role='agent' AND a.enabled AND `+onShiftSQL+`
@@ -159,7 +159,7 @@ func (s *Service) assignOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	var id guid.ID
-	var requester string
+	var requester guid.ID
 	err = tx.QueryRowContext(ctx, `SELECT c.id,c.requester_id FROM conversations AS c
 		WHERE c.tenant_id=? AND c.agent_id IS NULL AND c.closed_at IS NULL
 		AND (c.queue_id IS NULL OR EXISTS (SELECT 1 FROM support_queue_members AS m

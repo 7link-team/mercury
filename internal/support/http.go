@@ -123,7 +123,11 @@ func Register(api huma.API, s *Service) {
 			Capacity int `json:"capacity" minimum:"1" maximum:"100"`
 		}
 	}) (completedAction, error) {
-		err := s.setAgentCapacity(ctx, caller, in.ID, in.Body.Capacity)
+		actorID, err := s.resolveActorID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return completedAction{}, err
+		}
+		err = s.setAgentCapacity(ctx, caller, actorID, in.Body.Capacity)
 		return completedAction{Completed: err == nil}, err
 	})
 	secured(api, "GET", "/v1/conversations/transfer-targets", "listTransferTargets", func(ctx context.Context, a actor, in *struct {
@@ -142,7 +146,14 @@ func Register(api huma.API, s *Service) {
 		if err != nil {
 			return Conversation{}, err
 		}
-		return s.transfer(ctx, a, id, in.Body.AgentID)
+		if a.role != "agent" {
+			return Conversation{}, ErrForbidden
+		}
+		actorID, err := s.resolveActorID(ctx, a.tenantID, in.Body.AgentID)
+		if err != nil {
+			return Conversation{}, err
+		}
+		return s.transfer(ctx, a, id, actorID)
 	})
 	secured(api, "POST", "/v1/conversations/{id}/close", "closeConversation", func(ctx context.Context, a actor, in *ConversationPath) (Conversation, error) {
 		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)

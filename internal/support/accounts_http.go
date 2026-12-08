@@ -51,7 +51,11 @@ func registerAccounts(api huma.API, s *Service) {
 	secured(api, "POST", "/v1/staff/{id}/disable", "disableStaff", func(ctx context.Context, caller actor, in *struct {
 		ID string `path:"id" maxLength:"36"`
 	}) (completedAction, error) {
-		err := s.disableStaff(ctx, caller, in.ID)
+		actorID, err := s.resolveActorID(ctx, caller.tenantID, in.ID)
+		if err != nil {
+			return completedAction{}, err
+		}
+		err = s.disableStaff(ctx, caller, actorID)
 		return completedAction{Completed: err == nil}, err
 	})
 	secured(api, "POST", "/v1/session/logout", "logoutSession", func(ctx context.Context, caller actor, _ *struct{}) (completedAction, error) {

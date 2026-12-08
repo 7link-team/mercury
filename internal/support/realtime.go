@@ -11,8 +11,8 @@ import (
 	"sevenlink.im/pkg/guid"
 )
 
-func actorChannel(tenant guid.ID, actorID string) string {
-	return "user:" + tenant.String() + ":" + actorID
+func actorChannel(tenant guid.ID, actorID guid.ID) string {
+	return "user:" + tenant.String() + ":" + actorID.String()
 }
 
 func queueChannel(tenant guid.ID) string { return "queue:" + tenant.String() }

@@ -78,8 +78,8 @@ func TestTicketsMySQL(t *testing.T) {
 	var queue support.Queue
 	request("POST", "/v1/queues", owner.Token, `{"name":"Tier 2"}`, 200, &queue)
 	membership := "/v1/queues/" + queue.ID.String() + "/members/"
-	request("PUT", membership+agent.ActorID, owner.Token, `{"member":true}`, 200, nil)
-	request("PUT", membership+member.ActorID, owner.Token, `{"member":true}`, 200, nil)
+	request("PUT", membership+agent.ActorID.String(), owner.Token, `{"member":true}`, 200, nil)
+	request("PUT", membership+member.ActorID.String(), owner.Token, `{"member":true}`, 200, nil)
 	var conversation support.Conversation
 	request("POST", "/v1/conversations", guest.Token,
 		`{"request_key":"room","subject":"退款咨询","queue_id":"`+queue.ID.String()+`"}`, 200, &conversation)
@@ -137,8 +137,8 @@ func TestTicketsMySQL(t *testing.T) {
 	request("GET", detail+"/assignees", owner.Token, "", 404, nil)
 	request("PATCH", detail, guest.Token, `{"revision":4,"action":"note","value":"private"}`, 403, nil)
 	request("PATCH", detail, outside.Token, `{"revision":4,"action":"note","value":"private"}`, 404, nil)
-	request("PATCH", detail, agent.Token, `{"revision":4,"action":"assignment","value":"`+owner.ActorID+`"}`, 404, nil)
-	request("PATCH", detail, agent.Token, `{"revision":4,"action":"assignment","value":"`+member.ActorID+`"}`, 200, &ticket)
+	request("PATCH", detail, agent.Token, `{"revision":4,"action":"assignment","value":"`+owner.ActorID.String()+`"}`, 404, nil)
+	request("PATCH", detail, agent.Token, `{"revision":4,"action":"assignment","value":"`+member.ActorID.String()+`"}`, 200, &ticket)
 	if ticket.AssigneeID != member.ActorID || ticket.Priority != "normal" || ticket.Revision != 5 {
 		t.Fatalf("unexpected assigned ticket: %+v", ticket)
 	}
@@ -147,27 +147,27 @@ func TestTicketsMySQL(t *testing.T) {
 	request("PATCH", detail, member.Token, `{"revision":6,"action":"note","value":"  已核对附件  "}`, 200, nil)
 	request("PATCH", detail, member.Token, `{"revision":7,"action":"note","value":" "}`, 400, nil)
 	request("PATCH", detail, member.Token, `{"revision":7,"action":"priority","value":"invalid"}`, 400, nil)
-	request("PUT", membership+member.ActorID, owner.Token, `{"member":false}`, 200, nil)
+	request("PUT", membership+member.ActorID.String(), owner.Token, `{"member":false}`, 200, nil)
 	request("GET", detail+"/events", member.Token, "", 404, nil)
 	request("PUT", detail+"/status", member.Token, `{"revision":8,"status":"resolved"}`, 404, nil)
 	// Decode into a fresh value because the unassigned field is omitted.
 	ticket = support.Ticket{}
 	request("GET", detail, agent.Token, "", 200, &ticket)
-	if ticket.AssigneeID != "" || ticket.Priority != "urgent" || ticket.Revision != 8 {
+	if !ticket.AssigneeID.Zero() || ticket.Priority != "urgent" || ticket.Revision != 8 {
 		t.Fatalf("queue removal did not release the assignment: %+v", ticket)
 	}
 	request("GET", detail+"/events?after=4", agent.Token, "", 200, &events)
 	if len(events) != 4 || events[0].Kind != "assignment" || events[0].AssigneeID != member.ActorID ||
 		events[1].Kind != "priority" || events[1].Priority != "urgent" ||
 		events[2].Kind != "note" || events[2].Note != "已核对附件" ||
-		events[3].Kind != "assignment" || events[3].AssigneeID != "" || events[3].ActorID != owner.ActorID {
+		events[3].Kind != "assignment" || !events[3].AssigneeID.Zero() || events[3].ActorID != owner.ActorID {
 		t.Fatalf("unexpected ticket work audit: %+v", events)
 	}
-	request("PATCH", detail, agent.Token, `{"revision":8,"action":"assignment","value":"`+agent.ActorID+`"}`, 200, nil)
-	request("POST", "/v1/staff/"+agent.ActorID+"/disable", owner.Token, "", 200, nil)
-	request("PUT", membership+owner.ActorID, owner.Token, `{"member":true}`, 200, nil)
+	request("PATCH", detail, agent.Token, `{"revision":8,"action":"assignment","value":"`+agent.ActorID.String()+`"}`, 200, nil)
+	request("POST", "/v1/staff/"+agent.ActorID.String()+"/disable", owner.Token, "", 200, nil)
+	request("PUT", membership+owner.ActorID.String(), owner.Token, `{"member":true}`, 200, nil)
 	request("GET", detail, owner.Token, "", 200, &ticket)
-	if ticket.AssigneeID != "" || ticket.Revision != 10 {
+	if !ticket.AssigneeID.Zero() || ticket.Revision != 10 {
 		t.Fatalf("staff disable did not release the assignment: %+v", ticket)
 	}
 
@@ -383,7 +383,7 @@ func TestTicketsMySQL(t *testing.T) {
 	}
 	events = nil
 	request("GET", slaTicket+"/events?after=3", owner.Token, "", 200, &events)
-	if len(events) != 1 || events[0].Kind != "sla_escalation" || events[0].ActorID != "" {
+	if len(events) != 1 || events[0].Kind != "sla_escalation" || !events[0].ActorID.Zero() {
 		t.Fatalf("unexpected escalation audit: %+v", events)
 	}
 	request("GET", "/v1/conversations/page?q=Schedule+test", owner.Token, "", 200, &scheduledInbox)
@@ -416,7 +416,7 @@ func TestTicketsMySQL(t *testing.T) {
 		report.AverageQueueSeconds < 10 || report.AverageResponseSeconds < 30 {
 		t.Fatalf("unexpected operations report: %+v", report)
 	}
-	request("GET", reportPath+"&queue="+queue.ID.String()+"&after_agent="+owner.ActorID, owner.Token, "", 200, &report)
+	request("GET", reportPath+"&queue="+queue.ID.String()+"&after_agent="+owner.ActorID.String(), owner.Token, "", 200, &report)
 	if len(report.Agents) != 0 || report.Conversations != 3 {
 		t.Fatalf("agent pagination changed totals: %+v", report)
 	}

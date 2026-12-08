@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type OperationsReport struct {
@@ -32,10 +34,10 @@ type SLAResults struct {
 }
 
 type AgentReport struct {
-	ID            string `json:"id"`
-	Login         string `json:"login,omitempty"`
-	Conversations int64  `json:"conversations"`
-	Active        int64  `json:"active"`
+	ID            guid.ID `json:"id"`
+	Login         string  `json:"login,omitempty"`
+	Conversations int64   `json:"conversations"`
+	Active        int64   `json:"active"`
 }
 
 type ReportQuery struct {
@@ -118,11 +120,18 @@ func (s *Service) operationsReport(ctx context.Context, a actor, query ReportQue
 	if err != nil {
 		return OperationsReport{}, err
 	}
+	var cursor guid.ID
+	if query.AfterAgent != "" {
+		cursor, err = s.resolveActorID(ctx, a.tenantID, query.AfterAgent)
+		if err != nil {
+			return OperationsReport{}, err
+		}
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT c.agent_id, COALESCE(sa.login_name, ''), COUNT(*),
         COUNT(CASE WHEN c.closed_at IS NULL THEN 1 END)
         FROM conversations c LEFT JOIN staff_accounts sa ON sa.tenant_id = c.tenant_id AND sa.actor_id = c.agent_id`+
 		cohort+" AND c.agent_id > ? GROUP BY c.agent_id, sa.login_name ORDER BY c.agent_id LIMIT 100",
-		append(args, query.AfterAgent)...)
+		append(args, cursor)...)
 	if err != nil {
 		return OperationsReport{}, err
 	}

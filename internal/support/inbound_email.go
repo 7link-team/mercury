@@ -166,7 +166,7 @@ func (s *Service) receiveEmail(ctx context.Context, mailbox Mailbox, input Inbou
 	}
 	key := rand.Text()
 	if result.ConversationID.Zero() {
-		sender.id, err = s.nextID()
+		sender.id, err = s.nextBusinessID()
 		if err != nil {
 			return InboundEmailResult{}, err
 		}

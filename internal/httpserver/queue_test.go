@@ -88,7 +88,7 @@ func TestQueuesMySQL(t *testing.T) {
 			wantChannels = 1
 		}
 		if len(identity.Channels) != wantChannels || identity.Channels[0] != identity.UserID ||
-			!strings.HasSuffix(identity.UserID, ":"+session.ActorID) {
+			!strings.HasSuffix(identity.UserID, ":"+session.ActorID.String()) {
 			t.Fatalf("unexpected realtime identity channels: %+v", identity)
 		}
 		if session.ActorID == owner.ActorID {
@@ -116,7 +116,7 @@ func TestQueuesMySQL(t *testing.T) {
 	check("GET", membersURL, guest.Token, nil, 403, nil)
 	check("GET", membersURL, agent.Token, nil, 403, nil)
 	check("GET", membersURL, outsider.Token, nil, 404, nil)
-	check("PUT", path+outsider.ActorID, owner.Token, map[string]bool{"member": true}, 404, nil)
+	check("PUT", path+outsider.ActorID.String(), owner.Token, map[string]bool{"member": true}, 404, nil)
 
 	var room support.Conversation
 	payload := map[string]string{"request_key": "billing-conversation", "subject": "Private billing", "queue_id": foreign.ID.String()}
@@ -136,7 +136,7 @@ func TestQueuesMySQL(t *testing.T) {
 	check("GET", transferURL, guest.Token, nil, 403, nil)
 	check("GET", transferURL, agent.Token, nil, 404, nil)
 	check("POST", base+"/claim", agent.Token, nil, 404, nil)
-	check("PUT", path+agent.ActorID, owner.Token, map[string]bool{"member": true}, 200, nil)
+	check("PUT", path+agent.ActorID.String(), owner.Token, map[string]bool{"member": true}, 200, nil)
 	check("GET", "/v1/conversations", agent.Token, nil, 200, &rooms)
 	if len(rooms) != 1 || rooms[0].ID != room.ID {
 		t.Fatalf("member cannot list queued room: %+v", rooms)
@@ -147,9 +147,9 @@ func TestQueuesMySQL(t *testing.T) {
 	if len(targets) != 0 {
 		t.Fatalf("nonmember is offered as a transfer target: %+v", targets)
 	}
-	check("POST", base+"/transfer", agent.Token, map[string]string{"agent_id": owner.ActorID}, 404, nil)
-	check("PUT", path+agent.ActorID, owner.Token, map[string]bool{"member": false}, 409, nil)
-	check("PUT", path+owner.ActorID, owner.Token, map[string]bool{"member": true}, 200, nil)
+	check("POST", base+"/transfer", agent.Token, map[string]string{"agent_id": owner.ActorID.String()}, 404, nil)
+	check("PUT", path+agent.ActorID.String(), owner.Token, map[string]bool{"member": false}, 409, nil)
+	check("PUT", path+owner.ActorID.String(), owner.Token, map[string]bool{"member": true}, 200, nil)
 	check("GET", membersURL, owner.Token, nil, 200, &targets)
 	if len(targets) != 1 || targets[0].ID != owner.ActorID || targets[0].Login != "owner" {
 		t.Fatalf("queue directory returned unexpected named members: %+v", targets)
@@ -162,12 +162,12 @@ func TestQueuesMySQL(t *testing.T) {
 	if len(targets) != 1 || targets[0].ID != owner.ActorID {
 		t.Fatalf("expected the queue owner as the only transfer target: %+v", targets)
 	}
-	check("POST", base+"/transfer", agent.Token, map[string]string{"agent_id": owner.ActorID}, 200, nil)
+	check("POST", base+"/transfer", agent.Token, map[string]string{"agent_id": owner.ActorID.String()}, 200, nil)
 	check("GET", transferURL, agent.Token, nil, 404, nil)
-	check("PUT", path+agent.ActorID, owner.Token, map[string]bool{"member": false}, 200, nil)
+	check("PUT", path+agent.ActorID.String(), owner.Token, map[string]bool{"member": false}, 200, nil)
 	check("POST", base+"/close", owner.Token, nil, 200, nil)
 	check("GET", transferURL, owner.Token, nil, 404, nil)
-	check("PUT", path+owner.ActorID, owner.Token, map[string]bool{"member": false}, 200, nil)
+	check("PUT", path+owner.ActorID.String(), owner.Token, map[string]bool{"member": false}, 200, nil)
 	check("GET", base+"/messages", owner.Token, nil, 200, nil)
 	check("POST", "/v1/session/logout", owner.Token, nil, 200, nil)
 	if _, err := svc.RealtimeIdentity(ctx, owner.Token); err != centrifuge.DisconnectInvalidToken {

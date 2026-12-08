@@ -141,7 +141,7 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 			return Session{}, err
 		}
 	}
-	candidate, err := s.nextID()
+	candidate, err := s.nextBusinessID()
 	if err != nil {
 		return Session{}, err
 	}
@@ -153,7 +153,7 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 		VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE actor_id = actor_id`, tenantID, identity.Kind, subjectKey[:], candidate); err != nil {
 		return Session{}, err
 	}
-	var actorID string
+	var actorID guid.ID
 	if err := tx.QueryRowContext(ctx, `SELECT actor_id FROM requester_identities
 		WHERE tenant_id = ? AND kind = ? AND subject_key = ? FOR UPDATE`, tenantID, identity.Kind, subjectKey[:]).Scan(&actorID); err != nil {
 		return Session{}, err
@@ -192,7 +192,7 @@ func (s *Service) revokeRequesterSessions(ctx context.Context, slug, authorizati
 	}
 	defer tx.Rollback()
 	var tenantID guid.ID
-	var actorID string
+	var actorID guid.ID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return lookupError(err)
 	}

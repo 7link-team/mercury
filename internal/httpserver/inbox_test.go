@@ -105,7 +105,7 @@ func TestInboxMySQL(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].ReadSequence != 2 || page.Items[0].Unread != 0 {
 		t.Fatalf("read marker regressed: %+v", page)
 	}
-	check("POST", base+"/transfer", agent.Token, `{"agent_id":"`+next.ActorID+`"}`, 200, nil)
+	check("POST", base+"/transfer", agent.Token, `{"agent_id":"`+next.ActorID.String()+`"}`, 200, nil)
 	check("GET", pagePath+"?q="+url.QueryEscape("宁"), agent.Token, "", 200, &page)
 	if len(page.Items) != 0 {
 		t.Fatal("former assignee can search body")

@@ -36,7 +36,11 @@ func registerQueues(api huma.API, s *Service) {
 			Member bool `json:"member"`
 		}
 	}) (completedAction, error) {
-		err := s.setQueueMember(ctx, a, in.QueueID, in.Agent, in.Body.Member)
+		actorID, err := s.resolveActorID(ctx, a.tenantID, in.Agent)
+		if err != nil {
+			return completedAction{}, err
+		}
+		err = s.setQueueMember(ctx, a, in.QueueID, actorID, in.Body.Member)
 		return completedAction{Completed: err == nil}, err
 	})
 }

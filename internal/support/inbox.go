@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -17,6 +18,23 @@ type InboxItem struct {
 	ReadSequence      int64             `json:"read_sequence"`
 	PeerReadSequence  int64             `json:"peer_read_sequence"`
 	FirstResponseSLA  *FirstResponseSLA `json:"first_response_sla,omitempty"`
+}
+
+func (item InboxItem) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		conversationJSON
+		AgentID           string            `json:"agent_id"`
+		EmailReplyEnabled bool              `json:"email_reply_enabled,omitempty"`
+		Channel           string            `json:"channel"`
+		Unread            int64             `json:"unread"`
+		ReadSequence      int64             `json:"read_sequence"`
+		PeerReadSequence  int64             `json:"peer_read_sequence"`
+		FirstResponseSLA  *FirstResponseSLA `json:"first_response_sla,omitempty"`
+	}{
+		conversationJSON: conversationJSON(item.Conversation), AgentID: conversationAgentKey(item.AgentID),
+		EmailReplyEnabled: item.EmailReplyEnabled, Channel: item.Channel, Unread: item.Unread,
+		ReadSequence: item.ReadSequence, PeerReadSequence: item.PeerReadSequence, FirstResponseSLA: item.FirstResponseSLA,
+	})
 }
 
 type InboxPage struct {
@@ -79,7 +97,7 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 	}
 	args = append(args, limit+1)
 	rows, err := s.db.QueryContext(ctx, `SELECT
-		c.id,c.subject,c.requester_id,COALESCE(c.agent_id,''),c.last_seq,c.created_at,c.closed_at,COALESCE(c.closed_by,''),c.queue_id,
+		c.id,c.subject,c.requester_id,c.agent_id,c.last_seq,c.created_at,c.closed_at,c.closed_by,c.queue_id,
 		CASE WHEN `+participant+` THEN (SELECT COUNT(*) FROM messages AS m
 			WHERE m.tenant_id=c.tenant_id AND m.conversation_id=c.id AND m.seq>COALESCE(r.last_read_seq,0) AND m.author_id<>?) ELSE 0 END,
 		COALESCE(r.last_read_seq,0),
@@ -149,7 +167,7 @@ func (s *Service) readThrough(ctx context.Context, caller actor, id guid.ID, seq
 	}
 	if affected > 0 {
 		channels := []string{actorChannel(caller.tenantID, room.RequesterID)}
-		if room.AgentID != "" {
+		if !room.AgentID.Zero() {
 			channels = append(channels, actorChannel(caller.tenantID, room.AgentID))
 		}
 		if err := s.notify(ctx, tx, channels...); err != nil {

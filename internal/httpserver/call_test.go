@@ -181,7 +181,7 @@ func TestCallMySQL(t *testing.T) {
 	check(switched, "POST", credentials, outsider.Token, "", 404, nil)
 	var ticket rtc.Credentials
 	check(switched, "POST", credentials, guest.Token, "", 200, &ticket)
-	if ticket.Provider != "alpha" || ticket.Room != call.ID.String() || ticket.Participant != guest.ActorID || !strings.HasPrefix(ticket.Token, "alpha/") {
+	if ticket.Provider != "alpha" || ticket.Room != call.ID.String() || ticket.Participant != guest.ActorID.String() || !strings.HasPrefix(ticket.Token, "alpha/") {
 		t.Fatalf("wrong credential for pinned provider: %+v", ticket)
 	}
 	const legacyCallKey = "legacy-rtc-key"

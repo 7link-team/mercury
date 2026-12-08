@@ -4,26 +4,45 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
-	"sevenlink.im/pkg/guid"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type Conversation struct {
 	ID           guid.ID    `json:"id"`
 	Subject      string     `json:"subject"`
-	RequesterID  string     `json:"requester_id"`
-	AgentID      string     `json:"agent_id"`
+	RequesterID  guid.ID    `json:"requester_id"`
+	AgentID      guid.ID    `json:"agent_id"`
 	LastSequence int64      `json:"last_sequence"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
-	ClosedBy     string     `json:"closed_by,omitempty"`
+	ClosedBy     guid.ID    `json:"closed_by,omitempty"`
 	QueueID      guid.ID    `json:"queue_id,omitempty"`
+}
+
+type conversationJSON Conversation
+
+// Preserve the existing empty string for a conversation without an assignee.
+func (c Conversation) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		conversationJSON
+		AgentID string `json:"agent_id"`
+	}{conversationJSON(c), conversationAgentKey(c.AgentID)})
+}
+
+func conversationAgentKey(id guid.ID) string {
+	if id.Zero() {
+		return ""
+	}
+	return id.String()
 }
 
 type Message struct {
 	Sequence      int64       `json:"sequence"`
-	AuthorID      string      `json:"author_id"`
+	AuthorID      guid.ID     `json:"author_id"`
 	Body          string      `json:"body"`
 	CreatedAt     time.Time   `json:"created_at"`
 	Attachment    *Attachment `json:"attachment,omitempty"`
@@ -35,7 +54,7 @@ func (c Conversation) readableBy(caller actor) bool {
 		caller.role == "agent" && c.AgentID == caller.id
 }
 
-const conversationColumns = `id, subject, requester_id, COALESCE(agent_id, ''), last_seq, created_at, closed_at, COALESCE(closed_by, ''), queue_id`
+const conversationColumns = `id, subject, requester_id, agent_id, last_seq, created_at, closed_at, closed_by, queue_id`
 
 type scanner interface{ Scan(...any) error }
 
@@ -171,7 +190,7 @@ func (s *Service) claim(ctx context.Context, caller actor, id guid.ID) (Conversa
 	if conversation.AgentID == caller.id {
 		return conversation, nil
 	}
-	if conversation.AgentID != "" {
+	if !conversation.AgentID.Zero() {
 		return Conversation{}, ErrConflict
 	}
 	if err := availableCapacity(ctx, tx, caller.tenantID, caller.id); err != nil {
@@ -296,7 +315,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 		return Message{}, err
 	}
 	channels := []string{actorChannel(caller.tenantID, conversation.RequesterID)}
-	if conversation.AgentID != "" {
+	if !conversation.AgentID.Zero() {
 		channels = append(channels, actorChannel(caller.tenantID, conversation.AgentID))
 	} else {
 		channels = append(channels, queueChannel(caller.tenantID))

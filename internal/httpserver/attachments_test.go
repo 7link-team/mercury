@@ -214,7 +214,7 @@ func testAttachments(t *testing.T, objects support.AttachmentStore) {
 		t.Fatalf("unexpected message history: %+v", messages)
 	}
 
-	request("POST", base+"/transfer", owner.Token, `{"agent_id":"`+target.ActorID+`"}`, 200, nil)
+	request("POST", base+"/transfer", owner.Token, `{"agent_id":"`+target.ActorID.String()+`"}`, 200, nil)
 	request("GET", base+"/attachments/2", owner.Token, "", 404, nil)
 	check(upload(owner.Token, "new", name, "file", bytesToSend), 404, nil)
 	download(target.Token, "2", bytesToSend, "attachment", "application/octet-stream", name)

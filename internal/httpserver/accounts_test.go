@@ -117,8 +117,8 @@ func TestStaffMySQL(t *testing.T) {
 	if len(team) != 1 || team[0].ID != otherOwner.ActorID {
 		t.Fatalf("cross-tenant member list: %+v", team)
 	}
-	path := "/v1/staff/" + first.ActorID + "/disable"
-	check("POST", "/v1/staff/"+owner.ActorID+"/disable", owner.Token, nil, 403, nil)
+	path := "/v1/staff/" + first.ActorID.String() + "/disable"
+	check("POST", "/v1/staff/"+owner.ActorID.String()+"/disable", owner.Token, nil, 403, nil)
 	check("POST", path, otherOwner.Token, nil, 404, nil)
 	check("POST", path, first.Token, nil, 403, nil)
 	check("POST", "/v1/session/logout", first.Token, nil, 200, nil)

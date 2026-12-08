@@ -13,8 +13,8 @@ import (
 type Call struct {
 	ID             guid.ID   `json:"id"`
 	ConversationID guid.ID   `json:"conversation_id"`
-	CallerID       string    `json:"caller_id"`
-	CalleeID       string    `json:"callee_id"`
+	CallerID       guid.ID   `json:"caller_id"`
+	CalleeID       guid.ID   `json:"callee_id"`
 	State          string    `json:"state"`
 	Deadline       time.Time `json:"deadline"`
 	Provider       rtc.Ref   `json:"provider"`
@@ -39,7 +39,7 @@ func (c Call) at(now time.Time) Call {
 	return c
 }
 
-func (c Call) transition(actorID, action string) (string, error) {
+func (c Call) transition(actorID guid.ID, action string) (string, error) {
 	if (action == "accept" || action == "decline") && actorID != c.CalleeID {
 		return "", ErrForbidden
 	}
@@ -71,7 +71,7 @@ func (s *Service) startCall(ctx context.Context, caller actor, conversationID gu
 	if !room.readableBy(caller) {
 		return Call{}, ErrNotFound
 	}
-	if room.AgentID == "" || room.ClosedAt != nil {
+	if room.AgentID.Zero() || room.ClosedAt != nil {
 		return Call{}, ErrConflict
 	}
 	old, err := scanCall(tx.QueryRowContext(ctx, `SELECT `+callColumns+` FROM calls
@@ -252,7 +252,15 @@ func (s *Service) joinCall(ctx context.Context, caller actor, conversationID gui
 	if call.legacyCallKey.Valid {
 		roomKey = call.legacyCallKey.String
 	}
-	return s.rtc.Issue(ctx, call.Provider, roomKey, caller.id, expiry)
+	participant := caller.id.String()
+	if call.legacyCallKey.Valid {
+		err := tx.QueryRowContext(ctx, `SELECT legacy_id FROM actor_legacy_keys WHERE tenant_id = ? AND new_id = ?`,
+			caller.tenantID, caller.id).Scan(&participant)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return rtc.Credentials{}, err
+		}
+	}
+	return s.rtc.Issue(ctx, call.Provider, roomKey, participant, expiry)
 }
 
 func (s *Service) notifyCall(ctx context.Context, tx *sql.Tx, tenantID guid.ID, call Call) error {

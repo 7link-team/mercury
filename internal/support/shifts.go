@@ -33,20 +33,31 @@ const onShiftSQL = `(NOT a.schedule_enabled OR EXISTS (SELECT 1 FROM agent_shift
 func registerSchedules(api huma.API, s *Service) {
 	const path = "/v1/staff/{id}/schedule"
 	secured(api, "GET", path, "getStaffSchedule", func(ctx context.Context, a actor, in *StaffSchedulePath) (AgentSchedule, error) {
-		if a.role != "agent" || (!a.admin && a.id != in.ID) {
+		if a.role != "agent" {
 			return AgentSchedule{}, ErrForbidden
 		}
-		return s.schedule(ctx, a.tenantID, in.ID)
+		id, err := s.resolveActorID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return AgentSchedule{}, err
+		}
+		if !a.admin && a.id != id {
+			return AgentSchedule{}, ErrForbidden
+		}
+		return s.schedule(ctx, a.tenantID, id)
 	})
 	secured(api, "PUT", path, "replaceStaffSchedule", func(ctx context.Context, a actor, in *struct {
 		StaffSchedulePath
 		Body AgentSchedule
 	}) (AgentSchedule, error) {
-		return s.replaceSchedule(ctx, a, in.ID, in.Body)
+		actorID, err := s.resolveActorID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return AgentSchedule{}, err
+		}
+		return s.replaceSchedule(ctx, a, actorID, in.Body)
 	})
 }
 
-func (s *Service) schedule(ctx context.Context, tenant guid.ID, id string) (AgentSchedule, error) {
+func (s *Service) schedule(ctx context.Context, tenant guid.ID, id guid.ID) (AgentSchedule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.schedule_enabled, a.schedule_revision, sh.starts_at, sh.ends_at
         FROM actors a LEFT JOIN agent_shifts sh ON sh.tenant_id = a.tenant_id AND sh.agent_id = a.id
         WHERE a.tenant_id = ? AND a.id = ? AND a.enabled AND a.role = 'agent' ORDER BY sh.starts_at`, tenant, id)
@@ -96,7 +107,7 @@ func normalizeShifts(shifts []AgentShift) ([]AgentShift, error) {
 	return result, nil
 }
 
-func (s *Service) replaceSchedule(ctx context.Context, a actor, id string, schedule AgentSchedule) (AgentSchedule, error) {
+func (s *Service) replaceSchedule(ctx context.Context, a actor, id guid.ID, schedule AgentSchedule) (AgentSchedule, error) {
 	if !a.admin {
 		return AgentSchedule{}, ErrForbidden
 	}

@@ -43,7 +43,7 @@ func (s *Service) queueMessagePush(ctx context.Context, tx *sql.Tx, a actor, roo
 	if a.role == "guest" {
 		recipient = room.AgentID
 	}
-	if recipient == "" {
+	if recipient.Zero() {
 		return nil
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO push_outbox

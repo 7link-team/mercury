@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -47,17 +46,6 @@ func (s *Service) SetIDSource(source interface{ Next() (int64, error) }) {
 	s.ids = source
 }
 
-func (s *Service) nextID() (string, error) {
-	if s.ids == nil {
-		return rand.Text(), nil
-	}
-	id, err := s.ids.Next()
-	if err != nil {
-		return "", err
-	}
-	return strconv.FormatInt(id, 10), nil
-}
-
 func (s *Service) nextBusinessID() (guid.ID, error) {
 	if s.ids == nil {
 		return 0, errors.New("business ID generator is unavailable")
@@ -75,7 +63,7 @@ func (s *Service) ConfigureRTC(registry *rtc.Registry) { s.rtc = registry }
 
 type actor struct {
 	tenantID         guid.ID
-	id               string
+	id               guid.ID
 	role             string
 	admin            bool
 	requesterQueueID guid.ID
@@ -84,7 +72,7 @@ type actor struct {
 }
 
 type SessionInfo struct {
-	ActorID   string    `json:"actor_id"`
+	ActorID   guid.ID   `json:"actor_id"`
 	Role      string    `json:"role"`
 	Admin     bool      `json:"admin"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -92,7 +80,7 @@ type SessionInfo struct {
 
 type Session struct {
 	Token     string    `json:"token"`
-	ActorID   string    `json:"actor_id"`
+	ActorID   guid.ID   `json:"actor_id"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -144,7 +132,7 @@ func (s *Service) createSession(ctx context.Context, tx *sql.Tx, slug, role stri
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw[:])
 	hash := sha256.Sum256([]byte(token))
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return Session{}, err
 	}
@@ -188,4 +176,16 @@ func lookupError(err error) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+func (s *Service) resolveActorID(ctx context.Context, tenant guid.ID, key string) (guid.ID, error) {
+	id, err := guid.Parse(key)
+	if err == nil && !id.Zero() && id.String() == key {
+		return id, nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	err = s.db.QueryRowContext(ctx, `SELECT new_id FROM actor_legacy_keys WHERE tenant_id = ? AND legacy_id = ?`, tenant, key).Scan(&id)
+	return id, lookupError(err)
 }

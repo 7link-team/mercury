@@ -63,10 +63,10 @@ func TestRoutingMySQL(t *testing.T) {
 	var owner support.Session
 	credentials, _ := json.Marshal(map[string]string{"tenant": tenant, "login": "owner", "password": password})
 	check("POST", "/v1/staff/login", "", string(credentials), 200, &owner)
-	path := "/v1/staff/" + agent.ActorID + "/capacity"
+	path := "/v1/staff/" + agent.ActorID.String() + "/capacity"
 	check("PUT", path, agent.Token, "{\"capacity\":1}", 403, nil)
 	check("PUT", path, owner.Token, "{\"capacity\":1}", 200, nil)
-	schedulePath := "/v1/staff/" + agent.ActorID + "/schedule"
+	schedulePath := "/v1/staff/" + agent.ActorID.String() + "/schedule"
 	check("PUT", schedulePath, agent.Token, `{"enabled":true,"revision":0,"shifts":[]}`, 403, nil)
 	check("GET", schedulePath, owner.Token, "", 200, nil)
 	check("PUT", schedulePath, owner.Token, `{"enabled":true,"revision":0,"shifts":[]}`, 200, nil)
@@ -141,7 +141,7 @@ func TestRoutingMySQL(t *testing.T) {
 		if err := db.QueryRowContext(ctx, "SELECT COALESCE(agent_id, '') FROM conversations WHERE id = ?", waiting).Scan(&actual); err != nil {
 			t.Fatal(err)
 		}
-		if actual == agent.ActorID {
+		if actual == agent.ActorID.String() {
 			break
 		}
 		select {

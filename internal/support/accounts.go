@@ -91,7 +91,7 @@ func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant guid.ID, l
 	if err != nil {
 		return err
 	}
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (s *Service) loginStaff(ctx context.Context, slug, login, password string) 
 		return Session{}, ErrUnauthorized
 	}
 	var tenant guid.ID
-	var id string
+	var id guid.ID
 	var salt, stored []byte
 	err := s.db.QueryRowContext(ctx, `SELECT t.id, a.id, u.salt, u.password_hash
 		FROM tenants AS t JOIN staff_accounts AS u ON u.tenant_id = t.id
@@ -203,10 +203,10 @@ func (s *Service) acceptInvite(ctx context.Context, token, password string) erro
 }
 
 type StaffMember struct {
-	ID      string `json:"id"`
-	Login   string `json:"login"`
-	Admin   bool   `json:"admin"`
-	Enabled bool   `json:"enabled"`
+	ID      guid.ID `json:"id"`
+	Login   string  `json:"login"`
+	Admin   bool    `json:"admin"`
+	Enabled bool    `json:"enabled"`
 }
 
 func (s *Service) staffMembers(ctx context.Context, caller actor, after string) ([]StaffMember, error) {
@@ -231,7 +231,7 @@ func (s *Service) staffMembers(ctx context.Context, caller actor, after string) 
 	return members, rows.Err()
 }
 
-func (s *Service) disableStaff(ctx context.Context, caller actor, id string) error {
+func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) error {
 	if !caller.admin {
 		return ErrForbidden
 	}

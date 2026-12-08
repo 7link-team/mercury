@@ -80,11 +80,11 @@ func TestConversationLifecycleMySQL(t *testing.T) {
 	request("POST", base+"/calls", guest.Token, `{"request_key":"ring"}`, 200, &call)
 
 	request("POST", base+"/transfer", guest.Token, `{"agent_id":"junk"}`, 403, nil)
-	request("POST", base+"/transfer", owner.Token, `{"agent_id":"`+outsider.ActorID+`"}`, 404, nil)
+	request("POST", base+"/transfer", owner.Token, `{"agent_id":"`+outsider.ActorID.String()+`"}`, 404, nil)
 	request("POST", base+"/close", outsider.Token, "", 404, nil)
 
 	results := make(chan int, 2)
-	for _, destination := range []string{target.ActorID, alternative.ActorID} {
+	for _, destination := range []string{target.ActorID.String(), alternative.ActorID.String()} {
 		go func() {
 			result := chatRequest(api, "POST", base+"/transfer", owner.Token, `{"agent_id":"`+destination+`"}`)
 			results <- result.Code

@@ -60,7 +60,7 @@ func queueExists(ctx context.Context, query rowQuerier, tenant guid.ID, queue gu
 	return lookupError(err)
 }
 
-func queueAccess(ctx context.Context, tx *sql.Tx, tenant guid.ID, queue guid.ID, agent string) error {
+func queueAccess(ctx context.Context, tx *sql.Tx, tenant guid.ID, queue guid.ID, agent guid.ID) error {
 	if queue.Zero() {
 		return nil
 	}
@@ -70,7 +70,7 @@ func queueAccess(ctx context.Context, tx *sql.Tx, tenant guid.ID, queue guid.ID,
 	return lookupError(err)
 }
 
-func (s *Service) setQueueMember(ctx context.Context, caller actor, key, agent string, member bool) error {
+func (s *Service) setQueueMember(ctx context.Context, caller actor, key string, agent guid.ID, member bool) error {
 	if !caller.admin {
 		return ErrForbidden
 	}

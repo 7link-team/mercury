@@ -17,18 +17,18 @@ type Ticket struct {
 	Subject        string     `json:"subject"`
 	Status         string     `json:"status" enum:"open,pending,resolved"`
 	Revision       int64      `json:"revision"`
-	AssigneeID     string     `json:"assignee_id,omitempty"`
+	AssigneeID     guid.ID    `json:"assignee_id,omitempty"`
 	Priority       string     `json:"priority" enum:"low,normal,high,urgent"`
 	SLA            *TicketSLA `json:"sla,omitempty"`
 }
 
 type TicketEvent struct {
 	Revision      int64      `json:"revision"`
-	ActorID       string     `json:"actor_id,omitempty"`
+	ActorID       guid.ID    `json:"actor_id,omitempty"`
 	Status        string     `json:"status" enum:"open,pending,resolved"`
 	OccurredAt    time.Time  `json:"occurred_at"`
 	Kind          string     `json:"kind" enum:"status,assignment,priority,note,sla_escalation"`
-	AssigneeID    string     `json:"assignee_id,omitempty"`
+	AssigneeID    guid.ID    `json:"assignee_id,omitempty"`
 	Priority      string     `json:"priority" enum:"low,normal,high,urgent"`
 	Note          string     `json:"note,omitempty"`
 	SLADueAt      *time.Time `json:"sla_due_at,omitempty"`
@@ -86,7 +86,7 @@ func registerTickets(api huma.API, s *Service) {
 	})
 }
 
-const ticketColumns = "t.id, t.conversation_id, t.queue_id, t.subject, t.status, t.revision, COALESCE(t.assignee_id, ''), t.priority, t.sla_minutes, t.sla_due_at, t.sla_resolved_at, t.sla_business_hours, t.sla_escalated_at, UTC_TIMESTAMP(6)"
+const ticketColumns = "t.id, t.conversation_id, t.queue_id, t.subject, t.status, t.revision, t.assignee_id, t.priority, t.sla_minutes, t.sla_due_at, t.sla_resolved_at, t.sla_business_hours, t.sla_escalated_at, UTC_TIMESTAMP(6)"
 const ticketQueueScope = `(t.queue_id IS NULL OR EXISTS (SELECT 1 FROM support_queue_members m
     WHERE m.tenant_id = t.tenant_id AND m.queue_id = t.queue_id AND m.agent_id = ?))`
 
@@ -243,7 +243,7 @@ func ticketTransition(from, to string) bool {
 func recordTicketEvent(ctx context.Context, tx *sql.Tx, a actor, ticket Ticket, kind, note string) error {
 	_, due, resolved := ticket.SLA.persistence()
 	_, err := tx.ExecContext(ctx, `INSERT INTO support_ticket_events (tenant_id, ticket_id, revision, actor_id, status, event_kind, assignee_id, priority, note, sla_due_at, sla_resolved_at)
-        VALUES (?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?)`,
+        VALUES (?, ?, ?, NULLIF(?, 0), ?, ?, NULLIF(?, 0), ?, NULLIF(?, ''), ?, ?)`,
 		a.tenantID, ticket.ID, ticket.Revision, a.id, ticket.Status, kind, ticket.AssigneeID, ticket.Priority, note, due, resolved)
 	return err
 }
@@ -267,7 +267,7 @@ func (s *Service) ticketEvents(ctx context.Context, a actor, key string, after i
 	if err != nil {
 		return nil, lookupError(err)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT revision, COALESCE(actor_id, ''), status, occurred_at, event_kind, COALESCE(assignee_id, ''), priority, COALESCE(note, ''), sla_due_at, sla_resolved_at FROM support_ticket_events
+	rows, err := tx.QueryContext(ctx, `SELECT revision, actor_id, status, occurred_at, event_kind, assignee_id, priority, COALESCE(note, ''), sla_due_at, sla_resolved_at FROM support_ticket_events
         WHERE tenant_id = ? AND ticket_id = ? AND revision > ? ORDER BY revision LIMIT ?`, a.tenantID, id, after, limit)
 	if err != nil {
 		return nil, err

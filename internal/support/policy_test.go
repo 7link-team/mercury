@@ -1,18 +1,22 @@
 package support
 
-import "testing"
+import (
+	"sevenlink.im/pkg/guid"
+	"testing"
+)
 
 func TestConversationReadPolicy(t *testing.T) {
-	c := Conversation{RequesterID: "guest-1", AgentID: "agent-1"}
+	c := Conversation{RequesterID: 1, AgentID: 3}
 	for _, tc := range []struct {
-		id, role string
-		allowed  bool
+		id      guid.ID
+		role    string
+		allowed bool
 	}{
-		{"guest-1", "guest", true},
-		{"guest-2", "guest", false},
-		{"agent-1", "agent", true},
-		{"agent-2", "agent", false},
-		{"agent-1", "unknown", false},
+		{1, "guest", true},
+		{2, "guest", false},
+		{3, "agent", true},
+		{4, "agent", false},
+		{3, "unknown", false},
 	} {
 		if got := c.readableBy(actor{id: tc.id, role: tc.role}); got != tc.allowed {
 			t.Errorf("%s (%s) read permission: %v", tc.id, tc.role, got)

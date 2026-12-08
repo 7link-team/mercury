@@ -143,6 +143,7 @@ try {
     const room = await api(url, "/v1/conversations", {
       method: "POST", token: guest.token, body: { subject: "恢复演练", request_key: randomUUID() },
     });
+    assert.equal(room.agent_id, "");
     const path = "/v1/conversations/" + room.id;
     await api(url, path + "/claim", { method: "POST", token: agent.token });
     if (legacyCall) {
@@ -243,7 +244,10 @@ try {
   const migratedChannels = mysqlCommand("SELECT DISTINCT channel_name FROM " + target + ".realtime_outbox")
     .toString().trim().split(/\s+/);
   assert.ok(migratedChannels.includes("queue:" + migratedTenantID));
-  assert.ok(migratedChannels.includes("user:" + migratedTenantID + ":" + agent.actor_id));
+  const sessionActor = mysqlCommand("SELECT actor_id FROM " + target + ".chat_sessions WHERE token_hash = UNHEX('" +
+    createHash("sha256").update(agent.token).digest("hex") + "')").toString().trim().split(/\s+/).at(-1);
+  assert.match(sessionActor, /^[1-9][0-9]{0,18}$/);
+  assert.ok(migratedChannels.includes("user:" + migratedTenantID + ":" + sessionActor));
   const tenantColumnTypes = mysqlCommand("SELECT DISTINCT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" +
     target + "' AND (COLUMN_NAME = 'tenant_id' OR (TABLE_NAME = 'tenants' AND COLUMN_NAME = 'id'))")
     .toString().trim().split(/\s+/);
@@ -291,7 +295,15 @@ try {
     assert.equal(restoredTicket.revision, updatedTicket.revision);
     assert.equal(restoredTicket.status, updatedTicket.status);
     assert.deepEqual(await api(url, "/v1/tickets/" + restoredTicket.id, { token: agent.token }), restoredTicket);
-    assert.deepEqual(await api(url, oldTicketPath + "/events", { token: agent.token }), ticketEvents);
+    assert.deepEqual(await api(url, oldTicketPath + "/events", { token: agent.token }),
+      ticketEvents.map((event) => event.actor_id === agent.actor_id ? { ...event, actor_id: sessionActor } : event));
+    const oldSchedule = "/v1/staff/" + agent.actor_id + "/schedule";
+    assert.deepEqual(await api(url, oldSchedule, { token: agent.token }),
+      await api(url, "/v1/staff/" + sessionActor + "/schedule", { token: agent.token }));
+    const guestIdentity = await api(url, "/v1/session", { token: guest.token });
+    assert.match(guestIdentity.actor_id, /^[1-9][0-9]{0,18}$/);
+    assert.equal(history[0].author_id, guestIdentity.actor_id);
+    assert.equal(restoredRoom.requester_id, guestIdentity.actor_id);
     await api(url, oldTicketPath, { token: outsider.token, status: 404 });
     if (legacyQueue) {
       const queues = await api(url, "/v1/queues", { token: guest.token });

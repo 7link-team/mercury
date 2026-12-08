@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func enabledAgent(ctx context.Context, tx *sql.Tx, tenant guid.ID, id string) error {
+func enabledAgent(ctx context.Context, tx *sql.Tx, tenant guid.ID, id guid.ID) error {
 	var enabled bool
 	err := tx.QueryRowContext(ctx, `SELECT enabled FROM actors
 		WHERE tenant_id = ? AND id = ? AND role = 'agent' FOR UPDATE`, tenant, id).Scan(&enabled)
@@ -20,7 +20,7 @@ func enabledAgent(ctx context.Context, tx *sql.Tx, tenant guid.ID, id string) er
 	return nil
 }
 
-func (s *Service) transfer(ctx context.Context, caller actor, room guid.ID, target string) (Conversation, error) {
+func (s *Service) transfer(ctx context.Context, caller actor, room guid.ID, target guid.ID) (Conversation, error) {
 	if caller.role != "agent" {
 		return Conversation{}, ErrForbidden
 	}
@@ -98,7 +98,7 @@ func (s *Service) closeConversation(ctx context.Context, caller actor, room guid
 		return Conversation{}, err
 	}
 	channel := queueChannel(caller.tenantID)
-	if conversation.AgentID != "" {
+	if !conversation.AgentID.Zero() {
 		channel = actorChannel(caller.tenantID, conversation.AgentID)
 	}
 	if err := s.notify(ctx, tx, actorChannel(caller.tenantID, conversation.RequesterID), channel); err != nil {
@@ -115,8 +115,8 @@ func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant guid.ID, room guid.ID)
 }
 
 type TransferTarget struct {
-	ID    string `json:"id"`
-	Login string `json:"login"`
+	ID    guid.ID `json:"id"`
+	Login string  `json:"login"`
 }
 
 func (s *Service) transferTargets(ctx context.Context, caller actor, after, room string) ([]TransferTarget, error) {
