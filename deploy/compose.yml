@@ -1,5 +1,5 @@
 x-im-api: &im-api
-  image: sevenlink-im-api:local
+  image: ${IM_API_IMAGE:-sevenlink-im-api:local}
   build:
     context: ..
     target: api
@@ -29,7 +29,7 @@ services:
     <<: *im-api
     restart: unless-stopped
   gateway:
-    image: sevenlink-im-gateway:local
+    image: ${IM_GATEWAY_IMAGE:-sevenlink-im-gateway:local}
     restart: unless-stopped
     build:
       context: ..

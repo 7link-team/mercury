@@ -1,5 +1,9 @@
-name: Go CI
-on: [push, pull_request]
+name: Mercury CI and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
 permissions:
   contents: read
 jobs:
@@ -20,9 +24,74 @@ jobs:
       - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-36'
       - working-directory: android
-        run: bash gradlew :sdk:createDebugUnitTestCoverageReport :sdk:assembleRelease :demo:assembleDebug
+        run: bash gradlew :sdk:createDebugUnitTestCoverageReport :sdk:assembleRelease :demo:assembleDebug :demo:assembleDebugAndroidTest
+      - name: Enable Android emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          disable-animations: true
+          script: bash android/gradlew -p android :demo:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          if-no-files-found: error
+          path: |
+            android/sdk/build/outputs/aar/sdk-release.aar
+            android/demo/build/outputs/apk/debug/demo-debug.apk
+            android/demo/build/outputs/apk/androidTest/debug/demo-debug-androidTest.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-coverage
+          path: |
+            android/sdk/build/reports/coverage/test/debug/
+            android/demo/build/outputs/androidTest-results/connected/debug/
+          if-no-files-found: error
+  web-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix web
+      - name: Test the TypeScript SDK
+        shell: bash
+        run: npm run test:sdk --prefix web | tee typescript-sdk-tests.txt
+      - run: npm run build --prefix web
+      - name: Package Web demo and TypeScript SDK
+        run: |
+          mkdir -p release
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            npm --prefix web/sdk version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version --package-lock=false
+          fi
+          cp LICENSE web/sdk/LICENSE
+          npm pack ./web/sdk --pack-destination release
+          tar -czf release/mercury-web-demo.tar.gz -C web dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-test-report
+          path: typescript-sdk-tests.txt
+          if-no-files-found: error
   desktop-demo:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, platform: win32, arch: x64 }
+          - { runner: macos-26, platform: darwin, arch: arm64 }
+          - { runner: macos-26, platform: darwin, arch: x64 }
+          - { runner: ubuntu-latest, platform: linux, arch: x64 }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,13 +99,24 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix web
       - run: npm run build --prefix web
-      - run: npm run test:sdk --prefix web
       - run: npm ci --prefix desktop
-      - run: npm run package --prefix desktop
+      - run: npm run package --prefix desktop -- --platform=${{ matrix.platform }} --arch=${{ matrix.arch }}
       - shell: pwsh
+        if: matrix.platform == 'win32'
         run: |
           $env:IM_TEST_DESKTOP_EXE = (Resolve-Path 'desktop/dist/SevenLinkSupport-win32-x64/SevenLinkSupport.exe').Path
           npm test --prefix desktop
+      - name: Archive desktop demo
+        shell: bash
+        run: |
+          mkdir -p release
+          tar -czf "release/mercury-desktop-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" \
+            -C desktop/dist "SevenLinkSupport-${{ matrix.platform }}-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release/
+          if-no-files-found: error
   swift-sdk:
     runs-on: macos-26
     steps:
@@ -50,7 +130,19 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-          xcodebuild -project SupportDemo.xcodeproj -scheme SupportDemo -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project SupportDemo.xcodeproj -scheme SupportDemo -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/mercury-ios" CODE_SIGNING_ALLOWED=NO build
+      - name: Package Swift SDK and iOS Simulator demo
+        run: |
+          mkdir -p release
+          git archive --format=zip --output=release/mercury-swift-sdk.zip HEAD LICENSE ios/Package.swift ios/Sources ios/Tests ios/README.md ios/README.zh-CN.md
+          app="$RUNNER_TEMP/mercury-ios/Build/Products/Debug-iphonesimulator/SupportDemo.app"
+          test -d "$app"
+          ditto -c -k --keepParent "$app" release/mercury-ios-simulator-demo.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: release/
+          if-no-files-found: error
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -68,6 +160,11 @@ jobs:
       - name: Enforce HTTP coverage
         run: |
           awk '$1 ~ /^sevenlink[.]im\/internal\/httpserver\// { total += $2; if ($3 > 0) covered += $2 } END { if (!total) exit 1; printf "HTTP coverage: %.1f%%\n", 100 * covered / total; exit (covered * 100 < total * 90) }' coverage.out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-unit-coverage
+          path: coverage.out
+          if-no-files-found: error
       - name: Build
         run: go build ./...
 
@@ -119,14 +216,18 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Verify MySQL migrations and chat workflow
+      - name: Verify all Go integration workflows
         env:
-          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/im_test
-        run: go test -race -p 1 -count=1 -run '^(TestMigrateMySQL|TestChatMySQL|TestCallMySQL|TestStaffMySQL|TestPublicRateMySQL|TestConversationLifecycleMySQL|TestQueuesMySQL|TestRoutingMySQL|TestInboxMySQL|TestAttachmentsMySQL|TestAttachmentCleanupMySQL|TestTicketsMySQL|TestInboundEmailMySQL|TestPushDevicesMySQL)$' ./internal/storage ./internal/httpserver ./internal/support
-      - name: Test Redis broker and outbox dispatch
-        env:
-          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports[6379] }}
-        run: go test -race -count=1 -cover ./internal/realtime
+          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test
+          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
+        run: |
+          go test -race -p 1 -count=1 -coverpkg=./internal/... -coverprofile=integration-coverage.out ./...
+          go tool cover -func=integration-coverage.out > integration-coverage.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-integration-coverage
+          path: integration-coverage.*
+          if-no-files-found: error
       - name: Build Web demo
         working-directory: web
         run: |
@@ -134,9 +235,131 @@ jobs:
           npm run build
       - name: Verify Redis delivery and IM replica replacement
         env:
-          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports[3306] }})/im_test
-          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports[6379] }}
+          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test
+          IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
           IM_TEST_BINARY: ${{ runner.temp }}/7link-im
         run: |
           go build -o "$IM_TEST_BINARY" ./cmd/7link-im
           npm --prefix web run test:cluster
+      - name: Verify Redis Cluster replica promotion
+        env:
+          IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test
+          IM_TEST_BINARY: ${{ runner.temp }}/7link-im
+          IM_TEST_REDIS_URL: redis+cluster://127.0.0.1:17300?addr=127.0.0.1:17301&addr=127.0.0.1:17302
+        run: |
+          ports=(17300 17301 17302 17303 17304 17305)
+          nodes=()
+          cleanup() {
+            for port in "${ports[@]}"; do docker rm -f "mercury-redis-$port" >/dev/null 2>&1 || true; done
+          }
+          trap cleanup EXIT
+          for port in "${ports[@]}"; do
+            docker run -d --network host --name "mercury-redis-$port" redis:7.4 \
+              redis-server --bind 127.0.0.1 --port "$port" --cluster-enabled yes \
+              --cluster-announce-ip 127.0.0.1 --cluster-node-timeout 5000
+            nodes+=("127.0.0.1:$port")
+          done
+          export IM_TEST_REDIS_CLI="$RUNNER_TEMP/mercury-redis-cli"
+          printf '%s\n' '#!/usr/bin/env bash' 'exec docker exec mercury-redis-17300 redis-cli "$@"' > "$IM_TEST_REDIS_CLI"
+          chmod +x "$IM_TEST_REDIS_CLI"
+          for port in "${ports[@]}"; do
+            timeout 20 bash -c 'until "$IM_TEST_REDIS_CLI" -p "$1" ping 2>/dev/null | grep -q PONG; do sleep 1; done' _ "$port"
+          done
+          "$IM_TEST_REDIS_CLI" --cluster create "${nodes[@]}" --cluster-replicas 1 --cluster-yes
+          timeout 30 bash -c 'until "$IM_TEST_REDIS_CLI" -p 17303 INFO replication | grep -q "master_link_status:up"; do sleep 1; done'
+          export IM_TEST_REDIS_FAILOVER_PORT=17303
+          npm --prefix web run test:cluster
+
+  release-version:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate the version tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Use a vMAJOR.MINOR.PATCH tag such as v0.1.0"
+            exit 1
+          fi
+
+  publish-containers:
+    if: github.ref_type == 'tag'
+    needs: [release-version, verify, compose-deployment, mysql-migrations, web-sdk, android-sdk, swift-sdk, desktop-demo]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [api, gateway]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.ref_name }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
+            org.opencontainers.image.version=${{ github.ref_name }}
+      - name: Verify published image
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.ref_name }}
+        run: docker buildx imagetools inspect "$IMAGE"
+
+  github-release:
+    if: github.ref_type == 'tag'
+    needs: publish-containers
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ github.ref }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Assemble release assets
+        run: |
+          mkdir -p release
+          for artifact in web ios desktop-win32-x64 desktop-darwin-arm64 desktop-darwin-x64 desktop-linux-x64; do
+            cp artifacts/"$artifact"/* release/
+          done
+          cp "$(find artifacts/android -type f -name sdk-release.aar)" release/mercury-android-sdk.aar
+          cp "$(find artifacts/android -type f -name demo-debug.apk)" release/mercury-android-demo.apk
+          cp "$(find artifacts/android -type f -name demo-debug-androidTest.apk)" release/mercury-android-demo-tests.apk
+          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report
+          tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
+          cp LICENSE release/LICENSE.txt
+          (cd release && sha256sum * > SHA256SUMS)
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<EOF
+          ## Container images
+
+          - \`ghcr.io/$GITHUB_REPOSITORY-api:$GITHUB_REF_NAME\`
+          - \`ghcr.io/$GITHUB_REPOSITORY-gateway:$GITHUB_REF_NAME\`
+
+          ## Downloads
+
+          The assets include the Web/H5 demo, TypeScript, Android and Swift SDKs, platform demos, the Compose deployment template, and test reports. The iOS demo targets the simulator. See SHA256SUMS for download integrity checks.
+
+          License: PolyForm Noncommercial 1.0.0.
+          EOF
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Mercury $GITHUB_REF_NAME" --notes-file release-notes.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" release/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false

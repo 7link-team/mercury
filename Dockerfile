@@ -17,9 +17,11 @@ RUN npm run build
 FROM debian:bookworm-slim AS api
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY --from=service /out/7link-im /usr/local/bin/7link-im
+COPY LICENSE /usr/share/doc/mercury/LICENSE
 USER 65534:65534
 ENTRYPOINT ["/usr/local/bin/7link-im"]
 
 FROM nginx:1.28-alpine AS gateway
+COPY LICENSE /usr/share/doc/mercury/LICENSE
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=web /src/dist /usr/share/nginx/html

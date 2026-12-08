@@ -101,6 +101,24 @@ bash deploy/test-compose.sh
 
 Use a dedicated database and Redis instance for integration tests. Set `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL`, and `IM_TEST_BINARY`, then run `npm --prefix web run test:cluster`. Set `IM_TEST_CLUSTER_LOAD=1` to include concurrent writes, and `IM_TEST_LOAD_ROOMS` to select 1 to 24 concurrent conversations. The test verifies message order and reports HTTP and notification timings. Set `IM_TEST_REDIS_SERVER` for a local Redis restart drill, or point `IM_TEST_REDIS_FAILOVER_PORT` to a replica in an isolated Redis Cluster for a coordinated failover drill. Set `IM_TEST_NGINX` to exercise the reverse proxy.
 
+To verify private-CA TLS, set `IM_TEST_MYSQL_TLS_DSN` to a dedicated test database on a TLS-enabled instance, `IM_TEST_MYSQL_TLS_CA_FILE` to the trusted PEM file, and `IM_TEST_MYSQL_UNRELATED_CA_FILE` to a different valid CA. Run `go test -count=1 -v -run '^TestMigrateMySQLWithPrivateCA$' ./internal/storage`. The test migrates the database, checks the negotiated cipher, and verifies rejection of the unrelated CA.
+
 Run `node web/test/restore.mjs` against a test MySQL instance to rehearse logical backup and recovery. Set `IM_TEST_MYSQL_PORT`, `IM_TEST_MYSQL_USER`, and `MYSQL_PWD` as needed. The test account must create and drop temporary databases. Configure the `IM_TEST_S3_*` settings to verify attachment restoration as well. In staging, verify RDS point-in-time recovery, Redis Cluster failover, and service readiness before switching traffic.
 
 [GitHub Actions](https://github.com/7link-team/mercury/actions)
+
+## Releases and license
+
+GitHub Actions runs tests and builds the SDKs and demos. A Git tag in the form `vMAJOR.MINOR.PATCH` publishes the tested release to GitHub Releases and pushes the API and gateway images to GHCR for Linux amd64 and arm64. Use the release's `SHA256SUMS` to verify downloads. The iOS demo is a simulator build. [GitHub Releases](https://github.com/7link-team/mercury/releases)
+
+To deploy prebuilt images, extract `mercury-compose.tar.gz`, configure `deploy/im.env`, and select the same version for both images. If GHCR requires credentials, authenticate before pulling.
+
+~~~sh
+export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v0.1.0
+export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v0.1.0
+docker compose -f deploy/compose.yml --profile tools pull
+docker compose -f deploy/compose.yml --profile tools run --rm --no-build migrate
+docker compose -f deploy/compose.yml up --no-build -d --wait
+~~~
+
+Mercury is licensed under PolyForm Noncommercial 1.0.0. Commercial use requires a separate license. [License](LICENSE)

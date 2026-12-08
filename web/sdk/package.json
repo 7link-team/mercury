@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "type": "module",
   "description": "7link-IM TypeScript SDK for web, H5 and desktop renderers",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "exports": { ".": { "types": "./dist/sdk.d.ts", "import": "./dist/sdk.js" } },
   "files": ["dist"],
   "dependencies": { "centrifuge": "5.8.0" }
