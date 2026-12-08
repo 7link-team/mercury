@@ -2,13 +2,13 @@
 
 same as [./AGENTS.md](./AGENTS.md)
 
-## 事项清单维护（必须）
+## Issue tracking
 
-- `MEMORY.md` 顶部的“当前事项清单”是唯一进度清单；本文件只放规则，不重复维护状态。
-- 用户新增要求、问题、纠正及确认后，自动加入或更新对应事项；同类合并，保留验收条件，不漏项、不重复开项。状态同步在本轮结束前完成。
-- 每项使用稳定编号、状态、事项与下一步/证据。状态限定：待处理、进行中、待验证、已完成、受阻、已取消。方案讨论不算实现，代码完成不算验收，提交推送/本地更新/线上发布分别记录。
-- 开始工作、收到新要求、验证结果变化、交付及恢复上下文时核对清单。已有代理不等于正在运行；只有实际执行的事项标记进行中。受阻写明原因和解除条件。
-- 用户反馈已完成项仍有问题，立即重新打开；不得以旧测试通过代替当前验收。展示进度时直接复用此清单。
-- 每个阶段验收通过后，将该阶段已完成事项压缩为一条交付记录，保留提交/版本、验证证据位置、部署范围与未覆盖边界；移出活动清单。未完成事项及仍生效的约束必须保留。
-- 清理时同步合并被覆盖的旧检查点，保留恢复工作需要的有效结论和证据；不删除用户数据、原始测试证据，不新增另一份进度文件。不把 MEMORY.md 写成聊天记录。
-- 清单使用简短中文，默认一项一行；细节放对应检查点或 ADR。维护清单不需要再次询问用户，也不视为自动授权发布。
+- Use the top of `MEMORY.md` as the source of truth for progress. Keep this file for rules.
+- Add or update items when the user supplies a requirement, correction, or decision. Merge related items and preserve acceptance criteria.
+- Give each item a stable ID, status, description, and next step or evidence. Use Pending, In progress, Pending verification, Complete, Blocked, or Cancelled. Track code completion, acceptance, pushes, and deployments independently.
+- Check the list at start, after new input, when results change, at delivery, and after restoring context. Mark only running work as in progress. For a blocker, record its cause and the condition that clears it.
+- Reopen items when the user reports a remaining problem. Verify the current revision against the current acceptance criteria.
+- After a phase passes acceptance, combine completed items into a delivery record with the revision, evidence, deployment scope, and outstanding gaps. Keep unfinished requirements and active constraints.
+- Merge obsolete checkpoints while preserving user data and original evidence. Maintain one progress list and keep it concise.
+- Keep the list in English. Updating it does not authorize a release.

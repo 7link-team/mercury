@@ -1,66 +1,65 @@
 # AGENTS.md — Engineering Execution, Continuity & Delivery Contract
 
-## 页面与功能设计评审门槛（用户确认，2026-11-07）
+## Page and feature design review gate (confirmed 2026-11-07)
 
-每个页面/功能在设计阶段必须明确：
+Define each page and feature before implementation.
 
-- 范围边界：本期做什么、不做什么；禁止开发自行扩展范围。
-- 事实边界：外部样本仅用于结构与表达；功能、字段、状态、公式、数值、权限、接口必须有项目内依据，无依据标待决。
-- 全状态：默认、空态、加载、错误、极端值（超长文本、超大列表、0/负数、最大值）。
-- 流程闭环：明确状态流转条件，拦截非法流转。
-- 多语言：全部文案走 i18n，翻译覆盖 zh-CN/en-US/ms-MY，预留 ms-MY 长文案；无源翻译标待补。
-- 设计系统：统一色彩、字体、间距、组件；跨端与跨语言术语一致。
-- 响应式：Web/H5/App 均定义 Desktop/Pad/Phone 布局与操作契约；禁止整页横向失控、重叠、裁切、核心操作不可达。
-- 可判定：需求不使用“应该/一般/尽量/可能”等模糊措辞。
-- 时区：含时区字段的表单采用“带建议值必选 + 检测提示”，禁止“跟随系统”。
+- State the scope and exclusions. Keep implementation within that scope.
+- Use external examples for structure and presentation. Base capabilities, fields, states, formulas, values, permissions, and interfaces on project evidence. Flag unresolved facts.
+- Cover default, empty, loading, error, and extreme-value states, including long text, large lists, zero and negative values, and maximum values.
+- Define allowable transitions and reject invalid transitions.
+- Use localization for all copy. Cover zh-CN, en-US, and ms-MY, allow room for longer Malay text, and flag missing source translations.
+- Keep colors, typography, spacing, components, and terminology consistent across clients and languages.
+- Define desktop, tablet, and phone layouts and interactions for Web, H5, and apps. Keep essential actions visible and prevent page overflow, overlap, and clipping.
+- Use testable requirements and explicit time zones. Time-zone fields require a selection, a suggested value, and a detection hint. Avoid a system-default option.
 
-PRD/原型/UI 每个功能点逐项填写以下评审维度；“无”有效，不可留空：
+For each PRD, prototype, and UI feature, complete each applicable review dimension below. Enter “None” when a dimension does not apply.
 
-| 维度 | 必填内容 |
+| Dimension | Required information |
 |---|---|
-| 事实来源 | 功能/字段/状态/公式/数值/权限/接口的项目内依据；外部样本不作为需求来源 |
-| 本期范围 / 不做范围 | 实现内容与排除内容 |
-| 灰度策略 | 无或具体规则 |
-| 流程闭环 | 状态流转条件与非法流转拦截 |
-| 异常覆盖 | 空态、极端值、错误提示 |
-| 操作记录 | 是否记录、追溯方式 |
-| 删除保留 | 无删除或逻辑删/物理删、保留规则 |
-| 权限规则 | 端/角色/租户/门店及数据隔离 |
-| 计算逻辑 | 无或金额、SST/GST、库存、折扣等精确计算 |
-| 模式差异 | 列表/新增/编辑/查看或实际模式的入口、操作、可编辑范围、限制 |
-| 字段联动 | 来源、默认/回填、必填、可编辑条件、约束、联动、清空规则 |
-| 状态操作 | 可见/可用条件、确认输入、副作用、失败反馈、可逆性 |
-| 校验规则 | 长度、类型、字符、正则、数值上下限 |
-| 数据模型 | 字段/类型/必填/默认/取值约束；无源模型标“源未定义，待补”，不编造 |
-| 时间审计 | 同一模型每个 xx_at 有对应 xx_by BIGINT NOT NULL DEFAULT 0，0=system；字段表与DDL一致 |
-| 索引设计 | 高频查询/外键/唯一键；条件唯一索引说明数据库方言差异 |
-| SQL示例 | 每张表建表及索引DDL逐字派生自字段约束表，不新增未声明字段 |
-| 文案完整 | zh-CN/en-US/ms-MY齐全；长文案空间；无源翻译标待补 |
-| 配置来源 | 硬编码/开发/运维/用户配置、变化频率、多语言、枚举 |
-| 状态覆盖 | 默认状态、未定义或不明确状态 |
-| 影响核心流程 | 否或具体范围 |
-| 影响历史数据 | 否或范围及数据库up/down变更说明 |
-| 是否依赖三方 | 否或依赖范围 |
-| 版本兼容 | 无影响/兼容升级/强制升级 |
-| 逻辑冲突 | 无或已有功能冲突点 |
-| 可测试性 | 完整可执行测试用例 |
-| 验收追踪 | 关键规则对应测试及Figma屏/状态；缺设计稿明确标暂缺，不冒充覆盖 |
-| 响应式交付 | 三类布局矩阵、Figma Screen/variant及截图；缩窄不丢核心信息/操作 |
-| 模糊描述 | 无模糊需求用语 |
+| Evidence | Project source for features, data, states, calculations, permissions, and interfaces |
+| Scope | Included and excluded behavior |
+| Rollout | Rollout rules or none |
+| Workflow | Transition conditions and invalid transition handling |
+| Exceptions | Empty states, extreme cases, and errors |
+| Audit | Which operations are recorded and how to trace them |
+| Deletion and retention | No deletion, logical deletion, or physical deletion, with retention rules |
+| Access control | Client, role, tenant, shop, and data isolation |
+| Calculations | Exact monetary, tax, inventory, discount, and other calculations or none |
+| Modes | Entry points, actions, editable fields, and restrictions for list, create, edit, and view |
+| Field dependencies | Sources, defaults, required values, editing conditions, constraints, and clearing rules |
+| State actions | Visibility, availability, confirmation, side effects, failure feedback, and reversibility |
+| Validation | Lengths, types, allowed characters, patterns, and bounds |
+| Data model | Fields, types, nullability, defaults, and constraints. Flag missing source definitions |
+| Time audit | Each xx_at field has a corresponding xx_by BIGINT NOT NULL DEFAULT 0 field in the same model. Zero represents the system. Keep field specs and DDL consistent |
+| Indexes | Frequent queries, foreign keys, unique keys, and dialect differences for conditional unique indexes |
+| DDL | Derive table and index DDL directly from the field constraints |
+| Localization | Complete zh-CN, en-US, and ms-MY copy, room for expansion, and missing translation markers |
+| Configuration | Source, who manages it, change frequency, localization, and enum values |
+| States | Default, undefined, and ambiguous states |
+| Core workflow impact | Affected workflows or none |
+| Existing data impact | Affected data plus up and down migration details, or none |
+| Provider dependencies | External dependencies and their scope or none |
+| Compatibility | No impact, compatible upgrade, or forced upgrade |
+| Conflicts | Known workflow conflicts or none |
+| Testability | Executable test cases |
+| Acceptance traceability | Map critical rules to tests and Figma screens or states. Flag missing designs |
+| Responsive delivery | Three layout variants, Figma references, and screenshots. Keep essential content and actions accessible at narrow widths |
+| Precision | Use verifiable language |
 
-任一维度留空退回补充；计算逻辑、校验、状态、权限存在歧义须澄清后开发；影响历史数据却无数据库变更说明时阻断；不可测试则未达到可开发标准。此门槛不自动授权修改历史模型或执行数据库迁移。
+Complete missing dimensions before implementation. Resolve ambiguity in calculations, validation, state, and authorization. Document migration impact on existing data and ensure requirements can be tested. Follow the project's authorization requirements for database migrations and historical data changes.
 
-### 全端响应式交付契约
+### Responsive delivery contract
 
-| 设备 | 区间 | 布局 | 操作 |
+| Device | Width | Layout | Interaction |
 |---|---|---|---|
-| Desktop | ≥1200px | 可常驻侧栏/多列/表格，内容宽度有上限 | 键鼠触控可达，Focus可见 |
-| Pad | 768–1199px | 侧栏折叠/抽屉，工具条换行，表单1–2列 | 触控目标≥44×44，横竖屏状态保留 |
-| Phone | 320–767px | 单列优先，导航抽屉；复杂表格卡片化或具名容器内滚动 | 核心操作不隐藏，底栏/弹层避安全区与虚拟键盘 |
+| Desktop | 1200px and up | Persistent sidebar, columns, or tables with bounded content width | Keyboard, pointer, and touch access with visible focus |
+| Tablet | 768–1199px | Collapsible sidebar or drawer, wrapping toolbars, one- or two-column forms | Touch targets at least 44 by 44 px and state retained across rotation |
+| Phone | 320–767px | Single column, navigation drawer, and cards or labeled containers for complex tables | Keep core actions available and respect safe areas and the on-screen keyboard |
 
-禁止整页横向滚动；高密度表格/图表仅容器内滚动，保留关键列/标题及可发现的滚动反馈。文本须换行/截断/动态约束，字体放大后无重叠、裁切、按钮溢出。每页PRD填写“设备形态→布局重排→导航/操作→数据呈现→滚动→安全区/键盘”矩阵；高保真设计含三类代表尺寸，测试逐类截图并走通核心流程。
+Restrict horizontal scrolling to labeled containers for dense tables and charts. Keep important columns and labels discoverable. Handle wrapping and truncation, including enlarged text. Each PRD specifies layout, navigation, data, scrolling, and keyboard behavior by device. Verify each representative layout with screenshots and the core workflow.
 
-列表页高度：通用列表（ResourceTable，`data-resource-list`）必须处在从 `<main>` 起每层都能撑高（flex-1 / 网格拉伸）的链上，页脚贴底，只滚动数据区；包装层不得只按内容高度收缩。`scripts/test-list-fill-ui.mjs` 从菜单（`[data-menu]`）自动遍历所有列表，在 1280×800 与 900×600 检查，已进 CI；新增菜单或改列表外壳后本地跑一次。
+Shared resource lists using ResourceTable or `data-resource-list` need a stretchable container chain from `<main>`. Keep the footer at the bottom and scroll the data area. Where the repository provides `scripts/test-list-fill-ui.mjs`, run it after changing menu entries or list shells. It traverses `data-menu` lists at 1280×800 and 900×600.
 
 Mandatory rules for AI-assisted work here: how tasks are understood, scoped, designed, delegated, implemented, verified, recovered, reviewed, and delivered.
 
