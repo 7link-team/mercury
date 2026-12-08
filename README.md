@@ -130,6 +130,8 @@ Run `bash deploy/test-mysql-tls.sh` on a Linux host with Docker and OpenSSL to v
 
 Run `node web/test/restore.mjs` against a test MySQL instance to rehearse logical backup and recovery. Set `IM_TEST_MYSQL_PORT`, `IM_TEST_MYSQL_USER`, and `MYSQL_PWD` as needed. The test account must create and drop temporary databases. Configure the `IM_TEST_S3_*` settings to verify attachment restoration as well. In staging, verify RDS point-in-time recovery, Redis Cluster failover, and service readiness before switching traffic.
 
+Set `IM_TEST_UPGRADE_BINARY` to a previous Mercury version to create the source database and seed data with that executable. The rehearsal restores the dump into an isolated database and applies migrations using `IM_TEST_BINARY`. CI uses `v0.1.0` as the upgrade baseline.
+
 [GitHub Actions](https://github.com/7link-team/mercury/actions)
 
 ## Releases and license

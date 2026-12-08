@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const binary = process.env.IM_TEST_BINARY;
+const sourceBinary = process.env.IM_TEST_UPGRADE_BINARY ?? binary;
 const redis = process.env.IM_TEST_REDIS_URL;
 const mysql = process.env.IM_TEST_MYSQL_CLI ?? "mysql";
 const dump = process.env.IM_TEST_MYSQLDUMP_CLI ?? "mysqldump";
@@ -38,7 +39,8 @@ const environment = (database) => ({
   IM_S3_ACCESS_KEY: process.env.IM_TEST_S3_ACCESS_KEY ?? "",
   IM_S3_SECRET_KEY: process.env.IM_TEST_S3_SECRET_KEY ?? "",
 });
-const command = (database, args) => execFileSync(binary, args, { ...cli, env: environment(database) });
+const command = (database, args) => execFileSync(database === source ? sourceBinary : binary, args,
+  { ...cli, env: environment(database) });
 
 function objectRequest(method, bucket, path = "", body) {
   const config = environment(source);
@@ -62,7 +64,8 @@ function objectRequest(method, bucket, path = "", body) {
 }
 
 async function withReplica(database, run) {
-  const child = spawn(binary, { env: environment(database), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+  const executable = database === source ? sourceBinary : binary;
+  const child = spawn(executable, { env: environment(database), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   const exited = once(child, "exit");
   const lines = createInterface({ input: child.stderr });
   try {
@@ -173,6 +176,7 @@ try {
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
+  if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");
   if (objectPath) console.log("PASS: restored private attachment from a separate S3 bucket with tenant isolation");
 } finally {
   mysqlCommand(`DROP DATABASE IF EXISTS \`${source}\`; DROP DATABASE IF EXISTS \`${target}\`;`);

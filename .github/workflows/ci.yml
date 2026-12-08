@@ -310,6 +310,11 @@ jobs:
           IM_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}
           MYSQL_PWD: im_test_root_password
         run: |
+          git fetch --depth=1 origin tag v0.1.0
+          mkdir -p "$RUNNER_TEMP/mercury-baseline"
+          git archive v0.1.0 | tar -x -C "$RUNNER_TEMP/mercury-baseline"
+          export IM_TEST_UPGRADE_BINARY="$RUNNER_TEMP/7link-im-v0.1.0"
+          go -C "$RUNNER_TEMP/mercury-baseline" build -o "$IM_TEST_UPGRADE_BINARY" ./cmd/7link-im
           for client in mysql mysqldump; do
             printf '%s\n' '#!/usr/bin/env bash' \
               "exec docker run --rm --network host --env MYSQL_PWD -i mysql:8.4 $client \"\$@\"" \
