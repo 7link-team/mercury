@@ -229,6 +229,14 @@ jobs:
           name: go-integration-coverage
           path: integration-coverage.*
           if-no-files-found: error
+      - name: Verify MySQL private CA and hostname checks
+        shell: bash
+        run: bash deploy/test-mysql-tls.sh | tee mysql-tls-report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mysql-tls-report
+          path: mysql-tls-report.txt
+          if-no-files-found: error
       - name: Build Web demo
         working-directory: web
         run: |
@@ -361,7 +369,7 @@ jobs:
           cp "$(find artifacts/android -type f -name sdk-release.aar)" release/mercury-android-sdk.aar
           cp "$(find artifacts/android -type f -name demo-debug.apk)" release/mercury-android-demo.apk
           cp "$(find artifacts/android -type f -name demo-debug-androidTest.apk)" release/mercury-android-demo-tests.apk
-          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report
+          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report mysql-tls-report
           tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
           (cd release && sha256sum * > SHA256SUMS)

@@ -68,6 +68,18 @@ func TestMigrateMySQLWithPrivateCA(t *testing.T) {
 	if !errors.As(err, &unknownAuthority) {
 		t.Fatalf("migration with an unrelated CA returned %v, want an unknown authority error", err)
 	}
+	t.Run("reject mismatched hostname", func(t *testing.T) {
+		mismatchedDSN := os.Getenv("IM_TEST_MYSQL_TLS_MISMATCH_DSN")
+		if mismatchedDSN == "" {
+			t.Skip("IM_TEST_MYSQL_TLS_MISMATCH_DSN is unset")
+		}
+		t.Setenv("IM_MYSQL_TLS_CA_FILE", caFile)
+		err := Migrate(ctx, mismatchedDSN)
+		var hostnameError x509.HostnameError
+		if !errors.As(err, &hostnameError) {
+			t.Fatalf("migration with a mismatched hostname returned %v, want a hostname error", err)
+		}
+	})
 }
 
 func TestMigrateRejectsMissingDatabase(t *testing.T) {
