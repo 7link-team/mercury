@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -81,7 +82,13 @@ func testAttachments(t *testing.T, objects support.AttachmentStore) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	chat := support.New(db)
+	chat.SetIDSource(runtime.IDs)
 	chat.ConfigureAttachments(objects)
 	tenant := strings.ToLower(rand.Text())
 	provision := func(tenant string) support.Session {

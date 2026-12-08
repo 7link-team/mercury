@@ -26,6 +26,7 @@ const sourceBucket = "im-backup-" + tag;
 const targetBucket = "im-restore-" + tag;
 const buckets = [];
 let objectPath;
+let originalObjectKey;
 const tenants = ["restore-" + tag, "outside-" + tag];
 const cli = { windowsHide: true, timeout: 20000 };
 const mysqlCommand = (sql) => execFileSync(mysql, [...connection, "--execute=" + sql], cli);
@@ -127,6 +128,11 @@ try {
       source + ".tenants WHERE slug = '" + tenants[0] + "'");
   }
 
+  const legacyAttachment = sourceBinary !== binary && mysqlCommand(
+    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'conversation_attachments' AND COLUMN_NAME = 'object_id'"
+  ).toString().split(/\s+/).includes("char");
+  const pendingObjectKey = "pending-" + tag.slice(0, 24);
   const seed = await withReplica(source, async (url) => {
     const guest = await api(url, "/v1/tenants/" + tenants[0] + "/guest-sessions", { method: "POST" });
     const room = await api(url, "/v1/conversations", {
@@ -149,10 +155,19 @@ try {
       const id = execFileSync(mysql, [...connection, "--batch", "--skip-column-names", "--database=" + source,
         "--execute=SELECT object_id FROM conversation_attachments"], { ...cli, encoding: "utf8" }).trim();
       assert.match(id, /^[A-Za-z0-9_-]+$/);
+      originalObjectKey = id;
       objectPath = "/attachments/" + id;
     }
     return { guest, path, body, first, ticket, attachment, content };
   });
+
+  if (legacyAttachment) {
+    mysqlCommand("INSERT INTO " + source + ".conversation_attachments " +
+      "(object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest) " +
+      "SELECT '" + pendingObjectKey + "', c.tenant_id, c.id, 'pending.bin', 'file', 'application/octet-stream', 1, " +
+      "UNHEX(REPEAT('00', 32)) FROM " + source + ".conversations c JOIN " + source +
+      ".tenants t ON t.id = c.tenant_id WHERE t.slug = '" + tenants[0] + "'");
+  }
 
   const began = performance.now();
   const backup = execFileSync(dump, [...connection, "--single-transaction", "--no-tablespaces",
@@ -165,6 +180,11 @@ try {
     objectRequest("DELETE", sourceBucket, objectPath);
   }
   command(target, ["migrate"]);
+  if (legacyAttachment) {
+    const pending = mysqlCommand("SELECT object_id FROM " + target + ".conversation_attachments " +
+      "WHERE legacy_object_key = '" + pendingObjectKey + "' AND message_seq IS NULL").toString().trim().split(/\s+/);
+    assert.match(pending.at(-1), /^[1-9][0-9]{0,18}$/);
+  }
   await withReplica(target, async (url) => {
     assert.equal((await api(url, "/readyz")).status, "ready");
     const { guest, path, body, first, ticket, attachment, content } = seed;
@@ -174,6 +194,12 @@ try {
     assert.equal(history[0].body, first.body);
     if (attachment) {
       assert.equal(history[1].attachment.name, "restore.bin");
+      const [attachmentID, objectKey] = execFileSync(mysql, [...connection,
+        "--batch", "--skip-column-names", "--database=" + target,
+        "--execute=SELECT object_id, COALESCE(legacy_object_key, CAST(object_id AS CHAR)) FROM conversation_attachments WHERE message_seq IS NOT NULL"
+      ], { ...cli, encoding: "utf8" }).trim().split("\t");
+      assert.match(attachmentID, /^[1-9][0-9]{0,18}$/);
+      assert.equal(objectKey, originalObjectKey);
       const downloadPath = path + "/attachments/" + attachment.sequence;
       for (const [session, code] of [[guest, 200], [agent, 200], [outsider, 404]]) {
         const response = await fetch(url + downloadPath, {

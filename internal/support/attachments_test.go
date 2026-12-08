@@ -7,7 +7,9 @@ import (
 	"os"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
+	"sevenlink.im/pkg/guid"
 )
 
 type failingCleanupStore struct {
@@ -41,12 +43,30 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 	service := New(db)
 	objects := &failingCleanupStore{failure: errors.New("temporarily unavailable")}
 	service.ConfigureAttachments(objects)
-	first, second := rand.Text(), rand.Text()
-	for index, id := range []string{first, second} {
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	service.SetIDSource(runtime.IDs)
+	first, err := service.nextBusinessID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.nextBusinessID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyKey := rand.Text()
+	for index, id := range []guid.ID{first, second} {
+		var objectKey any
+		if index == 0 {
+			objectKey = legacyKey
+		}
 		_, err := db.ExecContext(ctx, `INSERT INTO conversation_attachments
-			(object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
-			VALUES (?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
-                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, rand.Text(), rand.Text(), index)
+			(object_id, legacy_object_key, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
+			VALUES (?, ?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
+                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, rand.Text(), rand.Text(), index)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +95,7 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 	if found, err := service.cleanAttachment(ctx); !found || err != nil {
 		t.Fatalf("wanted cleanup to retry the first object, got %v, %v", found, err)
 	}
-	if len(objects.deleted) != 2 || objects.deleted[0] != second || objects.deleted[1] != first {
+	if len(objects.deleted) != 2 || objects.deleted[0] != second.String() || objects.deleted[1] != legacyKey {
 		t.Fatalf("unexpected deletion order: %v", objects.deleted)
 	}
 	var remaining int

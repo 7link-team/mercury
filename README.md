@@ -140,7 +140,7 @@ Set `IM_TEST_UPGRADE_BINARY` to a previous Mercury version to create the source 
 
 GitHub Actions runs tests and builds the SDKs and demos. A Git tag in the form `vMAJOR.MINOR.PATCH` publishes the tested release to GitHub Releases and pushes the API and gateway images to GHCR for Linux amd64 and arm64. Use the release's `SHA256SUMS` to verify downloads. The iOS demo is a simulator build. [GitHub Releases](https://github.com/7link-team/mercury/releases)
 
-For an upgrade across migration 31, take a MySQL backup and stop the Mercury replicas before running the migration. It converts knowledge article keys to numeric IDs and keeps legacy article URLs usable within their tenant. Start the upgraded replicas after the migration succeeds. To roll back, restore the pre-upgrade backup before restarting the previous version.
+For an upgrade across migration 31 or 32, take a MySQL backup and stop the Mercury replicas before running the migrations. Migration 31 converts knowledge article IDs and preserves legacy article URLs within their tenant. Migration 32 converts attachment IDs and preserves existing object storage keys. Start the upgraded replicas after the migration succeeds. To roll back, restore the pre-upgrade backup before restarting the previous version.
 
 To deploy prebuilt images, extract `mercury-compose.tar.gz`, configure `deploy/im.env`, and select the same version for both images. If GHCR requires credentials, authenticate before pulling.
 

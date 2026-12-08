@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"sevenlink.im/pkg/guid"
 )
 
 const MaxAttachmentBytes = 10 * 1024 * 1024
@@ -33,7 +35,7 @@ type Attachment struct {
 
 type stagedAttachment struct {
 	Attachment
-	objectID string
+	objectID guid.ID
 	digest   [32]byte
 }
 
@@ -81,7 +83,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key st
 	if !errors.Is(err, sql.ErrNoRows) {
 		return message, err
 	}
-	attachment.objectID, err = s.nextID()
+	attachment.objectID, err = s.nextBusinessID()
 	if err != nil {
 		return Message{}, err
 	}
@@ -97,7 +99,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key st
 		return Message{}, err
 	}
 	defer tx.Rollback()
-	var objectID string
+	var objectID guid.ID
 	err = tx.QueryRowContext(ctx, `SELECT object_id FROM conversation_attachments
         WHERE object_id = ? AND message_seq IS NULL FOR UPDATE`, attachment.objectID).Scan(&objectID)
 	if err != nil {
@@ -105,7 +107,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id, key st
 	}
 
 	// Hold only the staging row during I/O. Unrelated chat operations can proceed.
-	if err := s.attachments.Put(ctx, objectID, data); err != nil {
+	if err := s.attachments.Put(ctx, objectID.String(), data); err != nil {
 		return Message{}, errors.Join(ErrAttachmentsUnavailable, err)
 	}
 	message, err = s.appendMessage(ctx, tx, caller, id, key, "", &attachment)
@@ -144,18 +146,19 @@ func (s *Service) attachment(ctx context.Context, caller actor, id string, seque
 		return Attachment{}, nil, ErrAttachmentsUnavailable
 	}
 	var meta Attachment
-	var objectID string
-	err := s.db.QueryRowContext(ctx, `SELECT a.object_id, a.file_name, a.kind, a.media_type, a.size_bytes
+	var objectID guid.ID
+	var legacyKey sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT a.object_id, a.legacy_object_key, a.file_name, a.kind, a.media_type, a.size_bytes
         FROM conversation_attachments a
         JOIN conversations c ON c.tenant_id = a.tenant_id AND c.id = a.conversation_id
         WHERE a.tenant_id = ? AND a.conversation_id = ? AND a.message_seq = ?
         AND ((? = 'guest' AND c.requester_id = ?) OR (? = 'agent' AND c.agent_id = ?))`,
 		caller.tenantID, id, sequence, caller.role, caller.id, caller.role, caller.id).
-		Scan(&objectID, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
+		Scan(&objectID, &legacyKey, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
 	if err != nil {
 		return Attachment{}, nil, lookupError(err)
 	}
-	body, err := s.attachments.Open(ctx, objectID, meta.Size)
+	body, err := s.attachments.Open(ctx, attachmentObjectKey(objectID, legacyKey), meta.Size)
 	if err != nil {
 		return Attachment{}, nil, errors.Join(ErrAttachmentsUnavailable, err)
 	}
@@ -191,21 +194,30 @@ func (s *Service) cleanAttachment(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	var id string
-	err = tx.QueryRowContext(ctx, `SELECT object_id FROM conversation_attachments
+	var id guid.ID
+	var legacyKey sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT object_id, legacy_object_key FROM conversation_attachments
         WHERE message_seq IS NULL AND created_at < CURRENT_TIMESTAMP(6) - INTERVAL 1 HOUR
-        ORDER BY created_at, object_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
+        ORDER BY created_at, object_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &legacyKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if err := s.attachments.Delete(ctx, id); err != nil {
+	if err := s.attachments.Delete(ctx, attachmentObjectKey(id, legacyKey)); err != nil {
 		return true, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM conversation_attachments WHERE object_id = ?", id); err != nil {
 		return true, err
 	}
 	return true, tx.Commit()
+}
+
+// attachmentObjectKey resolves the original storage name for migrated objects.
+func attachmentObjectKey(id guid.ID, legacyKey sql.NullString) string {
+	if legacyKey.Valid {
+		return legacyKey.String
+	}
+	return id.String()
 }
