@@ -130,8 +130,12 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return Session{}, lookupError(err)
 	}
-	if identity.QueueID != "" {
-		if err := queueExists(ctx, tx, tenantID, identity.QueueID); err != nil {
+	queue, err := resolveQueueID(ctx, tx, tenantID, identity.QueueID)
+	if err != nil {
+		return Session{}, err
+	}
+	if !queue.Zero() {
+		if err := queueExists(ctx, tx, tenantID, queue); err != nil {
 			return Session{}, err
 		}
 	}
@@ -160,7 +164,7 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	token, tokenHash := newToken()
 	session := Session{Token: token, ActorID: actorID, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(time.Hour)}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at, requester_queue_id)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''))`, tokenHash[:], tenantID, actorID, session.ExpiresAt, identity.QueueID); err != nil {
+		VALUES (?, ?, ?, ?, NULLIF(?, 0))`, tokenHash[:], tenantID, actorID, session.ExpiresAt, queue); err != nil {
 		return Session{}, err
 	}
 	if err := tx.Commit(); err != nil {
