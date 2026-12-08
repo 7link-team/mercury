@@ -80,7 +80,7 @@ func Migrate(ctx context.Context, dsn string) error {
 	defer connection.Close()
 	const lockName = "CONCAT('mercury:', LEFT(SHA2(DATABASE(), 256), 48))"
 	var acquired sql.NullInt64
-	if err := connection.QueryRowContext(ctx, "SELECT GET_LOCK("+lockName+", 60)").Scan(&acquired); err != nil {
+	if err := connection.QueryRowContext(ctx, "SELECT GET_LOCK("+lockName+", 300)").Scan(&acquired); err != nil {
 		return fmt.Errorf("acquire migration lock: %w", err)
 	}
 	if acquired.Int64 != 1 {

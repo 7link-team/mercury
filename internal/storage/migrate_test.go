@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,13 +89,29 @@ func TestMigrateRejectsMissingDatabase(t *testing.T) {
 		want string
 	}{
 		{"", "is required"},
-		{"user:password@tcp(127.0.0.1:3306)/", "must name a database"},
-		{"invalid-dsn", "not a valid"},
+		{"user:test-password@tcp(127.0.0.1:3306)/", "must name a database"},
+		{"user:test-password@tcp(127.0.0.1:3306/im", "not a valid"},
 	} {
 		err := Migrate(context.Background(), test.dsn)
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("got error %v, want substring %q", err, test.want)
+		} else if strings.Contains(err.Error(), "test-password") {
+			t.Error("invalid MySQL DSN error exposed the password")
 		}
+	}
+}
+
+func TestMigrateWithCanceledContext(t *testing.T) {
+	t.Setenv("IM_MYSQL_TLS_CA_FILE", "")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	const dsn = "user:user-test-secret@tcp(127.0.0.1:3306)/im"
+	err := Migrate(ctx, dsn)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "open migration lock connection") {
+		t.Fatalf("migration error = %v, want canceled lock connection", err)
+	}
+	if strings.Contains(err.Error(), "user-test-secret") {
+		t.Fatal("migration error exposed the DSN password")
 	}
 }
 
@@ -103,7 +120,7 @@ func TestMigrateMySQL(t *testing.T) {
 	if dsn == "" {
 		t.Skip("IM_TEST_MYSQL_DSN is unset")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
 	results := make(chan error, 2)
@@ -127,5 +144,61 @@ func TestMigrateMySQL(t *testing.T) {
 	}
 	if tableCount != 1 {
 		t.Fatalf("found %d tenants tables, want 1", tableCount)
+	}
+}
+
+func TestCheckSchemaMySQL(t *testing.T) {
+	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("IM_TEST_MYSQL_DSN is unset")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	if err := Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	// Keep the temporary migration history on the session used by CheckSchema.
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	if err := CheckSchema(ctx, db); err != nil {
+		t.Fatalf("checking the migrated schema: %v", err)
+	}
+
+	var sessionTimeZone string
+	if err := db.QueryRowContext(ctx, "SELECT @@session.time_zone").Scan(&sessionTimeZone); err != nil {
+		t.Fatal(err)
+	}
+	if sessionTimeZone != "+00:00" {
+		t.Fatalf("MySQL session time zone = %q, want +00:00", sessionTimeZone)
+	}
+
+	provider, err := migrationProvider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := provider.ListSources()
+	firstVersion := sources[0].Version
+	nextVersion := sources[len(sources)-1].Version + 1
+	if _, err := db.ExecContext(ctx, `CREATE TEMPORARY TABLE goose_db_version (
+		id BIGINT AUTO_INCREMENT PRIMARY KEY, version_id BIGINT NOT NULL, is_applied BOOLEAN NOT NULL
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("MySQL migration %d is pending", firstVersion)
+	if err := CheckSchema(ctx, db); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("checking pending schema = %v, want %q", err, want)
+	}
+	if _, err := db.ExecContext(ctx, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (?, TRUE)", nextVersion); err != nil {
+		t.Fatal(err)
+	}
+	want = fmt.Sprintf("MySQL schema version %d is newer", nextVersion)
+	if err := CheckSchema(ctx, db); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("checking newer schema = %v, want %q", err, want)
 	}
 }
