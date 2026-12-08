@@ -47,7 +47,9 @@ Set `IM_REQUESTER_CONFIG` to a service-readable JSON file that maps tenant slugs
 
 After authenticating the requester and authorizing the destination, the integrating backend calls `POST /v1/tenants/{slug}/requester-sessions` with its tenant-specific secret as the bearer credential. For a customer, send `{"kind":"customer","subject":"account-14"}`. For a merchant member, send `{"kind":"merchant","subject":"member-23","shop":"shop-7"}` after checking the member's right to represent the shop. Use merchant support tenants for customers contacting shops and a platform support tenant for requests handled by platform staff.
 
-Return the response session to the client and keep the integration secret on the backend. Mercury issues a one-hour session token and preserves the requester identity for the same tenant, kind, subject, and shop. Clients use the resulting token with existing conversation and realtime APIs. For named queues, the client passes the queue ID when creating the conversation. Guest entry remains available for support surfaces that accept anonymous requests.
+Pass `queue_id` when the integrating backend selects a named support queue. Mercury checks that the queue belongs to the target tenant. The resulting session lists that queue and uses it when creating a conversation, even if the client omits `queue_id`. A different queue in the creation request returns HTTP 403. Assign platform customer and merchant inquiries to separate named queues when their staff memberships differ.
+
+Return the response session to the client and keep the integration secret on the backend. Mercury issues a one-hour session token and preserves the requester identity for the same tenant, kind, subject, and shop. Clients use the resulting token with existing conversation and realtime APIs. If the backend omits `queue_id`, the client can select a queue in the tenant. Guest entry remains available for support surfaces that accept anonymous requests.
 
 | Operation | Endpoint |
 |---|---|

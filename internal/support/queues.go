@@ -14,7 +14,7 @@ type Queue struct {
 
 func (s *Service) queues(ctx context.Context, caller actor, after string) ([]Queue, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM support_queues WHERE tenant_id = ? AND id > ?
-		ORDER BY id LIMIT 100`, caller.tenantID, after)
+		AND (? = '' OR id = ?) ORDER BY id LIMIT 100`, caller.tenantID, after, caller.requesterQueueID, caller.requesterQueueID)
 	if err != nil {
 		return nil, err
 	}

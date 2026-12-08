@@ -52,6 +52,12 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 	if !validText(subject, 160) || !keyPattern.MatchString(key) {
 		return Conversation{}, ErrInvalid
 	}
+	if caller.requesterQueueID != "" {
+		if queue != "" && queue != caller.requesterQueueID {
+			return Conversation{}, ErrForbidden
+		}
+		queue = caller.requesterQueueID
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Conversation{}, err

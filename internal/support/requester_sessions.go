@@ -42,6 +42,7 @@ type requesterIdentity struct {
 	Kind    string `json:"kind" enum:"customer,merchant"`
 	Subject string `json:"subject" maxLength:"128"`
 	Shop    string `json:"shop,omitempty" maxLength:"128"`
+	QueueID string `json:"queue_id,omitempty" maxLength:"36"`
 }
 
 func (s *Service) registerRequesterSessions(api huma.API) {
@@ -68,7 +69,8 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 ||
 		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unicode.IsControl) >= 0) ||
 		identity.Kind == "customer" && identity.Shop != "" ||
-		(identity.Kind != "customer" && identity.Kind != "merchant") {
+		(identity.Kind != "customer" && identity.Kind != "merchant") ||
+		(identity.QueueID != "" && !keyPattern.MatchString(identity.QueueID)) {
 		return Session{}, ErrInvalid
 	}
 	subjectKey := sha256.Sum256([]byte(identity.Shop + "\x00" + identity.Subject))
@@ -81,6 +83,11 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	var tenantID string
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return Session{}, lookupError(err)
+	}
+	if identity.QueueID != "" {
+		if err := queueExists(ctx, tx, tenantID, identity.QueueID); err != nil {
+			return Session{}, err
+		}
 	}
 	candidate := rand.Text()
 	if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", tenantID, candidate); err != nil {
@@ -102,8 +109,8 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	}
 	token, tokenHash := newToken()
 	session := Session{Token: token, ActorID: actorID, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(time.Hour)}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at)
-		VALUES (?, ?, ?, ?)`, tokenHash[:], tenantID, actorID, session.ExpiresAt); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at, requester_queue_id)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''))`, tokenHash[:], tenantID, actorID, session.ExpiresAt, identity.QueueID); err != nil {
 		return Session{}, err
 	}
 	if err := tx.Commit(); err != nil {

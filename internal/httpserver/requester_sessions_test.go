@@ -120,4 +120,59 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 	check("GET", "/v1/conversations/"+room.ID+"/messages", platformCustomer.Token, "", 404, nil)
 	check("GET", "/v1/conversations/"+room.ID+"/messages", otherShop.Token, "", 404, nil)
 	check("GET", "/v1/conversations/"+room.ID+"/messages", first.Token, "", 404, nil)
+
+	shopQueue, customerQueue, merchantQueue := rand.Text(), rand.Text(), rand.Text()
+	for _, fixture := range []struct{ tenant, id, name string }{
+		{merchantTenant, shopQueue, "Shop support"},
+		{platformTenant, customerQueue, "Customer support"},
+		{platformTenant, merchantQueue, "Merchant support"},
+	} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO support_queues (tenant_id, id, name)
+			SELECT id, ?, ? FROM tenants WHERE slug = ?`, fixture.id, fixture.name, fixture.tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withQueue := func(body, queue string) string {
+		return strings.TrimSuffix(body, "}") + `,"queue_id":"` + queue + `"}`
+	}
+	exchange(platformTenant, platformKey, withQueue(customer, shopQueue), 404)
+	for _, route := range []struct{ name, tenant, key, identity, queue, denied string }{
+		{"customer to shop", merchantTenant, merchantKey, customer, shopQueue, customerQueue},
+		{"customer to platform", platformTenant, platformKey, customer, customerQueue, merchantQueue},
+		{"merchant to platform", platformTenant, platformKey, merchant, merchantQueue, customerQueue},
+	} {
+		t.Log(route.name)
+		requester := exchange(route.tenant, route.key, withQueue(route.identity, route.queue), 200)
+		var queues []support.Queue
+		check("GET", "/v1/queues", requester.Token, "", 200, &queues)
+		if len(queues) != 1 || queues[0].ID != route.queue {
+			t.Fatalf("authorized queues = %+v", queues)
+		}
+		const creation = `{"request_key":"routed-request","subject":"Queue routing"}`
+		check("POST", "/v1/conversations", requester.Token, withQueue(creation, route.denied), 403, nil)
+		var routed support.Conversation
+		check("POST", "/v1/conversations", requester.Token, creation, 200, &routed)
+		if routed.QueueID != route.queue {
+			t.Fatalf("created queue = %s, want %s", routed.QueueID, route.queue)
+		}
+		agent, err := service.Provision(ctx, route.tenant, "Queue test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim := "/v1/conversations/" + routed.ID + "/claim"
+		check("POST", claim, agent.Token, "", 404, nil)
+		if _, err := db.ExecContext(ctx, `INSERT INTO support_queue_members (tenant_id, queue_id, agent_id)
+			SELECT id, ?, ? FROM tenants WHERE slug = ?`, route.queue, agent.ActorID, route.tenant); err != nil {
+			t.Fatal(err)
+		}
+		check("POST", claim, agent.Token, "", 200, nil)
+		messages := "/v1/conversations/" + routed.ID + "/messages"
+		check("POST", messages, requester.Token, `{"request_key":"customer","body":"I need help"}`, 200, nil)
+		check("POST", messages, agent.Token, `{"request_key":"agent","body":"How can I help?"}`, 200, nil)
+		var history []support.Message
+		check("GET", messages, requester.Token, "", 200, &history)
+		if len(history) != 2 || history[0].AuthorID != requester.ActorID || history[1].AuthorID != agent.ActorID {
+			t.Fatalf("unexpected message history: %+v", history)
+		}
+	}
 }
