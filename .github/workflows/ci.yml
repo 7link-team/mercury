@@ -441,6 +441,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: '!*.dockerbuild'
       - name: Assemble release assets
         run: |
           mkdir -p release
