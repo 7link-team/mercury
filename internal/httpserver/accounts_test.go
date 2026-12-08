@@ -10,6 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/centrifugal/centrifuge"
+
+	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -28,8 +31,14 @@ func TestStaffMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	service := support.New(db)
+	service := support.NewWithRealtime(db)
 	slug := strings.ToLower(rand.Text())
+	provider := rtc.Ref{Provider: "staff-test", Version: "v1"}
+	registry, err := rtc.NewRegistry(map[rtc.Ref]rtc.Adapter{provider: testRTC("staff-test")}, map[string]rtc.Ref{slug: provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.ConfigureRTC(registry)
 	const password = "a sample testing password"
 	if err := service.BootstrapAdmin(ctx, slug, slug, "owner", password); err != nil {
 		t.Fatal(err)
@@ -102,6 +111,7 @@ func TestStaffMySQL(t *testing.T) {
 		t.Fatalf("cross-tenant member list: %+v", team)
 	}
 	path := "/v1/staff/" + first.ActorID + "/disable"
+	check("POST", "/v1/staff/"+owner.ActorID+"/disable", owner.Token, nil, 403, nil)
 	check("POST", path, otherOwner.Token, nil, 404, nil)
 	check("POST", path, first.Token, nil, 403, nil)
 	check("POST", "/v1/session/logout", first.Token, nil, 200, nil)
@@ -111,7 +121,35 @@ func TestStaffMySQL(t *testing.T) {
 	check("POST", "/v1/conversations", guest.Token, map[string]string{"request_key": "staff-room", "subject": "Test requeue"}, 200, &room)
 	claimPath := "/v1/conversations/" + room.ID + "/claim"
 	check("POST", claimPath, second.Token, nil, 200, nil)
+	callPath := "/v1/conversations/" + room.ID + "/calls"
+	var call support.Call
+	check("POST", callPath, guest.Token, map[string]string{"request_key": "staff-call"}, 200, &call)
+	if call.State != "ringing" {
+		t.Fatalf("call state = %s, want ringing", call.State)
+	}
+	var before, after int
+	guestIdentity, err := service.RealtimeIdentity(ctx, guest.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const notificationCount = "SELECT COUNT(*) FROM realtime_outbox WHERE channel_name = ?"
+	if err := db.QueryRowContext(ctx, notificationCount, guestIdentity.UserID).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
 	check("POST", path, owner.Token, nil, 200, nil)
+	if err := db.QueryRowContext(ctx, notificationCount, guestIdentity.UserID).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before+1 {
+		t.Fatalf("guest notifications after disable = %d, want %d", after, before+1)
+	}
+	check("GET", callPath+"/latest", guest.Token, nil, 200, &call)
+	if call.State != "ended" {
+		t.Fatalf("call state after disable = %s, want ended", call.State)
+	}
+	if _, err := service.RealtimeIdentity(ctx, second.Token); err != centrifuge.DisconnectInvalidToken {
+		t.Fatalf("realtime identity after disable = %v, want invalid token", err)
+	}
 	check("POST", claimPath, owner.Token, nil, 200, &room)
 	if room.AgentID != owner.ActorID {
 		t.Fatalf("conversation not requeued after disable: %+v", room)
