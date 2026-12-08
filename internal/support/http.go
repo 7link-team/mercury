@@ -19,8 +19,10 @@ func Register(api huma.API, s *Service) {
 	authorize(api, s)
 	s.protectPublicEndpoints(api)
 	api.OpenAPI().Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		"bearer": {Type: "http", Scheme: "bearer"},
+		"bearer":       {Type: "http", Scheme: "bearer"},
+		"requesterKey": {Type: "http", Scheme: "bearer", Description: "Server-side tenant integration credential"},
 	}
+	s.registerRequesterSessions(api)
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/v1/tenants/{slug}/guest-sessions",
 		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 404, 429, 503}}, func(ctx context.Context, in *struct {
 		Slug string `path:"slug" maxLength:"63"`
@@ -149,6 +151,10 @@ func authorize(api huma.API, s *Service) {
 			return
 		}
 		ctx.SetHeader("Cache-Control", "no-store")
+		if ctx.Operation().OperationID == "openRequesterSession" {
+			next(ctx)
+			return
+		}
 		caller, err := s.authenticate(ctx.Context(), ctx.Header("Authorization"))
 		if err != nil {
 			failure := httpError(err)

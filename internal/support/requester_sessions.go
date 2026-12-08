@@ -1,0 +1,113 @@
+package support
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/danielgtaylor/huma/v2"
+)
+
+// ConfigureRequesterSessions loads tenant credentials before serving requests.
+func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
+	var credentials map[string]string
+	decoder := json.NewDecoder(io.LimitReader(source, 65536))
+	if err := decoder.Decode(&credentials); err != nil {
+		return errors.New("invalid requester session configuration")
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		return errors.New("expected a single requester session configuration object")
+	}
+	keys := make(map[string][32]byte, len(credentials))
+	for slug, secret := range credentials {
+		if !slugPattern.MatchString(slug) || len(secret) < 32 || len(secret) > 256 || strings.ContainsAny(secret, " \t\r\n") {
+			return errors.New("invalid tenant slug or requester session credential")
+		}
+		keys[slug] = sha256.Sum256([]byte(secret))
+	}
+	s.requesterKeys = keys
+	return nil
+}
+
+type requesterIdentity struct {
+	Kind    string `json:"kind" enum:"customer,merchant"`
+	Subject string `json:"subject" maxLength:"128"`
+	Shop    string `json:"shop,omitempty" maxLength:"128"`
+}
+
+func (s *Service) registerRequesterSessions(api huma.API) {
+	huma.Register(api, huma.Operation{
+		Method: http.MethodPost, Path: "/v1/tenants/{slug}/requester-sessions",
+		OperationID: "openRequesterSession", MaxBodyBytes: 2048, Errors: []int{400, 401, 404},
+		Security: []map[string][]string{{"requesterKey": {}}},
+	}, func(ctx context.Context, in *struct {
+		Slug          string `path:"slug" maxLength:"63"`
+		Authorization string `header:"Authorization" maxLength:"263"`
+		Body          requesterIdentity
+	}) (*response[Session], error) {
+		return respond(s.openRequesterSession(ctx, in.Slug, in.Authorization, in.Body))
+	})
+}
+
+func (s *Service) openRequesterSession(ctx context.Context, slug, authorization string, identity requesterIdentity) (Session, error) {
+	expected, configured := s.requesterKeys[slug]
+	scheme, secret, present := strings.Cut(authorization, " ")
+	supplied := sha256.Sum256([]byte(secret))
+	if !configured || !present || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
+		return Session{}, ErrUnauthorized
+	}
+	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 ||
+		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unicode.IsControl) >= 0) ||
+		identity.Kind == "customer" && identity.Shop != "" ||
+		(identity.Kind != "customer" && identity.Kind != "merchant") {
+		return Session{}, ErrInvalid
+	}
+	subjectKey := sha256.Sum256([]byte(identity.Shop + "\x00" + identity.Subject))
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Session{}, err
+	}
+	defer tx.Rollback()
+	var tenantID string
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
+		return Session{}, lookupError(err)
+	}
+	candidate := rand.Text()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", tenantID, candidate); err != nil {
+		return Session{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id)
+		VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE actor_id = actor_id`, tenantID, identity.Kind, subjectKey[:], candidate); err != nil {
+		return Session{}, err
+	}
+	var actorID string
+	if err := tx.QueryRowContext(ctx, `SELECT actor_id FROM requester_identities
+		WHERE tenant_id = ? AND kind = ? AND subject_key = ? FOR UPDATE`, tenantID, identity.Kind, subjectKey[:]).Scan(&actorID); err != nil {
+		return Session{}, err
+	}
+	if actorID != candidate {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM actors WHERE tenant_id = ? AND id = ?", tenantID, candidate); err != nil {
+			return Session{}, err
+		}
+	}
+	token, tokenHash := newToken()
+	session := Session{Token: token, ActorID: actorID, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(time.Hour)}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at)
+		VALUES (?, ?, ?, ?)`, tokenHash[:], tenantID, actorID, session.ExpiresAt); err != nil {
+		return Session{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}

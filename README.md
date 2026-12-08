@@ -41,6 +41,14 @@ All replicas share rate limits through MySQL. Set `IM_TRUSTED_PROXY_CIDRS` to th
 
 ## Conversations and tickets
 
+### Signed-in requesters
+
+Set `IM_REQUESTER_CONFIG` to a service-readable JSON file that maps tenant slugs to randomly generated integration secrets of at least 32 characters. Mount the same file on all Go replicas. Run the database migration before deploying the change.
+
+After authenticating the requester and authorizing the destination, the integrating backend calls `POST /v1/tenants/{slug}/requester-sessions` with its tenant-specific secret as the bearer credential. For a customer, send `{"kind":"customer","subject":"account-14"}`. For a merchant member, send `{"kind":"merchant","subject":"member-23","shop":"shop-7"}` after checking the member's right to represent the shop. Use merchant support tenants for customers contacting shops and a platform support tenant for requests handled by platform staff.
+
+Return the response session to the client and keep the integration secret on the backend. Mercury issues a one-hour session token and preserves the requester identity for the same tenant, kind, subject, and shop. Clients use the resulting token with existing conversation and realtime APIs. For named queues, the client passes the queue ID when creating the conversation. Guest entry remains available for support surfaces that accept anonymous requests.
+
 | Operation | Endpoint |
 |---|---|
 | Open a guest session | `POST /v1/tenants/{slug}/guest-sessions` |

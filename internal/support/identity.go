@@ -33,6 +33,7 @@ type Service struct {
 	rtc             *rtc.Registry
 	attachments     AttachmentStore
 	clientAddresses ClientAddresses
+	requesterKeys   map[string][32]byte
 }
 
 func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
