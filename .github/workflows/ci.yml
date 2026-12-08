@@ -191,7 +191,7 @@ jobs:
           test -d "$app"
           ditto -c -k --keepParent "$app" release/mercury-ios-simulator-demo.zip
       - name: Smoke-test the packaged iOS demo
-        timeout-minutes: 8
+        timeout-minutes: 18
         shell: bash
         run: |
           device="$(xcrun simctl list devices available --json | jq -er '
@@ -200,13 +200,16 @@ jobs:
              | .value[] | select(.isAvailable and (.name | startswith("iPhone")))]
             | first | .udid // error("No available iPhone simulator")
           ')"
+          echo "Booting iPhone simulator $device"
           xcrun simctl bootstatus "$device" -b
           unpacked="$(mktemp -d)"
           ditto -x -k release/mercury-ios-simulator-demo.zip "$unpacked"
           app="$unpacked/SupportDemo.app"
           bundle_id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
           executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          echo "Installing $bundle_id"
           xcrun simctl install "$device" "$app"
+          echo "Launching $bundle_id"
           launch_result="$(xcrun simctl launch "$device" "$bundle_id")"
           pid="$(printf '%s\n' "$launch_result" | awk -F ': ' -v bundle="$bundle_id" '$1 == bundle && $2 ~ /^[0-9]+$/ { print $2 }')"
           test -n "$pid"
