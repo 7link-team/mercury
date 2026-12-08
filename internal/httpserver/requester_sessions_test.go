@@ -122,6 +122,20 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 	check("GET", "/v1/conversations/"+room.ID+"/messages", first.Token, "", 404, nil)
 
 	shopQueue, customerQueue, merchantQueue := rand.Text(), rand.Text(), rand.Text()
+	var oldGuest support.Session
+	check("POST", "/v1/tenants/"+platformTenant+"/guest-sessions", "", "", 200, &oldGuest)
+	policies, err := json.Marshal(map[string]map[string]any{
+		merchantTenant: {"secret": merchantKey, "require_routed_requesters": true},
+		platformTenant: {"secret": platformKey, "require_routed_requesters": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.ConfigureRequesterSessions(strings.NewReader(string(policies))); err != nil {
+		t.Fatal(err)
+	}
+	check("POST", "/v1/tenants/"+platformTenant+"/guest-sessions", "", "", 403, nil)
+	exchange(platformTenant, platformKey, customer, 400)
 	for _, fixture := range []struct{ tenant, id, name string }{
 		{merchantTenant, shopQueue, "Shop support"},
 		{platformTenant, customerQueue, "Customer support"},
@@ -135,6 +149,8 @@ func TestRequesterSessionsMySQL(t *testing.T) {
 	withQueue := func(body, queue string) string {
 		return strings.TrimSuffix(body, "}") + `,"queue_id":"` + queue + `"}`
 	}
+	check("POST", "/v1/conversations", oldGuest.Token, withQueue(`{"request_key":"old-guest","subject":"Old guest"}`, customerQueue), 403, nil)
+	check("POST", "/v1/conversations", platformCustomer.Token, withQueue(`{"request_key":"old-session","subject":"Old requester"}`, customerQueue), 403, nil)
 	exchange(platformTenant, platformKey, withQueue(customer, shopQueue), 404)
 	for _, route := range []struct{ name, tenant, key, identity, queue, denied string }{
 		{"customer to shop", merchantTenant, merchantKey, customer, shopQueue, customerQueue},

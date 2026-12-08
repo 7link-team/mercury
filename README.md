@@ -51,6 +51,19 @@ Pass `queue_id` when the integrating backend selects a named support queue. Merc
 
 Return the response session to the client and keep the integration secret on the backend. Mercury issues a one-hour session token and preserves the requester identity for the same tenant, kind, subject, and shop. Clients use the resulting token with existing conversation and realtime APIs. If the backend omits `queue_id`, the client can select a queue in the tenant. Guest entry remains available for support surfaces that accept anonymous requests.
 
+To require a backend-selected queue for every new chat conversation in a tenant, use an object entry in `IM_REQUESTER_CONFIG`.
+
+~~~json
+{
+  "platform": {
+    "secret": "replace-with-a-random-secret-at-least-32-characters",
+    "require_routed_requesters": true
+  }
+}
+~~~
+
+This policy disables guest session issuance and requires `queue_id` when exchanging a requester session. Previously issued unbound sessions can access their existing conversations and need a new, bound session to create another one. Apply the same configuration to every replica.
+
 | Operation | Endpoint |
 |---|---|
 | Open a guest session | `POST /v1/tenants/{slug}/guest-sessions` |

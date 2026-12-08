@@ -26,14 +26,14 @@ var (
 )
 
 type Service struct {
-	push            map[string]PushProvider
-	mailboxes       map[string]Mailbox
-	db              *sql.DB
-	realtimeEnabled bool
-	rtc             *rtc.Registry
-	attachments     AttachmentStore
-	clientAddresses ClientAddresses
-	requesterKeys   map[string][32]byte
+	push              map[string]PushProvider
+	mailboxes         map[string]Mailbox
+	db                *sql.DB
+	realtimeEnabled   bool
+	rtc               *rtc.Registry
+	attachments       AttachmentStore
+	clientAddresses   ClientAddresses
+	requesterPolicies map[string]requesterPolicy
 }
 
 func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
@@ -89,6 +89,9 @@ func (s *Service) Provision(ctx context.Context, slug, name string) (Session, er
 func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
 	if !slugPattern.MatchString(slug) {
 		return Session{}, ErrInvalid
+	}
+	if s.requesterPolicies[slug].requireQueue {
+		return Session{}, ErrForbidden
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

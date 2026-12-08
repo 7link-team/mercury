@@ -24,7 +24,7 @@ func Register(api huma.API, s *Service) {
 	}
 	s.registerRequesterSessions(api)
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/v1/tenants/{slug}/guest-sessions",
-		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 404, 429, 503}}, func(ctx context.Context, in *struct {
+		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 403, 404, 429, 503}}, func(ctx context.Context, in *struct {
 		Slug string `path:"slug" maxLength:"63"`
 	}) (*response[Session], error) {
 		return respond(s.OpenGuest(ctx, in.Slug))

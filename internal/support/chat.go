@@ -63,6 +63,15 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 		return Conversation{}, err
 	}
 	defer tx.Rollback()
+	if caller.requesterQueueID == "" && len(s.requesterPolicies) != 0 {
+		var slug string
+		if err := tx.QueryRowContext(ctx, "SELECT slug FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug); err != nil {
+			return Conversation{}, lookupError(err)
+		}
+		if s.requesterPolicies[slug].requireQueue {
+			return Conversation{}, ErrForbidden
+		}
+	}
 	conversation, inserted, err := createConversationTx(ctx, tx, caller, key, subject, queue)
 	if err != nil {
 		return Conversation{}, err

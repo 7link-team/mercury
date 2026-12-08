@@ -1,6 +1,7 @@
 package support
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,9 +17,14 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
+type requesterPolicy struct {
+	key          [32]byte
+	requireQueue bool
+}
+
 // ConfigureRequesterSessions loads tenant credentials before serving requests.
 func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
-	var credentials map[string]string
+	var credentials map[string]json.RawMessage
 	decoder := json.NewDecoder(io.LimitReader(source, 65536))
 	if err := decoder.Decode(&credentials); err != nil {
 		return errors.New("invalid requester session configuration")
@@ -27,14 +33,29 @@ func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
 	if decoder.Decode(&extra) != io.EOF {
 		return errors.New("expected a single requester session configuration object")
 	}
-	keys := make(map[string][32]byte, len(credentials))
-	for slug, secret := range credentials {
-		if !slugPattern.MatchString(slug) || len(secret) < 32 || len(secret) > 256 || strings.ContainsAny(secret, " \t\r\n") {
+	policies := make(map[string]requesterPolicy, len(credentials))
+	for slug, raw := range credentials {
+		var config struct {
+			Secret                  string `json:"secret"`
+			RequireRoutedRequesters bool   `json:"require_routed_requesters"`
+		}
+		if len(raw) > 0 && raw[0] == '"' {
+			if err := json.Unmarshal(raw, &config.Secret); err != nil {
+				return errors.New("invalid requester session credential")
+			}
+		} else {
+			entry := json.NewDecoder(bytes.NewReader(raw))
+			entry.DisallowUnknownFields()
+			if err := entry.Decode(&config); err != nil {
+				return errors.New("invalid requester session policy")
+			}
+		}
+		if !slugPattern.MatchString(slug) || len(config.Secret) < 32 || len(config.Secret) > 256 || strings.ContainsAny(config.Secret, " \t\r\n") {
 			return errors.New("invalid tenant slug or requester session credential")
 		}
-		keys[slug] = sha256.Sum256([]byte(secret))
+		policies[slug] = requesterPolicy{key: sha256.Sum256([]byte(config.Secret)), requireQueue: config.RequireRoutedRequesters}
 	}
-	s.requesterKeys = keys
+	s.requesterPolicies = policies
 	return nil
 }
 
@@ -60,11 +81,14 @@ func (s *Service) registerRequesterSessions(api huma.API) {
 }
 
 func (s *Service) openRequesterSession(ctx context.Context, slug, authorization string, identity requesterIdentity) (Session, error) {
-	expected, configured := s.requesterKeys[slug]
+	policy, configured := s.requesterPolicies[slug]
 	scheme, secret, present := strings.Cut(authorization, " ")
 	supplied := sha256.Sum256([]byte(secret))
-	if !configured || !present || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(expected[:], supplied[:]) != 1 {
+	if !configured || !present || !strings.EqualFold(scheme, "Bearer") || subtle.ConstantTimeCompare(policy.key[:], supplied[:]) != 1 {
 		return Session{}, ErrUnauthorized
+	}
+	if policy.requireQueue && identity.QueueID == "" {
+		return Session{}, ErrInvalid
 	}
 	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 ||
 		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unicode.IsControl) >= 0) ||
