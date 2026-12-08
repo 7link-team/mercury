@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"sevenlink.im/internal/rtc"
+	"sevenlink.im/pkg/guid"
 )
 
 var (
@@ -55,6 +56,14 @@ func (s *Service) nextID() (string, error) {
 		return "", err
 	}
 	return strconv.FormatInt(id, 10), nil
+}
+
+func (s *Service) nextBusinessID() (guid.ID, error) {
+	if s.ids == nil {
+		return 0, errors.New("business ID generator is unavailable")
+	}
+	id, err := s.ids.Next()
+	return guid.ID(id), err
 }
 
 func NewWithRealtime(db *sql.DB) *Service {

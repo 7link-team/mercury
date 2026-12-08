@@ -1,4 +1,4 @@
-package platform
+package platform_test
 
 import (
 	"context"
@@ -7,7 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/driver/mysql"
+	"gorm.io/gorm"
 	"sevenlink.im/internal/infra/dlock"
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 )
 
@@ -27,12 +30,12 @@ func TestMySQLPlatformRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	first, err := Open(ctx, db)
+	first, err := platform.Open(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	second, err := Open(ctx, db)
+	second, err := platform.Open(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +53,12 @@ func TestMySQLPlatformRuntime(t *testing.T) {
 		t.Fatal("two active Sonyflake generators must have distinct worker IDs")
 	}
 
-	firstLocker := dlock.NewLocker(first.env.Database().Write())
-	secondLocker := dlock.NewLocker(second.env.Database().Write())
+	gormDB, err := gorm.Open(mysql.New(mysql.Config{Conn: db}), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstLocker := dlock.NewLocker(gormDB)
+	secondLocker := dlock.NewLocker(gormDB)
 	name := "mercury:test:" + time.Now().UTC().Format(time.RFC3339Nano)
 	held, err := firstLocker.TryLock(ctx, name)
 	if err != nil {

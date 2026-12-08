@@ -2,17 +2,19 @@ package support
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sevenlink.im/pkg/guid"
 )
 
 type Article struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Body      string `json:"body,omitempty"`
-	Revision  int64  `json:"revision"`
-	Published bool   `json:"published"`
+	ID        guid.ID `json:"id"`
+	Title     string  `json:"title"`
+	Body      string  `json:"body,omitempty"`
+	Revision  int64   `json:"revision"`
+	Published bool    `json:"published"`
 }
 
 type ArticleContent struct {
@@ -49,7 +51,7 @@ func registerKnowledge(api huma.API, s *Service) {
 		if err != nil {
 			return Article{}, err
 		}
-		id, err := s.nextID()
+		id, err := s.nextBusinessID()
 		if err != nil {
 			return Article{}, err
 		}
@@ -72,7 +74,11 @@ func registerKnowledge(api huma.API, s *Service) {
 		if err != nil {
 			return Article{}, err
 		}
-		return s.changeArticle(ctx, a, in.ID, in.Body.Revision,
+		id, err := s.resolveArticleID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Article{}, err
+		}
+		return s.changeArticle(ctx, a, id, in.Body.Revision,
 			"draft_title = ?, draft_body = ?", content.Title, content.Body)
 	})
 	secured(api, "PUT", path+"/{id}/publication", "setKnowledgePublication", func(ctx context.Context, a actor, in *struct {
@@ -89,7 +95,11 @@ func registerKnowledge(api huma.API, s *Service) {
 		if in.Body.Published {
 			fields = "live_title = draft_title, live_body = draft_body"
 		}
-		return s.changeArticle(ctx, a, in.ID, in.Body.Revision, fields)
+		id, err := s.resolveArticleID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return Article{}, err
+		}
+		return s.changeArticle(ctx, a, id, in.Body.Revision, fields)
 	})
 }
 
@@ -112,8 +122,27 @@ func articleFields(a actor, draft bool) (title, body, visible string, err error)
 	return "live_title", "live_body", " AND live_title IS NOT NULL", nil
 }
 
-func (s *Service) knowledgeArticle(ctx context.Context, a actor, id string, draft bool) (Article, error) {
+// resolveArticleID translates older URL keys at the API boundary.
+func (s *Service) resolveArticleID(ctx context.Context, tenantID, key string) (guid.ID, error) {
+	number, err := strconv.ParseInt(key, 10, 64)
+	if err == nil && number > 0 && strconv.FormatInt(number, 10) == key {
+		return guid.ID(number), nil
+	}
+	if !keyPattern.MatchString(key) {
+		return 0, ErrNotFound
+	}
+	var id guid.ID
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM knowledge_articles WHERE tenant_id = ? AND legacy_key = ?`,
+		tenantID, key).Scan(&id)
+	return id, lookupError(err)
+}
+
+func (s *Service) knowledgeArticle(ctx context.Context, a actor, key string, draft bool) (Article, error) {
 	title, body, visible, err := articleFields(a, draft)
+	if err != nil {
+		return Article{}, err
+	}
+	id, err := s.resolveArticleID(ctx, a.tenantID, key)
 	if err != nil {
 		return Article{}, err
 	}
@@ -129,11 +158,18 @@ func (s *Service) knowledgeArticles(ctx context.Context, a actor, query, after s
 	if err != nil {
 		return nil, err
 	}
+	var cursor guid.ID
+	if after != "" {
+		cursor, err = s.resolveArticleID(ctx, a.tenantID, after)
+		if err != nil {
+			return nil, err
+		}
+	}
 	query = strings.TrimSpace(query)
 	rows, err := s.db.QueryContext(ctx, "SELECT id, "+title+", revision, live_title IS NOT NULL"+
 		" FROM knowledge_articles WHERE tenant_id = ? AND id > ?"+visible+
 		" AND (LOCATE(?, "+title+") > 0 OR LOCATE(?, "+body+") > 0) ORDER BY id LIMIT 50",
-		a.tenantID, after, query, query)
+		a.tenantID, cursor, query, query)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +185,7 @@ func (s *Service) knowledgeArticles(ctx context.Context, a actor, query, after s
 	return articles, rows.Err()
 }
 
-func (s *Service) changeArticle(ctx context.Context, a actor, id string, revision int64, fields string, fieldsArgs ...any) (Article, error) {
+func (s *Service) changeArticle(ctx context.Context, a actor, id guid.ID, revision int64, fields string, fieldsArgs ...any) (Article, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Article{}, err

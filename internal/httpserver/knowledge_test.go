@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -27,7 +28,13 @@ func TestKnowledgeMySQL(t *testing.T) {
 	}
 	defer db.Close()
 
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
 	service := support.New(db)
+	service.SetIDSource(runtime.IDs)
 	api := handler(&atomic.Bool{}, service)
 	tenant := strings.ToLower(rand.Text())
 	const password = "knowledge test secure password"
@@ -63,8 +70,8 @@ func TestKnowledgeMySQL(t *testing.T) {
 	var draft, live support.Article
 	request("POST", base, agent.Token, initial, 403, nil)
 	request("POST", base, owner.Token, initial, 200, &draft)
-	path := base + "/" + draft.ID
-	if draft.ID == "" || draft.Revision != 1 || draft.Published {
+	path := base + "/" + draft.ID.String()
+	if draft.ID.Zero() || draft.Revision != 1 || draft.Published {
 		t.Fatalf("unexpected draft: %+v", draft)
 	}
 	request("GET", path, agent.Token, "", 404, nil)
@@ -92,6 +99,11 @@ func TestKnowledgeMySQL(t *testing.T) {
 	if len(articles) != 1 || articles[0].ID != draft.ID {
 		t.Fatalf("published search missed article: %+v", articles)
 	}
+	request("GET", base+"?after="+draft.ID.String(), agent.Token, "", 200, &articles)
+	if len(articles) != 0 {
+		t.Fatalf("cursor returned the cursor article: %+v", articles)
+	}
+	request("GET", path+"bogus", agent.Token, "", 404, nil)
 	request("PUT", path+"/publication", owner.Token, `{"revision":4,"published":false}`, 200, nil)
 	request("GET", path, agent.Token, "", 404, nil)
 	request("GET", path+"?draft=true", owner.Token, "", 200, &draft)

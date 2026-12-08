@@ -107,6 +107,26 @@ try {
   }
   command(source, ["migrate"]);
   const [agent, outsider] = tenants.map((slug) => JSON.parse(command(source, ["provision", slug, "Backup rehearsal"])));
+  const legacyKnowledge = sourceBinary !== binary && mysqlCommand(
+    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'knowledge_articles' AND COLUMN_NAME = 'id'"
+  ).toString().split(/\s+/).includes("char");
+  const legacyArticleKey = "legacy-" + tag.slice(0, 24);
+  const numericArticleID = "9007199254740993";
+  if (legacyKnowledge) {
+    // Seed both representations used before migration 31.
+    for (const slug of tenants) {
+      mysqlCommand("INSERT INTO " + source + ".knowledge_articles " +
+        "(tenant_id, id, revision, draft_title, draft_body, live_title, live_body) " +
+        "SELECT id, '" + legacyArticleKey + "', 7, 'Draft title', 'Draft answer', 'Published title', 'Published answer' FROM " +
+        source + ".tenants WHERE slug = '" + slug + "'");
+    }
+    mysqlCommand("INSERT INTO " + source + ".knowledge_articles " +
+      "(tenant_id, id, draft_title, draft_body, live_title, live_body) " +
+      "SELECT id, '" + numericArticleID + "', 'Numeric title', 'Numeric draft', 'Numeric title', 'Numeric answer' FROM " +
+      source + ".tenants WHERE slug = '" + tenants[0] + "'");
+  }
+
   const seed = await withReplica(source, async (url) => {
     const guest = await api(url, "/v1/tenants/" + tenants[0] + "/guest-sessions", { method: "POST" });
     const room = await api(url, "/v1/conversations", {
@@ -174,6 +194,27 @@ try {
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);
+    if (legacyKnowledge) {
+      const articles = "/v1/knowledge/articles/";
+      const article = await api(url, articles + legacyArticleKey, { token: agent.token });
+      assert.equal(typeof article.id, "string");
+      assert.match(article.id, /^[1-9][0-9]{0,18}$/);
+      assert.ok(BigInt(article.id) <= 9223372036854775807n);
+      assert.equal(article.body, "Published answer");
+      assert.equal(article.revision, 7);
+      assert.deepEqual(await api(url, articles + article.id, { token: agent.token }), article);
+      const outsideArticle = await api(url, articles + legacyArticleKey, { token: outsider.token });
+      assert.notEqual(outsideArticle.id, article.id);
+      await api(url, articles + article.id, { token: outsider.token, status: 404 });
+      const numericArticle = await api(url, articles + numericArticleID, { token: agent.token });
+      assert.equal(numericArticle.id, numericArticleID);
+      assert.equal(numericArticle.body, "Numeric answer");
+      const columnType = mysqlCommand(
+        "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + target +
+        "' AND TABLE_NAME = 'knowledge_articles' AND COLUMN_NAME = 'id'"
+      ).toString().split(/\s+/);
+      assert.ok(columnType.includes("bigint"));
+    }
     if (sourceBinary !== binary) {
       const created = await api(url, "/v1/conversations", {
         method: "POST", token: guest.token, body: { subject: "After upgrade", request_key: randomUUID() },
@@ -188,6 +229,7 @@ try {
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
   if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");
+  if (legacyKnowledge) console.log("PASS: knowledge article IDs upgraded with legacy URLs and tenant isolation");
   if (objectPath) console.log("PASS: restored private attachment from a separate S3 bucket with tenant isolation");
 } finally {
   mysqlCommand(`DROP DATABASE IF EXISTS \`${source}\`; DROP DATABASE IF EXISTS \`${target}\`;`);
