@@ -224,6 +224,14 @@ try {
   const oldTenantID = tenantChannels.at(-1);
   assert.match(oldTenantID, /^[A-Za-z0-9_-]{1,36}$/);
   assert.match(agent.actor_id, /^[A-Za-z0-9_-]{1,36}$/);
+  const legacyTransfer = sourceBinary !== binary && mysqlCommand(
+    "SELECT EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
+    "' AND TABLE_NAME = 'conversation_transfers' AND COLUMN_NAME = 'id'"
+  ).toString().split(/\s+/).includes("auto_increment");
+  if (legacyTransfer) {
+    mysqlCommand("USE " + source + "; INSERT INTO conversation_transfers (tenant_id, conversation_id, from_agent_id, to_agent_id) " +
+      "SELECT tenant_id, id, agent_id, agent_id FROM conversations WHERE tenant_id = '" + oldTenantID + "'");
+  }
   mysqlCommand("INSERT INTO " + source + ".realtime_outbox (channel_name) VALUES ('queue:" + oldTenantID +
     "'), ('user:" + oldTenantID + ":" + agent.actor_id + "')");
 
@@ -241,6 +249,12 @@ try {
   const migratedTenantID = mysqlCommand("SELECT id FROM " + target + ".tenants WHERE slug = '" + tenants[0] + "'")
     .toString().trim().split(/\s+/).at(-1);
   assert.match(migratedTenantID, /^[1-9][0-9]{0,18}$/);
+  if (legacyTransfer) {
+    const transferID = mysqlCommand("SELECT id FROM " + target + ".conversation_transfers")
+      .toString().trim().split(/\s+/).at(-1);
+    assert.match(transferID, /^[1-9][0-9]{0,18}$/);
+    assert.ok(BigInt(transferID) > 1n);
+  }
   const migratedChannels = mysqlCommand("SELECT DISTINCT channel_name FROM " + target + ".realtime_outbox")
     .toString().trim().split(/\s+/);
   assert.ok(migratedChannels.includes("queue:" + migratedTenantID));
@@ -268,6 +282,7 @@ try {
     const history = await api(url, path + "/messages", { token: guest.token });
     assert.deepEqual(await api(url, "/v1/conversations/" + restoredRoom.id + "/messages", { token: guest.token }), history);
     assert.equal(history.length, attachment ? 2 : 1);
+    assert.match(history[0].id, /^[1-9][0-9]{0,18}$/);
     assert.equal(history[0].sequence, first.sequence);
     assert.equal(history[0].body, first.body);
     if (attachment) {
@@ -328,11 +343,14 @@ try {
     }
     await api(url, path + "/messages", { token: outsider.token, status: 404 });
     const duplicate = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
+    assert.equal(duplicate.id, history[0].id);
     assert.equal(duplicate.sequence, first.sequence);
     const newMessage = await api(url, path + "/messages", {
       method: "POST", token: agent.token, body: { body: "恢复后新消息", request_key: randomUUID() },
     });
     const previous = attachment?.sequence ?? first.sequence;
+    assert.match(newMessage.id, /^[1-9][0-9]{0,18}$/);
+    assert.notEqual(newMessage.id, history[0].id);
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);

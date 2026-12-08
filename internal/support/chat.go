@@ -41,6 +41,7 @@ func conversationAgentKey(id guid.ID) string {
 }
 
 type Message struct {
+	ID            guid.ID     `json:"id"`
 	Sequence      int64       `json:"sequence"`
 	AuthorID      guid.ID     `json:"author_id"`
 	Body          string      `json:"body"`
@@ -227,7 +228,7 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 	return message, tx.Commit()
 }
 
-const messageColumns = `m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, '')`
+const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, '')`
 
 const messagesWithAttachments = ` FROM messages m LEFT JOIN conversation_attachments a
     ON a.tenant_id = m.tenant_id AND a.conversation_id = m.conversation_id AND a.message_seq = m.seq
@@ -238,7 +239,7 @@ func scanMessage(row scanner) (Message, []byte, error) {
 	var name, kind, mediaType sql.NullString
 	var size sql.NullInt64
 	var digest []byte
-	err := row.Scan(&message.Sequence, &message.AuthorID, &message.Body, &message.CreatedAt,
+	err := row.Scan(&message.ID, &message.Sequence, &message.AuthorID, &message.Body, &message.CreatedAt,
 		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery)
 	if err == nil && name.Valid {
 		message.Attachment = &Attachment{Name: name.String, Kind: kind.String, MediaType: mediaType.String, Size: int(size.Int64)}
@@ -282,9 +283,13 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 			return Message{}, err
 		}
 	}
+	message.ID, err = s.nextBusinessID()
+	if err != nil {
+		return Message{}, err
+	}
 	seq := conversation.LastSequence + 1
-	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, author_id, request_key, body)
-		VALUES (?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, caller.id, key, text)
+	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, message.ID, caller.id, key, text)
 	if err != nil {
 		return Message{}, err
 	}

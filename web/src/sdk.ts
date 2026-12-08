@@ -43,7 +43,7 @@ export interface Conversation {
 export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA }
 export interface InboxPage { items: InboxItem[]; next_cursor?: string }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
-export interface Message { sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
+export interface Message { id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
 export const maxAttachmentBytes = 10 * 1024 * 1024;
 
 export interface Call {

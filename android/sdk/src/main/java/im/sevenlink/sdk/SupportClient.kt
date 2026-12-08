@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 data class Session(val token: String, val actorId: String, val expiresAt: String)
 data class Conversation(val id: String, val subject: String, val agentId: String, val closed: Boolean)
-data class Message(val sequence: Long, val authorId: String, val body: String)
+data class Message(val sequence: Long, val authorId: String, val body: String, val id: String? = null)
 data class Call(
     val id: String, val conversationId: String, val callerId: String, val calleeId: String,
     val state: String, val deadline: String,
@@ -98,7 +98,8 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
         value.getString("caller_id"), value.getString("callee_id"), value.getString("state"), value.getString("deadline"))
     private fun conversation(value: JSONObject) = Conversation(value.getString("id"), value.getString("subject"),
         value.optString("agent_id"), !value.isNull("closed_at"))
-    private fun message(value: JSONObject) = Message(value.getLong("sequence"), value.getString("author_id"), value.getString("body"))
+    private fun message(value: JSONObject) = Message(value.getLong("sequence"), value.getString("author_id"), value.getString("body"),
+        value.optString("id").takeUnless { value.isNull("id") })
     private fun room(id: String) = "/v1/conversations/${encode(id)}"
     private fun callPath(call: Call) = room(call.conversationId) + "/calls/${encode(call.id)}"
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

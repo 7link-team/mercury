@@ -56,8 +56,12 @@ func (s *Service) transfer(ctx context.Context, caller actor, room guid.ID, targ
 	if err != nil {
 		return Conversation{}, err
 	}
+	transferID, err := s.nextBusinessID()
+	if err != nil {
+		return Conversation{}, err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO conversation_transfers
-		(tenant_id, conversation_id, from_agent_id, to_agent_id) VALUES (?, ?, ?, ?)`, caller.tenantID, room, caller.id, target)
+		(id, tenant_id, conversation_id, from_agent_id, to_agent_id) VALUES (?, ?, ?, ?, ?)`, transferID, caller.tenantID, room, caller.id, target)
 	if err != nil {
 		return Conversation{}, err
 	}

@@ -14,6 +14,7 @@ public struct Conversation: Decodable, Identifiable, Sendable {
 }
 
 public struct Message: Decodable, Sendable {
+    public let id: String?
     public let sequence: Int64
     public let authorId: String
     public let body: String
