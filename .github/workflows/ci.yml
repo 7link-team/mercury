@@ -15,8 +15,28 @@ jobs:
       - run: bash deploy/test-compose.sh
   android-sdk:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: im_test
+          MYSQL_USER: im_test
+          MYSQL_PASSWORD: im_test_password
+          MYSQL_ROOT_PASSWORD: im_test_root_password
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build the Android integration server
+        run: go build -o "$RUNNER_TEMP/mercury-android" ./cmd/7link-im
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -31,11 +51,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          IM_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test
+          IM_HTTP_ADDR: 127.0.0.1:24960
         with:
           api-level: 36
           arch: x86_64
           disable-animations: true
-          script: bash android/gradlew -p android :demo:connectedDebugAndroidTest
+          script: bash android/test-live.sh
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -49,7 +72,7 @@ jobs:
           name: android-coverage
           path: |
             android/sdk/build/reports/coverage/test/debug/
-            android/demo/build/outputs/androidTest-results/connected/debug/
+            android/demo/build/reports/live-instrumentation.txt
           if-no-files-found: error
   web-sdk:
     runs-on: ubuntu-latest
