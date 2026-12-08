@@ -66,6 +66,21 @@ This policy disables guest session issuance and requires `queue_id` when exchang
 
 When a member loses access to a shop, the integrating backend stops issuing sessions for that membership and calls `POST /v1/tenants/{slug}/requester-sessions/revoke` with the same tenant credential and the requester's `kind`, `subject`, and `shop` for merchant members. The operation is idempotent. It invalidates every outstanding token for that identity in the tenant. HTTP requests check revocation on each request. Existing WebSockets revalidate at the normal session validation interval.
 
+Pass an optional `display_name` of up to 160 characters to show agents who the requester is. A later exchange without it keeps the stored name. Agents see the requester type, shop, and display name on each chat conversation in `GET /v1/conversations/page`. A guest appears as `guest`. Requesters do not receive this field. `GET /v1/session` returns `queue_id` for a queue-bound session, and the Web demo then offers only that queue.
+
+To let agents of a merchant tenant contact platform support from their workbench, link the merchant tenant in the platform tenant's entry. Each merchant tenant can link to one platform tenant. A routed platform tenant requires `queue_id`.
+
+~~~json
+{
+  "platform": {
+    "secret": "replace-with-a-random-secret-at-least-32-characters",
+    "merchant_tenants": { "shop-7": { "shop": "shop-7", "queue_id": "<merchant inquiry queue ID>" } }
+  }
+}
+~~~
+
+`GET /v1/capabilities` reports `platform_support` for agents of a linked tenant. `POST /v1/platform-support/sessions` issues a one-hour platform session for the calling agent as a merchant requester for the linked shop. The display name combines the merchant tenant name and the agent's login. The Web workbench opens the session in a new window through **Contact platform support**. Run the database migration before deploying the change.
+
 To try an issued token in the Web, H5, or desktop demo, select **Use a customer session token** on the sign-in screen. In the Android and iOS demos, enter it in **Customer session token**. Embedded clients initialize the TypeScript SDK with `new SupportClient(session.token, mercuryOrigin)`. Android and Swift clients can pass the full session to the SDK's `authenticated` method or validate a token with `resumeRequester`.
 
 | Operation | Endpoint |
@@ -86,7 +101,7 @@ Tickets support assignment, priority, internal notes, revision checks, and resol
 
 ## Integrations
 
-- **Attachments.** Set `IM_S3_ENDPOINT`, `IM_S3_BUCKET`, `IM_S3_ACCESS_KEY`, and `IM_S3_SECRET_KEY` to use a private S3-compatible bucket. `IM_S3_REGION` and `IM_S3_SESSION_TOKEN` are optional. Uploads accept up to 10 MiB, and the Web demo records voice notes up to 60 seconds. Upload with `POST /v1/conversations/{id}/attachments?name=example.pdf&kind=file`, `application/octet-stream`, and an `Idempotency-Key`. Download by message sequence.
+- **Attachments.** Set `IM_S3_ENDPOINT`, `IM_S3_BUCKET`, `IM_S3_ACCESS_KEY`, and `IM_S3_SECRET_KEY` to use a private S3-compatible bucket. `IM_S3_REGION` and `IM_S3_SESSION_TOKEN` are optional. Uploads accept up to 10 MiB, and the Web demo records voice notes up to 60 seconds. Voice notes accept WebM, Ogg, MP4, MP3, WAV, and AAC recordings. The Web demo previews images and PDF files and plays audio and video according to the file extension. Every attachment remains available for download. Upload with `POST /v1/conversations/{id}/attachments?name=example.pdf&kind=file`, `application/octet-stream`, and an `Idempotency-Key`. Download by message sequence.
 - **Email.** Set `IM_MAIL_CONFIG` to a JSON mailbox array with `id`, `tenant`, optional `queue_id`, and `token` of at least 32 bytes. A trusted gateway posts messages to `/v1/mail/inbound/{mailbox}` with `X-IM-Mail-Token`. For agent replies, configure the mailbox's `outbound` object with `url`, `token`, and `message_id_domain`. The gateway persists `Idempotency-Key` and preserves the supplied Message-ID. The workbench reports acceptance by the gateway and the gateway handles final delivery and bounces.
 - **Mobile notifications.** Set `IM_PUSH_CONFIG` to the shared provider configuration. The APNs object uses `key_file`, `key_id`, `team_id`, `topic`, and `sandbox`. Enable `pushkit` for background calls. The FCM object uses `credentials_file` and `project_id`. Clients register tokens against a signed-in session.
 - **Voice calls.** Set `IM_RTC_CONFIG` to enable voice per tenant. Agora is the available media provider. [RTC setup and testing](docs/rtc-providers.md)

@@ -33,6 +33,7 @@ ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 8px; }
 .room { width: 100%; text-align: left; display: grid; gap: 5px; background: #f4f7fb; color: #17283e; }
 .room:hover, .room[aria-pressed=true] { background: #e7f0ff; border-color: #9cb7e6; }
 .room strong { overflow-wrap: anywhere; }
+.room-requester { color: #3d5a80; overflow-wrap: anywhere; }
 #inbox-search { margin: 14px 0 0; }
 #inbox-status:not(:empty), #inbox-more { margin-top: 12px; }
 .unread { width: fit-content; color: #163b88; background: #e1ebff; padding: 3px 8px; border-radius: 10px; }

@@ -40,6 +40,7 @@ export function initQueues() {
   const calendar = initBusinessHours(get<HTMLFieldSetElement>("sla-business-calendar"), language);
   let policyRequest = 0;
   let canAdmin = false;
+  let bound = "";
 
   function t() { return copy[language.value as keyof typeof copy] ?? copy["zh-CN"]; }
 
@@ -55,7 +56,7 @@ export function initQueues() {
     const rows = await pages((after) => active.queues(after), (queue) => queue.id);
     if (client !== active) return;
     queues = rows;
-    options(guestSelect, rows, true);
+    options(guestSelect, bound ? rows.filter((row) => row.id === bound) : rows, !bound);
     options(queueSelect, rows, false);
     options(slaQueue, rows, true);
   }
@@ -184,7 +185,8 @@ export function initQueues() {
   language.addEventListener("change", chooseLabels);
 
   return {
-    setClient(next?: SupportClient, isAgent = false, admin = false) {
+    setClient(next?: SupportClient, isAgent = false, admin = false, boundQueue = "") {
+      bound = boundQueue;
       client = next;
       policyRequest++;
       escalation.checked = false;

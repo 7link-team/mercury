@@ -14,15 +14,13 @@ type CallPath struct {
 }
 
 func registerCalls(api huma.API, s *Service) {
-	secured(api, "GET", "/v1/capabilities", "getCapabilities", func(ctx context.Context, caller actor, _ *struct{}) (struct {
-		Voice       bool `json:"voice"`
-		Attachments bool `json:"attachments"`
-	}, error) {
+	secured(api, "GET", "/v1/capabilities", "getCapabilities", func(ctx context.Context, caller actor, _ *struct{}) (Capabilities, error) {
 		_, enabled, err := s.callProvider(ctx, s.db, caller.tenantID)
-		return struct {
-			Voice       bool `json:"voice"`
-			Attachments bool `json:"attachments"`
-		}{Voice: enabled, Attachments: s.attachments != nil}, err
+		if err != nil {
+			return Capabilities{}, err
+		}
+		_, linked, err := s.platformLinkFor(ctx, caller)
+		return Capabilities{Voice: enabled, Attachments: s.attachments != nil, PlatformSupport: linked}, err
 	})
 	secured(api, "GET", "/v1/calls", "listActiveCalls", func(ctx context.Context, caller actor, _ *struct{}) ([]Call, error) {
 		return s.activeCalls(ctx, caller)

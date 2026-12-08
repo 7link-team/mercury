@@ -18,6 +18,15 @@ type InboxItem struct {
 	ReadSequence      int64             `json:"read_sequence"`
 	PeerReadSequence  int64             `json:"peer_read_sequence"`
 	FirstResponseSLA  *FirstResponseSLA `json:"first_response_sla,omitempty"`
+	// Requester tells agents who opened a chat conversation.
+	Requester *RequesterProfile `json:"requester,omitempty"`
+}
+
+// RequesterProfile identifies the requester of a chat conversation for agents.
+type RequesterProfile struct {
+	Kind string `json:"kind" enum:"guest,customer,merchant"`
+	Shop string `json:"shop,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
 func (item InboxItem) MarshalJSON() ([]byte, error) {
@@ -30,10 +39,12 @@ func (item InboxItem) MarshalJSON() ([]byte, error) {
 		ReadSequence      int64             `json:"read_sequence"`
 		PeerReadSequence  int64             `json:"peer_read_sequence"`
 		FirstResponseSLA  *FirstResponseSLA `json:"first_response_sla,omitempty"`
+		Requester         *RequesterProfile `json:"requester,omitempty"`
 	}{
 		conversationJSON: conversationJSON(item.Conversation), AgentID: conversationAgentKey(item.AgentID),
 		EmailReplyEnabled: item.EmailReplyEnabled, Channel: item.Channel, Unread: item.Unread,
 		ReadSequence: item.ReadSequence, PeerReadSequence: item.PeerReadSequence, FirstResponseSLA: item.FirstResponseSLA,
+		Requester: item.Requester,
 	})
 }
 
@@ -102,8 +113,10 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 			WHERE m.tenant_id=c.tenant_id AND m.conversation_id=c.id AND m.seq>COALESCE(r.last_read_seq,0) AND m.author_id<>?) ELSE 0 END,
 		COALESCE(r.last_read_seq,0),
 		CASE WHEN `+participant+` THEN COALESCE(peer.last_read_seq,0) ELSE 0 END,
-		IF(em.conversation_id IS NULL, 'chat', 'email'), COALESCE(em.mailbox, ''), c.first_response_due_at, c.first_response_at, c.first_response_escalated_at, COALESCE(c.first_response_seq,0), UTC_TIMESTAMP(6)
+		IF(em.conversation_id IS NULL, 'chat', 'email'), COALESCE(em.mailbox, ''), c.first_response_due_at, c.first_response_at, c.first_response_escalated_at, COALESCE(c.first_response_seq,0), UTC_TIMESTAMP(6),
+		COALESCE(ri.kind, ''), COALESCE(ri.shop, ''), COALESCE(ri.display_name, '')
 		FROM conversations AS c
+		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
 		LEFT JOIN email_conversations AS em ON em.tenant_id = c.tenant_id AND em.conversation_id = c.id
 		LEFT JOIN conversation_reads AS r ON r.tenant_id=c.tenant_id AND r.conversation_id=c.id AND r.actor_id=?
 		LEFT JOIN conversation_reads AS peer ON peer.tenant_id=c.tenant_id AND peer.conversation_id=c.id
@@ -120,9 +133,11 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 		var sequence int64
 		var mailbox string
 		var now time.Time
+		var profile RequesterProfile
 		c := &item.Conversation
 		if err := rows.Scan(&c.ID, &c.Subject, &c.RequesterID, &c.AgentID, &c.LastSequence, &c.CreatedAt, &c.ClosedAt, &c.ClosedBy, &c.QueueID,
-			&item.Unread, &item.ReadSequence, &item.PeerReadSequence, &item.Channel, &mailbox, &dueAt, &respondedAt, &escalatedAt, &sequence, &now); err != nil {
+			&item.Unread, &item.ReadSequence, &item.PeerReadSequence, &item.Channel, &mailbox, &dueAt, &respondedAt, &escalatedAt, &sequence, &now,
+			&profile.Kind, &profile.Shop, &profile.Name); err != nil {
 			return InboxPage{}, err
 		}
 		if len(page.Items) == limit {
@@ -135,6 +150,12 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 			item.FirstResponseSLA.EscalatedAt = escalatedAt
 		}
 		item.EmailReplyEnabled = s.mailboxes[mailbox].Outbound != nil
+		if caller.role == "agent" && item.Channel == "chat" {
+			if profile.Kind == "" {
+				profile = RequesterProfile{Kind: "guest"}
+			}
+			item.Requester = &profile
+		}
 		page.Items = append(page.Items, item)
 	}
 	return page, rows.Err()

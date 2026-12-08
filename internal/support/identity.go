@@ -35,6 +35,7 @@ type Service struct {
 	attachments       AttachmentStore
 	clientAddresses   ClientAddresses
 	requesterPolicies map[string]requesterPolicy
+	platformLinks     map[string]platformLink
 	ids               interface{ Next() (int64, error) }
 }
 
@@ -76,6 +77,8 @@ type SessionInfo struct {
 	Role      string    `json:"role"`
 	Admin     bool      `json:"admin"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// QueueID is the queue a requester session is bound to, if any.
+	QueueID string `json:"queue_id,omitempty"`
 }
 
 type Session struct {

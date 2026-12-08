@@ -24,6 +24,14 @@ type requesterPolicy struct {
 	requireQueue bool
 }
 
+// platformLink lets agents of a merchant tenant contact a platform tenant as
+// merchant requesters for the configured shop.
+type platformLink struct {
+	platform string
+	shop     string
+	queueID  string
+}
+
 // ConfigureRequesterSessions loads tenant credentials before serving requests.
 func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
 	var credentials map[string]json.RawMessage
@@ -36,10 +44,15 @@ func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
 		return errors.New("expected a single requester session configuration object")
 	}
 	policies := make(map[string]requesterPolicy, len(credentials))
+	links := map[string]platformLink{}
 	for slug, raw := range credentials {
 		var config struct {
 			Secret                  string `json:"secret"`
 			RequireRoutedRequesters bool   `json:"require_routed_requesters"`
+			MerchantTenants         map[string]struct {
+				Shop    string `json:"shop"`
+				QueueID string `json:"queue_id"`
+			} `json:"merchant_tenants"`
 		}
 		if len(raw) > 0 && raw[0] == '"' {
 			if err := json.Unmarshal(raw, &config.Secret); err != nil {
@@ -56,8 +69,20 @@ func (s *Service) ConfigureRequesterSessions(source io.Reader) error {
 			return errors.New("invalid tenant slug or requester session credential")
 		}
 		policies[slug] = requesterPolicy{key: sha256.Sum256([]byte(config.Secret)), requireQueue: config.RequireRoutedRequesters}
+		for merchant, link := range config.MerchantTenants {
+			identity := requesterIdentity{Kind: "merchant", Subject: "staff", Shop: link.Shop, QueueID: link.QueueID}
+			if _, duplicate := links[merchant]; duplicate || merchant == slug || !slugPattern.MatchString(merchant) {
+				return errors.New("invalid or duplicate merchant tenant link")
+			}
+			if _, err := identity.subjectKey(); err != nil || (link.QueueID != "" && !keyPattern.MatchString(link.QueueID)) ||
+				(config.RequireRoutedRequesters && link.QueueID == "") {
+				return errors.New("invalid merchant tenant link")
+			}
+			links[merchant] = platformLink{platform: slug, shop: link.Shop, queueID: link.QueueID}
+		}
 	}
 	s.requesterPolicies = policies
+	s.platformLinks = links
 	return nil
 }
 
@@ -66,6 +91,8 @@ type requesterIdentity struct {
 	Subject string `json:"subject" maxLength:"128"`
 	Shop    string `json:"shop,omitempty" maxLength:"128"`
 	QueueID string `json:"queue_id,omitempty" maxLength:"36"`
+	// DisplayName is shown to agents. A later exchange without it keeps the stored name.
+	DisplayName string `json:"display_name,omitempty" maxLength:"160"`
 }
 
 type requesterSessionInput struct {
@@ -118,11 +145,23 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	if (policy.requireQueue && identity.QueueID == "") || (identity.QueueID != "" && !keyPattern.MatchString(identity.QueueID)) {
 		return Session{}, ErrInvalid
 	}
+	if identity.DisplayName != "" && (!validText(identity.DisplayName, 160) || identity.DisplayName != strings.TrimSpace(identity.DisplayName) ||
+		strings.IndexFunc(identity.DisplayName, unicode.IsControl) >= 0) {
+		return Session{}, ErrInvalid
+	}
+	if _, err := identity.subjectKey(); err != nil {
+		return Session{}, err
+	}
+	return s.issueRequesterSession(ctx, slug, identity)
+}
+
+// issueRequesterSession creates a session for an identity that the caller has
+// already authorized for the tenant.
+func (s *Service) issueRequesterSession(ctx context.Context, slug string, identity requesterIdentity) (Session, error) {
 	subjectKey, err := identity.subjectKey()
 	if err != nil {
 		return Session{}, err
 	}
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Session{}, err
@@ -149,8 +188,10 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", tenantID, candidate); err != nil {
 		return Session{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id)
-		VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE actor_id = actor_id`, tenantID, identity.Kind, subjectKey[:], candidate); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id, shop, display_name)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, '')) AS fresh
+		ON DUPLICATE KEY UPDATE shop = fresh.shop, display_name = COALESCE(fresh.display_name, requester_identities.display_name)`,
+		tenantID, identity.Kind, subjectKey[:], candidate, identity.Shop, identity.DisplayName); err != nil {
 		return Session{}, err
 	}
 	var actorID guid.ID

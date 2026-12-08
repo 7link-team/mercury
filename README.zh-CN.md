@@ -52,6 +52,25 @@ go run ./cmd/7link-im provision demo "Demo Support"
 
 坐席可以在工作台开启或暂停自动接待。保持页面在线时，每 15 秒续租接待状态，最后一次成功续租的 45 秒后过期。显式暂停只关闭当前登录会话的自动接待状态。管理员可设置坐席的在办会话容量，默认 10，可配置为 1 到 100。自动派单挑选具有队列资格和剩余容量的在线坐席，并优先处理该坐席可接待的最早等待会话。手动领取和转接也检查接收坐席容量。
 
+## 客户与商家身份
+
+在 `IM_REQUESTER_CONFIG` 配置每个租户的集成密钥（至少 32 个字符）。集成后端验证用户后调用 `POST /v1/tenants/{slug}/requester-sessions`。客户发送 `{"kind":"customer","subject":"account-14"}`，商家成员发送 `{"kind":"merchant","subject":"member-23","shop":"shop-7"}`。商家租户接待客户咨询，平台租户接待平台客服请求。可选 `queue_id` 将会话绑定到指定队列，可选 `display_name`（最多 160 个字符）向坐席展示身份。之后未传 `display_name` 时保留已存名称。
+
+坐席在会话列表和会话标题中看到访客、用户或商家，以及店铺和名称。`GET /v1/session` 对绑定队列的会话返回 `queue_id`，Web demo 只显示该队列。
+
+在平台租户的配置中关联商家租户后，商家坐席可在工作台点击“联系平台客服”，以该店铺商家身份在新窗口向平台咨询。每个商家租户只能关联一个平台租户。平台租户要求路由时必须配置 `queue_id`。
+
+~~~json
+{
+  "platform": {
+    "secret": "至少 32 个字符的随机密钥",
+    "merchant_tenants": { "shop-7": { "shop": "shop-7", "queue_id": "<商家咨询队列 ID>" } }
+  }
+}
+~~~
+
+`GET /v1/capabilities` 对已关联租户的坐席返回 `platform_support`。`POST /v1/platform-support/sessions` 为当前坐席签发一小时有效的平台会话。部署前执行数据库迁移。
+
 ## 租户管理员与坐席账号
 
 给 IM_BOOTSTRAP_PASSWORD 设置至少 12 字节的初始密码，再通过服务宿主执行以下命令。每个租户只允许初始化一次管理员。
@@ -128,7 +147,7 @@ curl --fail http://127.0.0.1:18080/readyz
 
 各副本设置相同的 `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY` 和 `IM_S3_SECRET_KEY` 以启用附件。可设置 `IM_S3_REGION` 和 `IM_S3_SESSION_TOKEN`。生产使用 HTTPS 私有桶，服务凭证需要读、写及删除 `attachments/` 对象的权限。升级前执行数据库迁移。
 
-单个文件上限 10 MiB，Web 语音留言可录至 60 秒。当前参与者可通过消息序号下载附件，接手坐席可访问历史附件。普通文件作为下载发送，WebM、Ogg 和 MP4 格式的语音留言由浏览器播放。服务定期回收超过一小时且未提交为消息的对象。
+单个文件上限 10 MiB，Web 语音留言可录至 60 秒。当前参与者可通过消息序号下载附件，接手坐席可访问历史附件。语音留言支持 WebM、Ogg、MP4、MP3、WAV 和 AAC。Web demo 按扩展名预览图片和 PDF，播放音频和视频，其他文件提供下载。所有附件都保留下载入口。服务定期回收超过一小时且未提交为消息的对象。
 
 上传使用 `POST /v1/conversations/{id}/attachments?name=文件名&kind=file`，请求体为 `application/octet-stream`，并携带 `Idempotency-Key`。下载使用 `GET /v1/conversations/{id}/attachments/{sequence}`。两者都要求会话令牌。历史消息中的 `attachment` 字段提供名称、类型和大小。Web SDK 对应 `sendAttachment` 和 `downloadAttachment`。
 

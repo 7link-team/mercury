@@ -23,6 +23,7 @@ const schedule = { enabled: true, revision: 2, shifts: [] };
 const article = { id: "article/01", title: "Help", revision: 5, published: false };
 const cases = [
   ["identity", [], "GET", "/v1/session"],
+  ["openPlatformSupport", [], "POST", "/v1/platform-support/sessions"],
   ["staffLogin", ["shop", "operator", "example"], "POST", "/v1/staff/login", { tenant: "shop", login: "operator", password: "example" }],
   ["acceptInvitation", ["invite", "example"], "POST", "/v1/staff/invitations/accept", { token: "invite", password: "example" }],
   ["inviteStaff", ["operator"], "POST", "/v1/staff/invitations", { login: "operator" }],

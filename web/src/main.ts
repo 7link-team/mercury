@@ -55,6 +55,7 @@ function renderConversationLabels() {
     "label[for=tenant]": "tenant",
     "#guest button": "guest",
     "#requester-entry": "requesterEntry",
+    "#platform-contact": "platformContact",
     "label[for=requester-token]": "requesterToken",
     "#requester button": "requesterLogin",
     "label[for=token]": "agentToken",
@@ -119,12 +120,19 @@ function clearError() {
   error.textContent = "";
 }
 
+function requesterLabel(room?: Pick<InboxItem, "requester">) {
+  if (!agent || !room?.requester) return "";
+  const { kind, shop, name } = room.requester;
+  const kinds = { guest: "requesterGuest", customer: "requesterCustomer", merchant: "requesterMerchant" } as const;
+  return [labelFor(kinds[kind]), shop, name].filter(Boolean).join(" · ");
+}
+
 function renderRoom() {
   callPanel.render();
   lifecycle.render();
   tickets.render();
   element("title").textContent = current?.subject || labelFor("select");
-  element("detail").textContent = current ? (current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting")) : labelFor("selectHint");
+  element("detail").textContent = current ? [current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting"), requesterLabel(current)].filter(Boolean).join(" · ") : labelFor("selectHint");
   const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
   claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
@@ -206,6 +214,13 @@ async function sync() {
           progress.textContent += " · " + (email[language.value as keyof typeof email] ?? email["zh-CN"]);
         }
         button.append(subject, progress);
+        const who = requesterLabel(room);
+        if (who) {
+          const requester = document.createElement("small");
+          requester.className = "room-requester";
+          requester.textContent = who;
+          button.append(requester);
+        }
         if (room.first_response_sla) {
           const locale = language.value as keyof typeof firstResponseCopy;
           const text = firstResponseCopy[locale] ?? firstResponseCopy["zh-CN"];
@@ -281,7 +296,27 @@ const knowledge = initKnowledge(element, language, () => !!current && !current.c
   });
 const routingUI = initRouting();
 
-function start(token: string, id: string, isAgent: boolean, admin = false) {
+const platformContact = element<HTMLButtonElement>("platform-contact");
+platformContact.onclick = async () => {
+  const active = client;
+  if (!active || platformContact.disabled) return;
+  const target = window.open("about:blank", "_blank");
+  if (!target) { showError(new Error(labelFor("platformContactBlocked"))); return; }
+  platformContact.disabled = true;
+  clearError();
+  try {
+    const session = await active.openPlatformSupport();
+    target.opener = null;
+    target.location.href = location.pathname + location.search + "#requester=" + encodeURIComponent(session.token);
+  } catch (cause) {
+    target.close();
+    showError(cause);
+  } finally {
+    platformContact.disabled = false;
+  }
+};
+
+function start(token: string, id: string, isAgent: boolean, admin = false, boundQueue = "") {
   stopWatching?.();
   actorID = id;
   agent = isAgent;
@@ -290,7 +325,13 @@ function start(token: string, id: string, isAgent: boolean, admin = false) {
   staffUI.setClient(admin ? selectedClient : undefined);
   operations.setClient(admin ? selectedClient : undefined);
   knowledge.setClient(isAgent ? selectedClient : undefined, admin);
-  queueUI.setClient(selectedClient, isAgent, admin);
+  queueUI.setClient(selectedClient, isAgent, admin, boundQueue);
+  platformContact.hidden = true;
+  if (isAgent) {
+    void selectedClient.capabilities().then((features) => {
+      if (client === selectedClient) platformContact.hidden = !features.platform_support;
+    }, () => undefined);
+  }
   routingUI.setClient(isAgent ? selectedClient : undefined, admin);
   callPanel.setClient(selectedClient);
   void attachments.connect(selectedClient);
@@ -352,13 +393,23 @@ onSubmit("guest", async (data) => {
   const session = await new SupportClient().openGuest(String(data.get("tenant")).trim());
   start(session.token, session.actor_id, false);
 });
-onSubmit("requester", async (data) => {
-  const token = String(data.get("token")).trim();
+async function openRequester(token: string) {
   const requester = await new SupportClient(token).identity();
   if (requester.role !== "guest") throw new Error(labelFor("requesterTokenError"));
+  start(token, requester.actor_id, false, false, requester.queue_id ?? "");
+}
+onSubmit("requester", async (data) => {
+  await openRequester(String(data.get("token")).trim());
   element<HTMLInputElement>("requester-token").value = "";
-  start(token, requester.actor_id, false);
 });
+{
+  // A workbench opens platform support in a new window with the session token in the fragment.
+  const handoff = new URLSearchParams(location.hash.slice(1)).get("requester");
+  if (handoff) {
+    history.replaceState(null, "", location.pathname + location.search);
+    void openRequester(handoff).catch(showError);
+  }
+}
 onSubmit("agent", async (data) => {
   const token = String(data.get("token")).trim();
   const agent = await new SupportClient(token).identity();
@@ -405,6 +456,7 @@ element("logout").onclick = () => {
   knowledge.setClient();
   queueUI.setClient();
   routingUI.setClient();
+  platformContact.hidden = true;
   lifecycle.reset();
   tickets.reset();
   void active?.logout().catch(() => undefined);

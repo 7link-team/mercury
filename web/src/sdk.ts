@@ -40,7 +40,8 @@ export interface Conversation {
   id: string; subject: string; requester_id: string; agent_id: string;
   last_sequence: number; created_at: string; closed_at?: string; closed_by?: string; queue_id?: string;
 }
-export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA }
+export interface RequesterProfile { kind: "guest" | "customer" | "merchant"; shop?: string; name?: string }
+export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA; requester?: RequesterProfile }
 export interface InboxPage { items: InboxItem[]; next_cursor?: string }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
 export interface Message { id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
@@ -101,7 +102,9 @@ export class SupportClient {
     return this.request<Session>("POST", "/v1/tenants/" + encodeURIComponent(tenant) + "/guest-sessions");
   }
 
-  identity() { return this.request<{ actor_id: string; role: string; admin: boolean }>("GET", "/v1/session"); }
+  identity() { return this.request<{ actor_id: string; role: string; admin: boolean; queue_id?: string }>("GET", "/v1/session"); }
+  /** Opens a platform support session for an agent of a linked merchant tenant. */
+  openPlatformSupport() { return this.request<Session>("POST", "/v1/platform-support/sessions"); }
 
   staffLogin(tenant: string, login: string, password: string) {
     return this.request<Session>("POST", "/v1/staff/login", { tenant, login, password });
@@ -257,7 +260,7 @@ export class SupportClient {
     return this.request<Message[]>("GET", this.room(id) + "/messages?limit=100&after=" + after);
   }
 
-  capabilities() { return this.request<{ voice: boolean; attachments: boolean }>("GET", "/v1/capabilities"); }
+  capabilities() { return this.request<{ voice: boolean; attachments: boolean; platform_support?: boolean }>("GET", "/v1/capabilities"); }
 
   async sendAttachment(id: string, content: Blob, name: string, kind: Attachment["kind"], key: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ name, kind });
