@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"time"
@@ -123,7 +122,11 @@ func (s *Service) createTicket(ctx context.Context, a actor, conversationID stri
 	if !errors.Is(err, ErrNotFound) {
 		return ticket, err
 	}
-	ticket = Ticket{ID: rand.Text(), ConversationID: conversationID, QueueID: conversation.QueueID,
+	ticketID, err := s.nextID()
+	if err != nil {
+		return Ticket{}, err
+	}
+	ticket = Ticket{ID: ticketID, ConversationID: conversationID, QueueID: conversation.QueueID,
 		Subject: conversation.Subject, Status: "open", Revision: 1, Priority: "normal"}
 	policy, now, err := ticketSLAPolicy(ctx, tx, a.tenantID, ticket.QueueID)
 	if err != nil {

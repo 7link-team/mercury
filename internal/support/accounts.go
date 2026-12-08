@@ -57,8 +57,12 @@ func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, passwor
 		return err
 	}
 	defer tx.Rollback()
+	id, err := s.nextID()
+	if err != nil {
+		return err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO tenants (id, slug, display_name)
-		VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, rand.Text(), slug, name)
+		VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, id, slug, name)
 	if err != nil {
 		return err
 	}
@@ -73,19 +77,22 @@ func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, passwor
 	if adminCount != 0 {
 		return ErrConflict
 	}
-	if err := insertStaff(ctx, tx, tenant, login, password, true); err != nil {
+	if err := s.insertStaff(ctx, tx, tenant, login, password, true); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func insertStaff(ctx context.Context, tx *sql.Tx, tenant, login, password string, admin bool) error {
+func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant, login, password string, admin bool) error {
 	salt := randBytes(16)
 	hash, err := passwordKey(password, salt)
 	if err != nil {
 		return err
 	}
-	id := rand.Text()
+	id, err := s.nextID()
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO actors (tenant_id, id, role, is_admin)
 		VALUES (?, ?, 'agent', ?)`, tenant, id, admin); err != nil {
 		return err
@@ -182,7 +189,7 @@ func (s *Service) acceptInvite(ctx context.Context, token, password string) erro
 	if err != nil {
 		return lookupError(err)
 	}
-	if err := insertStaff(ctx, tx, tenant, login, password, false); err != nil {
+	if err := s.insertStaff(ctx, tx, tenant, login, password, false); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE staff_invitations SET accepted_at = CURRENT_TIMESTAMP WHERE token_hash = ?", hash[:]); err != nil {

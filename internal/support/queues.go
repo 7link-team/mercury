@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"strings"
 )
@@ -38,8 +37,12 @@ func (s *Service) createQueue(ctx context.Context, caller actor, name string) (Q
 	if !validText(name, 100) {
 		return Queue{}, ErrInvalid
 	}
-	queue := Queue{ID: rand.Text(), Name: name}
-	_, err := s.db.ExecContext(ctx, "INSERT INTO support_queues (tenant_id,id,name) VALUES (?,?,?)", caller.tenantID, queue.ID, queue.Name)
+	id, err := s.nextID()
+	if err != nil {
+		return Queue{}, err
+	}
+	queue := Queue{ID: id, Name: name}
+	_, err = s.db.ExecContext(ctx, "INSERT INTO support_queues (tenant_id,id,name) VALUES (?,?,?)", caller.tenantID, queue.ID, queue.Name)
 	if err != nil {
 		return Queue{}, dbConflict(err)
 	}

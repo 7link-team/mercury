@@ -13,6 +13,9 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/pressly/goose/v3"
+	"sevenlink.im/internal/infra/dlock"
+	"sevenlink.im/internal/infra/wuid"
+	goosex "sevenlink.im/pkg/extension/goose"
 )
 
 //go:embed *.sql
@@ -67,6 +70,32 @@ func Migrate(ctx context.Context, dsn string) error {
 		return err
 	}
 	defer db.Close()
+
+	// Hold one connection for the MySQL lock until all migration streams finish.
+	connection, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("open migration lock connection: %w", err)
+	}
+	defer connection.Close()
+	const lockName = "CONCAT('mercury:', LEFT(SHA2(DATABASE(), 256), 48))"
+	var acquired sql.NullInt64
+	if err := connection.QueryRowContext(ctx, "SELECT GET_LOCK("+lockName+", 60)").Scan(&acquired); err != nil {
+		return fmt.Errorf("acquire migration lock: %w", err)
+	}
+	if acquired.Int64 != 1 {
+		return errors.New("unable to acquire MySQL migration lock")
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = connection.ExecContext(unlockCtx, "DO RELEASE_LOCK("+lockName+")")
+	}()
+
+	for _, source := range []goosex.Source{new(dlock.Module).MigrationSource(), new(wuid.Module).MigrationSource()} {
+		if err := goosex.MigrateUp(ctx, db, source, "mysql"); err != nil {
+			return fmt.Errorf("apply platform migrations for %s: %w", source.TableName, err)
+		}
+	}
 
 	provider, err := goose.NewProvider(goose.DialectMySQL, db, migrations)
 	if err != nil {

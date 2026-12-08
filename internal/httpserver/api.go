@@ -7,9 +7,10 @@ import (
 	"time"
 
 	"sevenlink.im/internal/support"
+	humax "sevenlink.im/pkg/extension/huma"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/go-chi/chi/v5"
 )
 
 type probeOutput struct {
@@ -25,11 +26,10 @@ func handler(ready *atomic.Bool, chat *support.Service, options ...ServerOptions
 	if len(options) != 0 {
 		settings = options[0]
 	}
-	mux := http.NewServeMux()
-	config := huma.DefaultConfig("7link-IM API", "0.1.0")
-	config.CreateHooks = nil
-	config.DocsPath = ""
-	api := humago.New(mux, config)
+	mux := chi.NewRouter()
+	config := humax.DefaultConfig("7link-IM", "0.1.0")
+	config.PlainResponses = true
+	api := humax.New(mux, config)
 	if settings.Monitor != nil {
 		api.UseMiddleware(settings.Monitor.observe)
 	}

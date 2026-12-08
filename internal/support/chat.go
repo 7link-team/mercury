@@ -3,7 +3,6 @@ package support
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"time"
@@ -72,7 +71,7 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 			return Conversation{}, ErrForbidden
 		}
 	}
-	conversation, inserted, err := createConversationTx(ctx, tx, caller, key, subject, queue)
+	conversation, inserted, err := s.createConversationTx(ctx, tx, caller, key, subject, queue)
 	if err != nil {
 		return Conversation{}, err
 	}
@@ -84,7 +83,7 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queue 
 	return conversation, tx.Commit()
 }
 
-func createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, subject, queue string) (Conversation, bool, error) {
+func (s *Service) createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, subject, queue string) (Conversation, bool, error) {
 	if queue != "" {
 		if err := queueExists(ctx, tx, caller.tenantID, queue); err != nil {
 			return Conversation{}, false, err
@@ -98,9 +97,13 @@ func createConversationTx(ctx context.Context, tx *sql.Tx, caller actor, key, su
 	if err != nil {
 		return Conversation{}, false, err
 	}
+	id, err := s.nextID()
+	if err != nil {
+		return Conversation{}, false, err
+	}
 	result, err := tx.ExecContext(ctx, `INSERT INTO conversations (tenant_id, id, requester_id, request_key, subject, queue_id, created_at, first_response_due_at)
 		VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)
-        ON DUPLICATE KEY UPDATE id = id`, caller.tenantID, rand.Text(), caller.id, key, subject, queue, now, due)
+        ON DUPLICATE KEY UPDATE id = id`, caller.tenantID, id, caller.id, key, subject, queue, now, due)
 	if err != nil {
 		return Conversation{}, false, err
 	}

@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"time"
@@ -108,7 +107,11 @@ func (s *Service) startCall(ctx context.Context, caller actor, conversationID, k
 	if caller.id == peer {
 		peer = room.RequesterID
 	}
-	call := Call{ID: rand.Text(), ConversationID: room.ID, CallerID: caller.id, CalleeID: peer,
+	callID, err := s.nextID()
+	if err != nil {
+		return Call{}, err
+	}
+	call := Call{ID: callID, ConversationID: room.ID, CallerID: caller.id, CalleeID: peer,
 		State: "ringing", Deadline: now.Add(45 * time.Second), Provider: ref}
 	_, err = tx.ExecContext(ctx, `INSERT INTO calls
 		(tenant_id, id, conversation_id, caller_id, callee_id, request_key, provider, provider_version, state, deadline, caller_session_hash)

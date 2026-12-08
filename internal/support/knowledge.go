@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -50,7 +49,11 @@ func registerKnowledge(api huma.API, s *Service) {
 		if err != nil {
 			return Article{}, err
 		}
-		article := Article{ID: rand.Text(), Title: content.Title, Body: content.Body, Revision: 1}
+		id, err := s.nextID()
+		if err != nil {
+			return Article{}, err
+		}
+		article := Article{ID: id, Title: content.Title, Body: content.Body, Revision: 1}
 		_, err = s.db.ExecContext(ctx, `INSERT INTO knowledge_articles (tenant_id, id, draft_title, draft_body)
             VALUES (?, ?, ?, ?)`, a.tenantID, article.ID, article.Title, article.Body)
 		return article, err

@@ -1,0 +1,37 @@
+package guid
+
+import (
+	"context"
+	"strconv"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	guidi18n "sevenlink.im/internal/infra/guid/i18n"
+	guidv1 "sevenlink.im/internal/infra/guid/proto/gen/go/guid/v1"
+)
+
+type grpcServer struct {
+	guidv1.UnimplementedGuidServiceServer
+	next func() (int64, error)
+}
+
+func (server *grpcServer) Next(context.Context, *guidv1.NextRequest) (*guidv1.NextResponse, error) {
+	id, err := server.next()
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, guidi18n.NotReady)
+	}
+	return &guidv1.NextResponse{Id: strconv.FormatInt(id, 10)}, nil
+}
+
+func (server *grpcServer) NextBatch(_ context.Context, request *guidv1.NextBatchRequest) (*guidv1.NextBatchResponse, error) {
+	count := int(request.GetCount())
+	ids := make([]string, 0, count)
+	for range count {
+		id, err := server.next()
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, guidi18n.NotReady)
+		}
+		ids = append(ids, strconv.FormatInt(id, 10))
+	}
+	return &guidv1.NextBatchResponse{Ids: ids}, nil
+}

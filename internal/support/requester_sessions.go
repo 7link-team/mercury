@@ -3,7 +3,6 @@ package support
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -136,7 +135,11 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 			return Session{}, err
 		}
 	}
-	candidate := rand.Text()
+	candidate, err := s.nextID()
+	if err != nil {
+		return Session{}, err
+	}
+
 	if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", tenantID, candidate); err != nil {
 		return Session{}, err
 	}

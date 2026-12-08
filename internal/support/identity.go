@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,11 +35,27 @@ type Service struct {
 	attachments       AttachmentStore
 	clientAddresses   ClientAddresses
 	requesterPolicies map[string]requesterPolicy
+	ids               interface{ Next() (int64, error) }
 }
 
 func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
 
 func New(db *sql.DB) *Service { return &Service{db: db} }
+
+func (s *Service) SetIDSource(source interface{ Next() (int64, error) }) {
+	s.ids = source
+}
+
+func (s *Service) nextID() (string, error) {
+	if s.ids == nil {
+		return rand.Text(), nil
+	}
+	id, err := s.ids.Next()
+	if err != nil {
+		return "", err
+	}
+	return strconv.FormatInt(id, 10), nil
+}
 
 func NewWithRealtime(db *sql.DB) *Service {
 	return &Service{db: db, realtimeEnabled: true}
@@ -80,11 +97,15 @@ func (s *Service) Provision(ctx context.Context, slug, name string) (Session, er
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, `INSERT INTO tenants (id, slug, display_name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, rand.Text(), slug, name)
+	id, err := s.nextID()
 	if err != nil {
 		return Session{}, err
 	}
-	return createSession(ctx, tx, slug, "agent", 8*time.Hour)
+	_, err = tx.ExecContext(ctx, `INSERT INTO tenants (id, slug, display_name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE slug = slug`, id, slug, name)
+	if err != nil {
+		return Session{}, err
+	}
+	return s.createSession(ctx, tx, slug, "agent", 8*time.Hour)
 }
 
 func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
@@ -99,10 +120,10 @@ func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	return createSession(ctx, tx, slug, "guest", 24*time.Hour)
+	return s.createSession(ctx, tx, slug, "guest", 24*time.Hour)
 }
 
-func createSession(ctx context.Context, tx *sql.Tx, slug, role string, lifetime time.Duration) (Session, error) {
+func (s *Service) createSession(ctx context.Context, tx *sql.Tx, slug, role string, lifetime time.Duration) (Session, error) {
 	var tenantID string
 	err := tx.QueryRowContext(ctx, `SELECT id FROM tenants WHERE slug = ?`, slug).Scan(&tenantID)
 	if err != nil {
@@ -114,7 +135,11 @@ func createSession(ctx context.Context, tx *sql.Tx, slug, role string, lifetime 
 	}
 	token := base64.RawURLEncoding.EncodeToString(raw[:])
 	hash := sha256.Sum256([]byte(token))
-	session := Session{Token: token, ActorID: rand.Text(), ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(lifetime)}
+	id, err := s.nextID()
+	if err != nil {
+		return Session{}, err
+	}
+	session := Session{Token: token, ActorID: id, ExpiresAt: time.Now().UTC().Truncate(time.Second).Add(lifetime)}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, ?)`, tenantID, session.ActorID, role); err != nil {
 		return Session{}, err
 	}

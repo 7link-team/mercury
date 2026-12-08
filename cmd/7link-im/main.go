@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"sevenlink.im/internal/httpserver"
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
@@ -33,7 +34,11 @@ func main() {
 
 func command(ctx context.Context, args []string, logger *slog.Logger) error {
 	if len(args) == 0 {
-		return run(ctx, os.Getenv("IM_HTTP_ADDR"), logger)
+		settings, err := platform.LoadSettings()
+		if err != nil {
+			return fmt.Errorf("load platform settings: %w", err)
+		}
+		return run(ctx, settings.HTTPAddr, logger)
 	}
 	if len(args) == 1 && args[0] == "migrate" {
 		migrationCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
@@ -48,7 +53,14 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 		defer db.Close()
 		provisionCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		session, err := support.New(db).Provision(provisionCtx, args[1], args[2])
+		base, err := platform.Open(provisionCtx, db)
+		if err != nil {
+			return err
+		}
+		defer base.Close()
+		service := support.New(db)
+		service.SetIDSource(base.IDs)
+		session, err := service.Provision(provisionCtx, args[1], args[2])
 		if err != nil {
 			return err
 		}
@@ -62,7 +74,14 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 		defer db.Close()
 		setupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		return support.New(db).BootstrapAdmin(setupCtx, args[1], args[2], args[3], os.Getenv("IM_BOOTSTRAP_PASSWORD"))
+		base, err := platform.Open(setupCtx, db)
+		if err != nil {
+			return err
+		}
+		defer base.Close()
+		service := support.New(db)
+		service.SetIDSource(base.IDs)
+		return service.BootstrapAdmin(setupCtx, args[1], args[2], args[3], os.Getenv("IM_BOOTSTRAP_PASSWORD"))
 	}
 	return fmt.Errorf("usage: 7link-im [migrate | provision <tenant-slug> <name> | bootstrap-admin <tenant-slug> <name> <login>]")
 }
@@ -114,7 +133,17 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return fmt.Errorf("connect MySQL: %w", err)
 		}
 		database = db
-		settings.Ready = db.PingContext
+		base, err := platform.Open(ctx, db)
+		if err != nil {
+			return fmt.Errorf("start platform modules: %w", err)
+		}
+		defer base.Close()
+		settings.Ready = func(ctx context.Context) error {
+			if err := db.PingContext(ctx); err != nil {
+				return err
+			}
+			return base.IDs.CheckHealth(ctx)
+		}
 		probes["mysql"] = db.PingContext
 		chat = support.New(db)
 		if redisURL != "" {
@@ -147,6 +176,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			connections = broker.Connections
 			probes["redis"] = broker.Probe
 		}
+		chat.SetIDSource(base.IDs)
 		if requesterConfig != "" {
 			file, err := os.Open(requesterConfig)
 			if err != nil {
