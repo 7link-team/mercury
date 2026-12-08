@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -38,8 +40,8 @@ func TestChatMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	chat := support.New(db)
+	t.Cleanup(func() { _ = db.Close() })
+	chat := newMySQLSupport(t, db)
 	var ready atomic.Bool
 	api := handler(&ready, chat)
 	tenant := strings.ToLower(rand.Text())
@@ -170,4 +172,20 @@ func chatRequest(api http.Handler, method, path, token, body string) *httptest.R
 	result := httptest.NewRecorder()
 	api.ServeHTTP(result, request)
 	return result
+}
+
+func newMySQLSupport(t *testing.T, db *sql.DB) *support.Service {
+	t.Helper()
+	runtime, err := platform.Open(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := runtime.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	service := support.New(db)
+	service.SetIDSource(runtime.IDs)
+	return service
 }

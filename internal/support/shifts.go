@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type AgentShift struct {
@@ -44,7 +46,7 @@ func registerSchedules(api huma.API, s *Service) {
 	})
 }
 
-func (s *Service) schedule(ctx context.Context, tenant, id string) (AgentSchedule, error) {
+func (s *Service) schedule(ctx context.Context, tenant guid.ID, id string) (AgentSchedule, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT a.schedule_enabled, a.schedule_revision, sh.starts_at, sh.ends_at
         FROM actors a LEFT JOIN agent_shifts sh ON sh.tenant_id = a.tenant_id AND sh.agent_id = a.id
         WHERE a.tenant_id = ? AND a.id = ? AND a.enabled AND a.role = 'agent' ORDER BY sh.starts_at`, tenant, id)

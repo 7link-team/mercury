@@ -3,9 +3,11 @@ package support
 import (
 	"context"
 	"database/sql"
+
+	"sevenlink.im/pkg/guid"
 )
 
-func (s *Service) queueCallPush(ctx context.Context, tx *sql.Tx, tenant string, call Call) error {
+func (s *Service) queueCallPush(ctx context.Context, tx *sql.Tx, tenant guid.ID, call Call) error {
 	if s.push["pushkit"] == nil && s.push["fcm"] == nil {
 		return nil
 	}

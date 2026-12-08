@@ -44,7 +44,8 @@ func (s *Service) escalateFirstResponse(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 
-	var tenant, id string
+	var tenant guid.ID
+	var id string
 	err = tx.QueryRowContext(ctx, `SELECT c.tenant_id, c.id FROM conversations c
         JOIN ticket_sla_policies p ON p.tenant_id = c.tenant_id AND p.queue_key = COALESCE(c.queue_id, 0)
         WHERE p.escalate_overdue AND c.first_response_at IS NULL AND c.closed_at IS NULL
@@ -73,7 +74,7 @@ func (s *Service) escalateResolution(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 
-	var tenant string
+	var tenant guid.ID
 	var id guid.ID
 	var now time.Time
 	err = tx.QueryRowContext(ctx, `SELECT t.tenant_id, t.id, UTC_TIMESTAMP(6) FROM support_tickets t

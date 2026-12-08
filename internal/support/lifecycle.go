@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func enabledAgent(ctx context.Context, tx *sql.Tx, tenant, id string) error {
+func enabledAgent(ctx context.Context, tx *sql.Tx, tenant guid.ID, id string) error {
 	var enabled bool
 	err := tx.QueryRowContext(ctx, `SELECT enabled FROM actors
 		WHERE tenant_id = ? AND id = ? AND role = 'agent' FOR UPDATE`, tenant, id).Scan(&enabled)
@@ -108,7 +108,7 @@ func (s *Service) closeConversation(ctx context.Context, caller actor, room stri
 	return conversation, tx.Commit()
 }
 
-func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant, room string) error {
+func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant guid.ID, room string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE calls SET state = 'ended', deadline = CURRENT_TIMESTAMP(6)
 		WHERE tenant_id = ? AND active_conversation = ?`, tenant, room)
 	return err

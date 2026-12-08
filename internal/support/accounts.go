@@ -14,6 +14,8 @@ import (
 	"time"
 
 	mysql "github.com/go-sql-driver/mysql"
+
+	"sevenlink.im/pkg/guid"
 )
 
 var loginPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{2,63}$`)
@@ -57,7 +59,7 @@ func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, passwor
 		return err
 	}
 	defer tx.Rollback()
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return err
 	}
@@ -66,7 +68,7 @@ func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, passwor
 	if err != nil {
 		return err
 	}
-	var tenant string
+	var tenant guid.ID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ? FOR UPDATE", slug).Scan(&tenant); err != nil {
 		return err
 	}
@@ -83,7 +85,7 @@ func (s *Service) BootstrapAdmin(ctx context.Context, slug, name, login, passwor
 	return tx.Commit()
 }
 
-func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant, login, password string, admin bool) error {
+func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant guid.ID, login, password string, admin bool) error {
 	salt := randBytes(16)
 	hash, err := passwordKey(password, salt)
 	if err != nil {
@@ -107,7 +109,8 @@ func (s *Service) loginStaff(ctx context.Context, slug, login, password string) 
 	if !slugPattern.MatchString(slug) || !validateStaff(login, password) {
 		return Session{}, ErrUnauthorized
 	}
-	var tenant, id string
+	var tenant guid.ID
+	var id string
 	var salt, stored []byte
 	err := s.db.QueryRowContext(ctx, `SELECT t.id, a.id, u.salt, u.password_hash
 		FROM tenants AS t JOIN staff_accounts AS u ON u.tenant_id = t.id
@@ -183,7 +186,8 @@ func (s *Service) acceptInvite(ctx context.Context, token, password string) erro
 		return err
 	}
 	defer tx.Rollback()
-	var tenant, login string
+	var tenant guid.ID
+	var login string
 	err = tx.QueryRowContext(ctx, `SELECT tenant_id, login_name FROM staff_invitations
 		WHERE token_hash = ? AND accepted_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE`, hash[:]).Scan(&tenant, &login)
 	if err != nil {

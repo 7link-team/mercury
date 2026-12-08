@@ -6,6 +6,8 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 var ErrAtCapacity = errors.New("agent is at conversation capacity")
@@ -89,7 +91,7 @@ func (s *Service) setAgentCapacity(ctx context.Context, caller actor, id string,
 }
 
 // The caller holds the enabled agent row lock before reserving capacity.
-func availableCapacity(ctx context.Context, tx *sql.Tx, tenant, agent string) error {
+func availableCapacity(ctx context.Context, tx *sql.Tx, tenant guid.ID, agent string) error {
 	var room bool
 	err := tx.QueryRowContext(ctx, `SELECT a.capacity > (SELECT COUNT(*) FROM conversations
 		WHERE tenant_id = a.tenant_id AND agent_id = a.id AND closed_at IS NULL)
@@ -130,7 +132,8 @@ func (s *Service) assignOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	defer tx.Rollback()
-	var tenant, agent string
+	var tenant guid.ID
+	var agent string
 	err = tx.QueryRowContext(ctx, `SELECT a.tenant_id, a.id
 		FROM actors AS a
 		WHERE a.role='agent' AND a.enabled AND `+onShiftSQL+`

@@ -31,8 +31,8 @@ func TestRoutingMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	chat := support.New(db)
+	t.Cleanup(func() { _ = db.Close() })
+	chat := newMySQLSupport(t, db)
 	tenant := strings.ToLower(rand.Text())
 	const password = "routing test safe password"
 	if err := chat.BootstrapAdmin(ctx, tenant, tenant, "owner", password); err != nil {

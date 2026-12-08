@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type EmailGateway struct {
@@ -53,7 +55,7 @@ type outboundEmail struct {
 	InReplyTo string `json:"in_reply_to"`
 }
 
-func (s *Service) outboundMailbox(ctx context.Context, tx *sql.Tx, tenant, conversation string, attachment bool) (Mailbox, error) {
+func (s *Service) outboundMailbox(ctx context.Context, tx *sql.Tx, tenant guid.ID, conversation string, attachment bool) (Mailbox, error) {
 	var mailboxID, tenantSlug string
 	err := tx.QueryRowContext(ctx, "SELECT e.mailbox, t.slug FROM email_conversations e JOIN tenants t ON t.id = e.tenant_id WHERE e.tenant_id = ? AND e.conversation_id = ?", tenant, conversation).Scan(&mailboxID, &tenantSlug)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -69,7 +71,7 @@ func (s *Service) outboundMailbox(ctx context.Context, tx *sql.Tx, tenant, conve
 	return mailbox, nil
 }
 
-func queueEmailReply(ctx context.Context, tx *sql.Tx, tenant, conversation string, seq int64, mailbox Mailbox) error {
+func queueEmailReply(ctx context.Context, tx *sql.Tx, tenant guid.ID, conversation string, seq int64, mailbox Mailbox) error {
 	id := "<" + strings.ToLower(rand.Text()) + "@" + mailbox.Outbound.MessageIDDomain + ">"
 	result, err := tx.ExecContext(ctx, `INSERT INTO outbound_email_messages
         (tenant_id, conversation_id, message_seq, mailbox, message_id, in_reply_to)
@@ -119,7 +121,8 @@ func (s *Service) deliverOneEmail(ctx context.Context, client *http.Client) (boo
 	}
 	defer tx.Rollback()
 	var email outboundEmail
-	var tenant, tenantSlug, conversation string
+	var tenant guid.ID
+	var tenantSlug, conversation string
 	var sequence int64
 	var attempts int
 	err = tx.QueryRowContext(scanCtx, `SELECT o.tenant_id, o.conversation_id, o.message_seq, o.mailbox,

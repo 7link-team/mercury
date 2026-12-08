@@ -54,13 +54,13 @@ func (s *Service) createQueue(ctx context.Context, caller actor, name string) (Q
 	return queue, nil
 }
 
-func queueExists(ctx context.Context, query rowQuerier, tenant string, queue guid.ID) error {
+func queueExists(ctx context.Context, query rowQuerier, tenant guid.ID, queue guid.ID) error {
 	var present int
 	err := query.QueryRowContext(ctx, "SELECT 1 FROM support_queues WHERE tenant_id = ? AND id = ?", tenant, queue).Scan(&present)
 	return lookupError(err)
 }
 
-func queueAccess(ctx context.Context, tx *sql.Tx, tenant string, queue guid.ID, agent string) error {
+func queueAccess(ctx context.Context, tx *sql.Tx, tenant guid.ID, queue guid.ID, agent string) error {
 	if queue.Zero() {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (s *Service) queueMembers(ctx context.Context, caller actor, key, after str
 	return scanTransferTargets(rows)
 }
 
-func resolveQueueID(ctx context.Context, query rowQuerier, tenant, key string) (guid.ID, error) {
+func resolveQueueID(ctx context.Context, query rowQuerier, tenant guid.ID, key string) (guid.ID, error) {
 	if key == "" {
 		return 0, nil
 	}

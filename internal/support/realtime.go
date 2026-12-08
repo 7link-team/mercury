@@ -7,11 +7,15 @@ import (
 
 	"github.com/centrifugal/centrifuge"
 	"sevenlink.im/internal/realtime"
+
+	"sevenlink.im/pkg/guid"
 )
 
-func actorChannel(tenant, actorID string) string { return "user:" + tenant + ":" + actorID }
+func actorChannel(tenant guid.ID, actorID string) string {
+	return "user:" + tenant.String() + ":" + actorID
+}
 
-func queueChannel(tenant string) string { return "queue:" + tenant }
+func queueChannel(tenant guid.ID) string { return "queue:" + tenant.String() }
 
 func (s *Service) RealtimeIdentity(ctx context.Context, token string) (realtime.Identity, error) {
 	caller, err := s.authenticate(ctx, "Bearer "+token)

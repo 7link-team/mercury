@@ -32,8 +32,8 @@ func TestInboundEmailMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	first, second := support.New(db), support.New(db)
+	t.Cleanup(func() { _ = db.Close() })
+	first, second := newMySQLSupport(t, db), newMySQLSupport(t, db)
 	tenant := strings.ToLower(rand.Text())
 	agent, err := first.Provision(ctx, tenant, tenant)
 	if err != nil {
@@ -140,7 +140,7 @@ func TestInboundEmailMySQL(t *testing.T) {
 	defer gateway.Close()
 	config = fmt.Sprintf(`[{"id":"support","tenant":%q,"token":%q,"outbound":{"url":%q,"token":%q,"message_id_domain":"mail.example.test"}}]`,
 		tenant, token, gateway.URL, token)
-	first, second = support.New(db), support.New(db)
+	first, second = newMySQLSupport(t, db), newMySQLSupport(t, db)
 	for _, svc := range []*support.Service{first, second} {
 		if err := svc.ConfigureInboundEmail(strings.NewReader(config)); err != nil {
 			t.Fatal(err)

@@ -218,6 +218,14 @@ try {
     }
   }
 
+  const tenantChannels = mysqlCommand("SELECT id FROM " + source + ".tenants WHERE slug = '" + tenants[0] + "'")
+    .toString().trim().split(/\s+/);
+  const oldTenantID = tenantChannels.at(-1);
+  assert.match(oldTenantID, /^[A-Za-z0-9_-]{1,36}$/);
+  assert.match(agent.actor_id, /^[A-Za-z0-9_-]{1,36}$/);
+  mysqlCommand("INSERT INTO " + source + ".realtime_outbox (channel_name) VALUES ('queue:" + oldTenantID +
+    "'), ('user:" + oldTenantID + ":" + agent.actor_id + "')");
+
   const began = performance.now();
   const backup = execFileSync(dump, [...connection, "--single-transaction", "--no-tablespaces",
     "--set-gtid-purged=OFF", "--default-character-set=utf8mb4", source], { ...cli, maxBuffer: 16 * 1024 * 1024 });
@@ -229,6 +237,17 @@ try {
     objectRequest("DELETE", sourceBucket, objectPath);
   }
   command(target, ["migrate"]);
+  const migratedTenantID = mysqlCommand("SELECT id FROM " + target + ".tenants WHERE slug = '" + tenants[0] + "'")
+    .toString().trim().split(/\s+/).at(-1);
+  assert.match(migratedTenantID, /^[1-9][0-9]{0,18}$/);
+  const migratedChannels = mysqlCommand("SELECT DISTINCT channel_name FROM " + target + ".realtime_outbox")
+    .toString().trim().split(/\s+/);
+  assert.ok(migratedChannels.includes("queue:" + migratedTenantID));
+  assert.ok(migratedChannels.includes("user:" + migratedTenantID + ":" + agent.actor_id));
+  const tenantColumnTypes = mysqlCommand("SELECT DISTINCT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" +
+    target + "' AND (COLUMN_NAME = 'tenant_id' OR (TABLE_NAME = 'tenants' AND COLUMN_NAME = 'id'))")
+    .toString().trim().split(/\s+/);
+  assert.deepEqual(tenantColumnTypes.slice(1), ["bigint"]);
   if (legacyAttachment) {
     const pending = mysqlCommand("SELECT object_id FROM " + target + ".conversation_attachments " +
       "WHERE legacy_object_key = '" + pendingObjectKey + "' AND message_seq IS NULL").toString().trim().split(/\s+/);

@@ -34,8 +34,8 @@ func TestPushDevicesMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	service := support.New(db)
+	t.Cleanup(func() { _ = db.Close() })
+	service := newMySQLSupport(t, db)
 	slug := strings.ToLower(rand.Text())
 	a, err := service.Provision(ctx, slug, "First tenant")
 	if err != nil {

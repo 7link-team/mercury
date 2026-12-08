@@ -74,7 +74,7 @@ func NewWithRealtime(db *sql.DB) *Service {
 func (s *Service) ConfigureRTC(registry *rtc.Registry) { s.rtc = registry }
 
 type actor struct {
-	tenantID         string
+	tenantID         guid.ID
 	id               string
 	role             string
 	admin            bool
@@ -106,7 +106,7 @@ func (s *Service) Provision(ctx context.Context, slug, name string) (Session, er
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	id, err := s.nextID()
+	id, err := s.nextBusinessID()
 	if err != nil {
 		return Session{}, err
 	}
@@ -133,7 +133,7 @@ func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
 }
 
 func (s *Service) createSession(ctx context.Context, tx *sql.Tx, slug, role string, lifetime time.Duration) (Session, error) {
-	var tenantID string
+	var tenantID guid.ID
 	err := tx.QueryRowContext(ctx, `SELECT id FROM tenants WHERE slug = ?`, slug).Scan(&tenantID)
 	if err != nil {
 		return Session{}, lookupError(err)

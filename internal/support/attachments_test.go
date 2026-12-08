@@ -57,6 +57,10 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenantID, err := service.nextBusinessID()
+	if err != nil {
+		t.Fatal(err)
+	}
 	legacyKey := rand.Text()
 	for index, id := range []guid.ID{first, second} {
 		var objectKey any
@@ -66,7 +70,7 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 		_, err := db.ExecContext(ctx, `INSERT INTO conversation_attachments
 			(object_id, legacy_object_key, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
 			VALUES (?, ?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
-                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, rand.Text(), rand.Text(), index)
+                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, tenantID, rand.Text(), index)
 		if err != nil {
 			t.Fatal(err)
 		}

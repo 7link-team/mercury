@@ -123,7 +123,7 @@ func articleFields(a actor, draft bool) (title, body, visible string, err error)
 }
 
 // resolveArticleID translates older URL keys at the API boundary.
-func (s *Service) resolveArticleID(ctx context.Context, tenantID, key string) (guid.ID, error) {
+func (s *Service) resolveArticleID(ctx context.Context, tenantID guid.ID, key string) (guid.ID, error) {
 	number, err := strconv.ParseInt(key, 10, 64)
 	if err == nil && number > 0 && strconv.FormatInt(number, 10) == key {
 		return guid.ID(number), nil

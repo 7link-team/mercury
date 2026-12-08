@@ -15,6 +15,8 @@ import (
 	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type requesterPolicy struct {
@@ -126,7 +128,7 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 		return Session{}, err
 	}
 	defer tx.Rollback()
-	var tenantID string
+	var tenantID guid.ID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return Session{}, lookupError(err)
 	}
@@ -189,7 +191,8 @@ func (s *Service) revokeRequesterSessions(ctx context.Context, slug, authorizati
 		return err
 	}
 	defer tx.Rollback()
-	var tenantID, actorID string
+	var tenantID guid.ID
+	var actorID string
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return lookupError(err)
 	}

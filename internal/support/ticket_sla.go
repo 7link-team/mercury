@@ -96,7 +96,7 @@ func registerTicketSLA(api huma.API, s *Service) {
 	})
 }
 
-func ticketSLAPolicy(ctx context.Context, db rowQuerier, tenant string, queue guid.ID) (TicketSLAPolicy, time.Time, error) {
+func ticketSLAPolicy(ctx context.Context, db rowQuerier, tenant guid.ID, queue guid.ID) (TicketSLAPolicy, time.Time, error) {
 	var policy TicketSLAPolicy
 	var now time.Time
 	var calendar []byte

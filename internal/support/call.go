@@ -135,7 +135,7 @@ type rowQuerier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func (s *Service) callProvider(ctx context.Context, source rowQuerier, tenantID string) (rtc.Ref, bool, error) {
+func (s *Service) callProvider(ctx context.Context, source rowQuerier, tenantID guid.ID) (rtc.Ref, bool, error) {
 	if s.rtc == nil {
 		return rtc.Ref{}, false, nil
 	}
@@ -255,6 +255,6 @@ func (s *Service) joinCall(ctx context.Context, caller actor, conversationID str
 	return s.rtc.Issue(ctx, call.Provider, roomKey, caller.id, expiry)
 }
 
-func (s *Service) notifyCall(ctx context.Context, tx *sql.Tx, tenantID string, call Call) error {
+func (s *Service) notifyCall(ctx context.Context, tx *sql.Tx, tenantID guid.ID, call Call) error {
 	return s.notify(ctx, tx, actorChannel(tenantID, call.CallerID), actorChannel(tenantID, call.CalleeID))
 }
