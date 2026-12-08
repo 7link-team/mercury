@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -244,6 +244,11 @@ try {
     assert.deepEqual(snapshot, seed.content);
     objectRequest("PUT", targetBucket, objectPath, snapshot);
     objectRequest("DELETE", sourceBucket, objectPath);
+  }
+  if (sourceBinary !== binary && legacyKnowledge) {
+    const beforeMigration = spawnSync(binary, [], { ...cli, env: environment(target), encoding: "utf8" });
+    assert.equal(beforeMigration.status, 1);
+    assert.ok(beforeMigration.stderr.includes("run 7link-im migrate"), beforeMigration.stderr);
   }
   command(target, ["migrate"]);
   const migratedTenantID = mysqlCommand("SELECT id FROM " + target + ".tenants WHERE slug = '" + tenants[0] + "'")

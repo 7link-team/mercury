@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
 	"sevenlink.im/internal/infra/dlock"
 	"sevenlink.im/internal/infra/wuid"
 	goosex "sevenlink.im/pkg/extension/goose"
@@ -97,12 +98,56 @@ func Migrate(ctx context.Context, dsn string) error {
 		}
 	}
 
-	provider, err := goose.NewProvider(goose.DialectMySQL, db, migrations, goose.WithGoMigrations(knowledgeArticleIDMigration(), attachmentIDMigration(), callIDMigration(), ticketIDMigration(), queueIDMigration(), tenantIDMigration(), conversationIDMigration(), actorIDMigration(), messageIDMigration()))
+	provider, err := migrationProvider(db)
 	if err != nil {
 		return fmt.Errorf("initialize MySQL migrations: %w", err)
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply MySQL migrations: %w", err)
+	}
+	return nil
+}
+
+func migrationProvider(db *sql.DB) (*goose.Provider, error) {
+	return goose.NewProvider(goose.DialectMySQL, db, migrations, goose.WithGoMigrations(
+		knowledgeArticleIDMigration(), attachmentIDMigration(), callIDMigration(), ticketIDMigration(),
+		queueIDMigration(), tenantIDMigration(), conversationIDMigration(), actorIDMigration(), messageIDMigration(),
+	))
+}
+
+// CheckSchema verifies the installed business schema without applying migrations.
+func CheckSchema(ctx context.Context, db *sql.DB) error {
+	provider, err := migrationProvider(db)
+	if err != nil {
+		return err
+	}
+	store, err := database.NewStore(goose.DialectMySQL, goose.DefaultTablename)
+	if err != nil {
+		return err
+	}
+	rows, err := store.ListMigrations(ctx, db)
+	if err != nil {
+		var sqlErr *mysql.MySQLError
+		if errors.As(err, &sqlErr) && sqlErr.Number == 1146 {
+			return errors.New("MySQL schema is missing, run 7link-im migrate")
+		}
+		return fmt.Errorf("read MySQL migration history: %w", err)
+	}
+	sources := provider.ListSources()
+	target := sources[len(sources)-1].Version
+	applied := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		if _, seen := applied[row.Version]; !seen {
+			applied[row.Version] = row.IsApplied
+		}
+		if applied[row.Version] && row.Version > target {
+			return fmt.Errorf("MySQL schema version %d is newer than this binary supports (%d)", row.Version, target)
+		}
+	}
+	for _, source := range sources {
+		if !applied[source.Version] {
+			return fmt.Errorf("MySQL migration %d is pending, run 7link-im migrate", source.Version)
+		}
 	}
 	return nil
 }

@@ -53,6 +53,9 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 		defer db.Close()
 		provisionCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
+		if err := storage.CheckSchema(provisionCtx, db); err != nil {
+			return err
+		}
 		base, err := platform.Open(provisionCtx, db)
 		if err != nil {
 			return err
@@ -74,6 +77,9 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 		defer db.Close()
 		setupCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
+		if err := storage.CheckSchema(setupCtx, db); err != nil {
+			return err
+		}
 		base, err := platform.Open(setupCtx, db)
 		if err != nil {
 			return err
@@ -127,10 +133,10 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		}
 		defer db.Close()
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = db.PingContext(probeCtx)
+		err = storage.CheckSchema(probeCtx, db)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("connect MySQL: %w", err)
+			return err
 		}
 		database = db
 		base, err := platform.Open(ctx, db)
