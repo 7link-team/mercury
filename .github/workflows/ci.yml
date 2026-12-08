@@ -89,7 +89,7 @@ jobs:
         include:
           - { runner: windows-latest, platform: win32, arch: x64 }
           - { runner: macos-26, platform: darwin, arch: arm64 }
-          - { runner: macos-26, platform: darwin, arch: x64 }
+          - { runner: macos-15-intel, platform: darwin, arch: x64 }
           - { runner: ubuntu-latest, platform: linux, arch: x64 }
     runs-on: ${{ matrix.runner }}
     steps:
@@ -103,9 +103,33 @@ jobs:
       - run: npm run package --prefix desktop -- --platform=${{ matrix.platform }} --arch=${{ matrix.arch }}
       - shell: pwsh
         if: matrix.platform == 'win32'
+        name: Smoke-test the packaged Windows demo
         run: |
           $env:IM_TEST_DESKTOP_EXE = (Resolve-Path 'desktop/dist/SevenLinkSupport-win32-x64/SevenLinkSupport.exe').Path
-          npm test --prefix desktop
+          npm test --prefix desktop | Tee-Object -FilePath desktop-smoke.txt
+          exit $LASTEXITCODE
+      - name: Smoke-test the packaged macOS demo
+        if: matrix.platform == 'darwin'
+        shell: bash
+        run: |
+          export IM_TEST_DESKTOP_EXE="$PWD/desktop/dist/SevenLinkSupport-darwin-${{ matrix.arch }}/SevenLinkSupport.app/Contents/MacOS/SevenLinkSupport"
+          test -x "$IM_TEST_DESKTOP_EXE"
+          npm test --prefix desktop | tee desktop-smoke.txt
+      - name: Smoke-test the packaged Linux demo
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          # Allow Chromium's user-namespace sandbox on this disposable CI runner.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          export IM_TEST_DESKTOP_EXE="$PWD/desktop/dist/SevenLinkSupport-linux-x64/SevenLinkSupport"
+          test -x "$IM_TEST_DESKTOP_EXE"
+          xvfb-run -a npm test --prefix desktop | tee desktop-smoke.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-test-${{ matrix.platform }}-${{ matrix.arch }}
+          path: desktop-smoke.txt
+          if-no-files-found: ignore
       - name: Archive desktop demo
         shell: bash
         run: |
@@ -369,7 +393,9 @@ jobs:
           cp "$(find artifacts/android -type f -name sdk-release.aar)" release/mercury-android-sdk.aar
           cp "$(find artifacts/android -type f -name demo-debug.apk)" release/mercury-android-demo.apk
           cp "$(find artifacts/android -type f -name demo-debug-androidTest.apk)" release/mercury-android-demo-tests.apk
-          tar -czf release/mercury-test-reports.tar.gz -C artifacts go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report mysql-tls-report
+          tar -czf release/mercury-test-reports.tar.gz -C artifacts \
+            go-unit-coverage go-integration-coverage android-coverage web-test-report mysql-restore-report mysql-tls-report \
+            desktop-test-win32-x64 desktop-test-darwin-arm64 desktop-test-darwin-x64 desktop-test-linux-x64
           tar -czf release/mercury-compose.tar.gz deploy/compose.yml deploy/nginx.conf deploy/monitoring LICENSE
           cp LICENSE release/LICENSE.txt
           (cd release && sha256sum * > SHA256SUMS)
