@@ -34,6 +34,8 @@ const cases = [
   ["consoleLive", [], "GET", "/v1/console/live"],
   ["consoleLive", ["*"], "GET", "/v1/console/live?tenant=*"],
   ["consoleLive", ["shop/7"], "GET", "/v1/console/live?tenant=shop%2F7"],
+  ["consoleTrends", [], "GET", "/v1/console/trends?range=1h"],
+  ["consoleTrends", ["*", "24h"], "GET", "/v1/console/trends?range=24h&tenant=*"],
   ["consoleOverview", [], "GET", "/v1/console/overview"],
   ["consoleOverview", ["shop&7"], "GET", "/v1/console/overview?q=shop%267"],
   ["consoleSettings", [], "GET", "/v1/console/settings"],

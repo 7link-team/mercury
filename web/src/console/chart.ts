@@ -68,3 +68,81 @@ export function sparkline(series: ConsoleCount[]) {
   if (points.length > 1) chart.append(svg("path", { d: line + ` L${w},${ht} L0,${ht} Z`, class: "spark-area" }), svg("path", { d: line, class: "spark-line" }));
   return chart;
 }
+
+export interface Series { label: string; tone: "a" | "b"; values: (number | null)[] }
+
+/** Rounds a chart ceiling up to 1, 2 or 5 times a power of ten. */
+function ceiling(value: number) {
+  if (value <= 1) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 5, 10].map(step => step * power).find(step => step >= value)!;
+}
+
+/**
+ * A time-series line chart, oldest first. Null values are gaps (minutes no
+ * replica sampled). Every column has a hover target with a native tooltip, the
+ * newest point of each line is marked, and the figures are also available as
+ * an expandable data table.
+ */
+export function lineChart(title: string, current: string, series: Series[], times: string[], label: (at: string) => string) {
+  const w = 600, ht = 160;
+  const values = series.flatMap(line => line.values.filter((value): value is number => value !== null));
+  const top = ceiling(Math.max(0, ...values));
+  const peak = Math.max(0, ...values);
+  const step = w / Math.max(1, times.length - 1);
+  const y = (value: number) => ht - 4 - (value / top) * (ht - 12);
+  const chart = svg("svg", { viewBox: `0 0 ${w} ${ht}`, preserveAspectRatio: "none", role: "img", class: "lines",
+    "aria-label": title + ". " + t("lineSummary", { current, peak: num(peak, 1) }) });
+  for (const ratio of [0, 0.5, 1]) {
+    const at = (y(top * ratio)).toFixed(1);
+    chart.append(svg("line", { x1: 0, x2: w, y1: at, y2: at, class: ratio ? "grid" : "baseline" }));
+  }
+  for (const line of series) {
+    let path = "";
+    let open = false;
+    let start = 0;
+    const areas: string[] = [];
+    line.values.forEach((value, index) => {
+      if (value === null) {
+        if (open) areas.push(path.slice(path.lastIndexOf("M")) + ` L${(index - 1) * step},${ht} L${start * step},${ht} Z`);
+        open = false;
+        return;
+      }
+      path += (open ? " L" : " M") + (index * step).toFixed(1) + "," + y(value).toFixed(1);
+      if (!open) start = index;
+      open = true;
+    });
+    if (open) areas.push(path.slice(path.lastIndexOf("M")) + ` L${(line.values.length - 1) * step},${ht} L${start * step},${ht} Z`);
+    if (line.tone === "a") for (const area of areas) chart.append(svg("path", { d: area, class: "area tone-a" }));
+    if (path) chart.append(svg("path", { d: path.trim(), class: "line tone-" + line.tone, "vector-effect": "non-scaling-stroke" }));
+  }
+  times.forEach((at, index) => {
+    const column = svg("g", { class: "column" });
+    const tip = svg("title", {});
+    tip.textContent = label(at) + "\n" + series.map(line => line.label + ": " + (line.values[index] === null ? t("notSampled") : num(line.values[index]!, 1))).join("\n");
+    const x = index * step;
+    column.append(tip,
+      svg("line", { x1: x, x2: x, y1: 0, y2: ht, class: "cursor", "vector-effect": "non-scaling-stroke" }),
+      svg("rect", { x: x - step / 2, y: 0, width: step, height: ht, class: "hit" }));
+    chart.append(column);
+  });
+  const box = h("div", { class: "line-box" }, chart);
+  for (const line of series) {
+    const last = line.values.at(-1);
+    if (last === null || last === undefined) continue;
+    box.append(h("span", { class: "now-dot tone-" + line.tone, style: `top:${(y(last) / ht * 100).toFixed(2)}%`, "aria-hidden": "true" }));
+  }
+  const plot = h("div", { class: "chart-plot" }, h("span", { class: "chart-max" }, num(top)), box);
+  const first = times[0];
+  const end = times.at(-1);
+  return h("figure", { class: "chart trend" },
+    h("figcaption", {}, h("strong", {}, title), h("span", { class: "now" }, current)),
+    series.length > 1 ? h("ul", { class: "legend" }, ...series.map(line => h("li", { class: "tone-" + line.tone }, line.label))) : null,
+    plot,
+    first && end ? h("div", { class: "chart-axis", "aria-hidden": "true" }, h("span", {}, label(first)), h("span", {}, label(end))) : null,
+    h("details", { class: "chart-data" }, h("summary", {}, t("showData")),
+      table(title, [
+        { label: t("time"), value: (index: number) => label(times[index]), primary: true },
+        ...series.map(line => ({ label: line.label, value: (index: number) => line.values[index] === null ? "—" : num(line.values[index]!, 1), numeric: true })),
+      ], times.map((_, index) => index).reverse())));
+}

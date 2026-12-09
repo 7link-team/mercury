@@ -1,4 +1,5 @@
 import type { ConsoleOverview, SupportClient } from "../sdk";
+import { alarmPanel, overviewAlarms } from "./alarms";
 import { Freshness, type View, badge, dateTime, duration, figure, h, notice, num, relative, section, skeleton, status, t, table } from "./ui";
 
 type Tenant = ConsoleOverview["tenants"][number];
@@ -39,6 +40,7 @@ export function overviewView(client: SupportClient, deny: (cause: unknown) => bo
         figure(t("tenants"), num(o.totals.tenants)), figure(t("waiting"), num(o.totals.waiting)), figure(t("active"), num(o.totals.active)),
         figure(t("connections"), num(o.totals.connections)), figure(t("online"), num(o.totals.online)),
         figure(t("perSecond"), num(o.totals.messages_per_second, 1)))));
+      nodes.push(alarmPanel(overviewAlarms(o)));
       const tenants = section(t("tenants"), o.tenants.length ? table<Tenant>(t("tenants"), [
         { label: t("tenant"), value: x => h("span", { class: "stack" }, x.name, badge(x.slug)), primary: true },
         { label: t("waiting"), value: x => num(x.waiting), numeric: true },

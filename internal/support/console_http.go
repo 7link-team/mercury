@@ -19,6 +19,12 @@ func registerConsole(api huma.API, s *Service) {
 	}) (LiveDashboard, error) {
 		return s.liveDashboard(ctx, a, in.Tenant)
 	})
+	secured(api, "GET", "/v1/console/trends", "getConsoleTrends", func(ctx context.Context, a actor, in *struct {
+		Tenant string `query:"tenant" maxLength:"63"`
+		Range  string `query:"range" enum:"1h,6h,24h"`
+	}) (Trends, error) {
+		return s.consoleTrends(ctx, a, in.Tenant, in.Range)
+	})
 	secured(api, "GET", "/v1/console/overview", "getConsoleOverview", func(ctx context.Context, a actor, in *struct {
 		Query string `query:"q" maxLength:"64"`
 	}) (PlatformOverview, error) {

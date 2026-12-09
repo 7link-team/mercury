@@ -1,5 +1,6 @@
-import type { ConsoleLive, SupportClient } from "../sdk";
-import { barChart, sparkline } from "./chart";
+import type { ConsoleLive, ConsoleTrendRange, ConsoleTrends, SupportClient } from "../sdk";
+import { alarmPanel, liveAlarms } from "./alarms";
+import { barChart, lineChart, sparkline } from "./chart";
 import {
   Freshness, type View, badge, breakdown, clock, duration, figure, h, meter, notice, num, percent, section, shortDateTime, skeleton, status, t, table,
 } from "./ui";
@@ -14,6 +15,11 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
   let data: ConsoleLive | undefined;
   let tenant = "";
   let request = 0;
+  let range: ConsoleTrendRange = "1h";
+  let trends: ConsoleTrends | undefined;
+  let trendsKey = "";
+  let trendsAt = 0;
+  let trendsFailed = false;
 
   function picker() {
     const input = h("input", { id: "live-tenant", name: "tenant", list: "live-tenants", maxlength: 63, autocomplete: "off", value: tenant, placeholder: own.slug }) as HTMLInputElement;
@@ -31,6 +37,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     if (next === tenant) return;
     tenant = next === own.slug ? "" : next;
     data = undefined;
+    trends = undefined;
     freshness.updated = undefined;
     freshness.failed = false;
     update();
@@ -69,8 +76,6 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     const all = live.tenant.slug === "*";
     const { conversations: c, agents: a, users: u, messages: m } = live;
     const nodes: Node[] = [h("p", { class: "subject" }, all ? t("allTenants") : live.tenant.name + " ", all ? null : badge(live.tenant.slug))];
-    if (!u || !m) nodes.push(notice(t("realtimeUnavailable"), "warn"));
-    if (u?.partial) nodes.push(notice(t("partial"), "warn"));
     const empty = c.waiting + c.active + c.last_24h.opened + c.last_24h.closed === 0;
     nodes.push(h("section", { class: "pulse", "aria-label": t("liveNow") },
       h("div", { class: "pulse-figures" },
@@ -82,7 +87,9 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
         figure(t("online"), u ? num(u.online) : "—", u ? t("connectedCount", { count: num(u.connections) }) : undefined),
         figure(t("perSecond"), m ? num(m.per_second, 1) : "—", t("perSecondDetail"))),
       m ? h("div", { class: "pulse-spark" }, h("span", {}, t("last60m")), sparkline(m.per_minute)) : null));
+    nodes.push(alarmPanel(liveAlarms(live)));
     if (empty) nodes.push(notice(t("noConversations")));
+    nodes.push(trendSection(live));
     const day = c.last_24h;
     nodes.push(h("div", { class: "split three-five" },
       section(t("conversationTimes"), h("div", { class: "grid" },
@@ -126,13 +133,67 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
           { label: t("roleMerchants"), value: u.merchants }, { label: t("roleGuests"), value: u.guests },
         ])));
     }
-    if (m) {
-      nodes.push(section(t("messages"),
-        h("div", { class: "charts" },
-          barChart(t("last60m"), m.per_minute, at => clock(at, false)),
-          barChart(t("last24hSeries"), m.per_hour, shortDateTime))));
-    }
     return nodes;
+  }
+
+  /** The monitoring charts, with the latest live reading as the newest point. */
+  function trendSection(live: ConsoleLive) {
+    const switcher = h("div", { class: "segmented", role: "group", "aria-label": t("rangeLabel") },
+      ...(["1h", "6h", "24h"] as const).map(option => {
+        const button = h("button", { type: "button", "aria-pressed": String(option === range) }, t(("range" + option) as "range1h"));
+        button.addEventListener("click", () => {
+          if (option === range) return;
+          range = option;
+          update();
+          void loadTrends(true);
+        });
+        return button;
+      }));
+    const head = h("div", { class: "section-head" }, h("h2", { id: "trends-title" }, t("trendsTitle")), switcher);
+    const wrap = h("section", { class: "panel trends", "aria-labelledby": "trends-title" }, head);
+    if (!trends || trends.range !== range) {
+      wrap.append(trendsFailed ? notice(t("trendsUnavailable"), "warn") : h("div", { class: "charts-grid" }, ...Array.from({ length: 4 }, () => h("div", { class: "chart skeleton" }))));
+      return wrap;
+    }
+    const points = trends.points.map(point => ({ ...point }));
+    const last = points.at(-1);
+    if (last) {
+      Object.assign(last, { sampled: true, waiting: live.conversations.waiting, active: live.conversations.active, agents: live.agents.connected });
+      if (live.users) last.online = live.users.online;
+    }
+    const times = points.map(point => point.at);
+    const gauge = (key: "waiting" | "active" | "online" | "agents") => points.map(point => point.sampled ? point[key] : null);
+    const label = range === "1h" ? (at: string) => clock(at, false) : shortDateTime;
+    const c = live.conversations;
+    wrap.append(
+      h("div", { class: "charts-grid" },
+        lineChart(t("chartConversations"), t("chartConversationsNow", { waiting: num(c.waiting), active: num(c.active) }), [
+          { label: t("waiting"), tone: "b", values: gauge("waiting") },
+          { label: t("active"), tone: "a", values: gauge("active") },
+        ], times, label),
+        lineChart(t("online"), live.users ? num(live.users.online) : "—", [{ label: t("online"), tone: "a", values: gauge("online") }], times, label),
+        lineChart(t("connectedAgents"), num(live.agents.connected), [{ label: t("connectedAgents"), tone: "a", values: gauge("agents") }], times, label),
+        barChart(t("chartMessages"), points.map(point => ({ at: point.at, count: point.messages })), label)),
+      points.some(point => !point.sampled) ? h("p", { class: "hint" }, t("trendsGaps")) : "");
+    return wrap;
+  }
+
+  async function loadTrends(force = false) {
+    const key = tenant + "|" + range;
+    if (!force && key === trendsKey && Date.now() - trendsAt < 30_000) return;
+    const wanted = { tenant, range };
+    try {
+      const result = await client.consoleTrends(wanted.tenant, wanted.range);
+      if (wanted.tenant !== tenant || wanted.range !== range) return;
+      trends = result;
+      trendsKey = key;
+      trendsAt = Date.now();
+      trendsFailed = false;
+    } catch (cause) {
+      if (deny(cause)) return;
+      trendsFailed = !trends || trends.range !== range;
+    }
+    update();
   }
 
   async function load() {
@@ -143,6 +204,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
       if (generation !== request) return;
       data = result;
       freshness.ok();
+      void loadTrends();
     } catch (cause) {
       if (generation !== request || deny(cause)) return;
       freshness.fail(cause);

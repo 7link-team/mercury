@@ -37,6 +37,8 @@ type ConsoleConfig struct {
 	OperatorTenant string
 	Settings       *settings.Store
 	Messages       MessageRates
+	// Trends keeps per-minute gauges for the charts.
+	Trends TrendStore
 	// Probes check dependencies by name.
 	Probes map[string]func(context.Context) error
 	// GeoIP reports the download feeds.

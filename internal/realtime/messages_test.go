@@ -56,3 +56,54 @@ func TestMessageCounts(t *testing.T) {
 		t.Fatalf("last hour = %v", hour)
 	}
 }
+
+func TestTrends(t *testing.T) {
+	address := os.Getenv("IM_TEST_REDIS_URL")
+	if address == "" {
+		t.Skip("IM_TEST_REDIS_URL is unset")
+	}
+	counts, err := OpenMessageCounts(address, "test-trends-"+strconv.FormatInt(time.Now().UnixNano(), 36))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer counts.Close()
+	ctx := context.Background()
+	minute := time.Now().Unix() / 60
+	// Only one caller claims a minute.
+	if ok, err := counts.ClaimMinute(ctx, minute); err != nil || !ok {
+		t.Fatalf("first claim = %v, %v", ok, err)
+	}
+	if ok, err := counts.ClaimMinute(ctx, minute); err != nil || ok {
+		t.Fatalf("second claim = %v, %v", ok, err)
+	}
+	if err := counts.WriteGauges(ctx, minute-1, map[string]Gauge{AllTenants: {Waiting: 5, Active: 3, Online: 40, Agents: 4}, "7": {Waiting: 2, Online: 9, Agents: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := counts.WriteGauges(ctx, minute, map[string]Gauge{AllTenants: {Waiting: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := counts.Add(ctx, "7", time.Unix((minute-1)*60+5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	points, err := counts.Trend(ctx, "7", minute-2, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Minute{
+		{Minute: minute - 2},
+		{Minute: minute - 1, Sampled: true, Gauge: Gauge{Waiting: 2, Online: 9, Agents: 1}, Messages: 1},
+		{Minute: minute, Sampled: true},
+	}
+	for i := range want {
+		if points[i] != want[i] {
+			t.Fatalf("point %d = %+v, want %+v", i, points[i], want[i])
+		}
+	}
+	all, err := counts.Trend(ctx, AllTenants, minute-1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all[0].Gauge != (Gauge{Waiting: 5, Active: 3, Online: 40, Agents: 4}) || all[0].Messages != 1 {
+		t.Fatalf("all tenants = %+v", all[0])
+	}
+}

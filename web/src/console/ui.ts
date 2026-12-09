@@ -4,6 +4,17 @@ export type Locale = "zh-CN" | "en-US" | "ms-MY";
 export const locales: [Locale, string][] = [["zh-CN", "简体中文"], ["en-US", "English"], ["ms-MY", "Bahasa Melayu"]];
 
 const en = {
+  trendsTitle: "Trends", rangeLabel: "Time range", range1h: "1 hour", range6h: "6 hours", range24h: "24 hours",
+  chartConversations: "Conversations", chartConversationsNow: "{waiting} waiting · {active} active", connectedAgents: "Connected agents",
+  chartMessages: "Messages", lineSummary: "Now {current}, peak {peak}", notSampled: "not sampled",
+  trendsUnavailable: "Trends are unavailable: they need Redis. Live figures above still update.",
+  trendsGaps: "Gaps mark minutes that no replica sampled, such as before the first sample or while the service was down.",
+  alarmsTitle: "Alarms", alarmsNone: "No alarms. Queues, agents and realtime look healthy.",
+  levelCritical: "Critical", levelWarning: "Warning", levelInfo: "Info",
+  alarmNoAgents: "{count} waiting, but no agent is accepting conversations", alarmOldestWait: "The oldest wait is {time}, over 5 minutes",
+  alarmBreaches: "{count} first-response breaches in the last 24 hours", alarmLoad: "Agent load is {rate}; new conversations may wait",
+  alarmAbandon: "{rate} of closed conversations in 24 hours were abandoned in the queue", alarmDependency: "{name} is down",
+  alarmOutbox: "Realtime outbox has {count} pending, the oldest {time} old", alarmGeoip: "GeoIP feed {feed} is not loaded", alarmUnattended: "{count} tenants have visitors waiting and no agent connected: {tenants}",
   title: "Operations console", skip: "Skip to content", timeZone: "Time zone", language: "Language", menu: "Menu", closeMenu: "Close menu",
   signInTitle: "Staff sign-in", signInHelp: "Sign in with an administrator account of your tenant.",
   tenant: "Tenant", login: "Account", password: "Password", signIn: "Sign in", signOut: "Sign out",
@@ -59,6 +70,17 @@ const en = {
 export type Key = keyof typeof en;
 
 const zh: Record<Key, string> = {
+  trendsTitle: "监控趋势", rangeLabel: "时间范围", range1h: "1 小时", range6h: "6 小时", range24h: "24 小时",
+  chartConversations: "会话", chartConversationsNow: "排队 {waiting} · 处理中 {active}", connectedAgents: "在线坐席",
+  chartMessages: "消息量", lineSummary: "当前 {current}，峰值 {peak}", notSampled: "未采样",
+  trendsUnavailable: "趋势数据不可用：需要 Redis。上方实时数据仍会更新。",
+  trendsGaps: "空白表示该时段没有副本采样，例如首次采样之前或服务停机期间。",
+  alarmsTitle: "告警", alarmsNone: "暂无告警，排队、坐席和实时服务运行正常。",
+  levelCritical: "严重", levelWarning: "警告", levelInfo: "提示",
+  alarmNoAgents: "{count} 位访客在排队，但没有坐席在接待", alarmOldestWait: "最长等待已达 {time}，超过 5 分钟",
+  alarmBreaches: "最近 24 小时有 {count} 次首次响应超时", alarmLoad: "坐席负载 {rate}，新会话可能需要等待",
+  alarmAbandon: "最近 24 小时已关闭会话中有 {rate} 是访客放弃排队", alarmDependency: "{name} 不可用",
+  alarmOutbox: "实时发件箱积压 {count} 条，最早的已等待 {time}", alarmGeoip: "GeoIP 数据源 {feed} 未加载", alarmUnattended: "{count} 个租户有访客排队但没有坐席在线：{tenants}",
   title: "运营控制台", skip: "跳到主要内容", timeZone: "时区", language: "语言", menu: "菜单", closeMenu: "关闭菜单",
   signInTitle: "员工登录", signInHelp: "请使用所在租户的管理员账号登录。",
   tenant: "租户标识", login: "账号", password: "密码", signIn: "登录", signOut: "退出登录",
@@ -113,6 +135,17 @@ const zh: Record<Key, string> = {
 };
 
 const ms: Record<Key, string> = {
+  trendsTitle: "Trend", rangeLabel: "Julat masa", range1h: "1 jam", range6h: "6 jam", range24h: "24 jam",
+  chartConversations: "Perbualan", chartConversationsNow: "{waiting} menunggu · {active} aktif", connectedAgents: "Ejen bersambung",
+  chartMessages: "Mesej", lineSummary: "Kini {current}, puncak {peak}", notSampled: "tiada sampel",
+  trendsUnavailable: "Trend tidak tersedia: memerlukan Redis. Angka langsung di atas masih dikemas kini.",
+  trendsGaps: "Ruang kosong menandakan minit tanpa sampel, seperti sebelum sampel pertama atau semasa perkhidmatan terhenti.",
+  alarmsTitle: "Amaran", alarmsNone: "Tiada amaran. Baris gilir, ejen dan masa nyata berfungsi dengan baik.",
+  levelCritical: "Kritikal", levelWarning: "Amaran", levelInfo: "Info",
+  alarmNoAgents: "{count} sedang menunggu, tetapi tiada ejen menerima perbualan", alarmOldestWait: "Penantian terlama {time}, melebihi 5 minit",
+  alarmBreaches: "{count} pelanggaran respons pertama dalam 24 jam lalu", alarmLoad: "Beban ejen {rate}; perbualan baharu mungkin menunggu",
+  alarmAbandon: "{rate} perbualan ditutup dalam 24 jam ditinggalkan dalam baris gilir", alarmDependency: "{name} tidak berfungsi",
+  alarmOutbox: "Peti keluar masa nyata ada {count} tertunda, yang tertua {time}", alarmGeoip: "Suapan GeoIP {feed} belum dimuatkan", alarmUnattended: "{count} penyewa ada pelawat menunggu tanpa ejen bersambung: {tenants}",
   title: "Konsol operasi", skip: "Langkau ke kandungan", timeZone: "Zon waktu", language: "Bahasa", menu: "Menu", closeMenu: "Tutup menu",
   signInTitle: "Log masuk staf", signInHelp: "Log masuk dengan akaun pentadbir penyewa anda.",
   tenant: "Penyewa", login: "Akaun", password: "Kata laluan", signIn: "Log masuk", signOut: "Log keluar",

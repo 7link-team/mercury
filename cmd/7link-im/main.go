@@ -329,6 +329,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		consoleConfig := support.ConsoleConfig{OperatorTenant: operator, Settings: store, Probes: probes}
 		if messageCounts != nil {
 			consoleConfig.Messages = messageCounts
+			consoleConfig.Trends = messageCounts
 		}
 		if geo != nil {
 			consoleConfig.GeoIP = geo.Status
@@ -383,6 +384,17 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		defer func() {
 			stopQueue()
 			<-queueDone
+		}()
+
+		trendCtx, stopTrends := context.WithCancel(ctx)
+		trendDone := make(chan struct{})
+		go func() {
+			defer close(trendDone)
+			chat.RunTrendSampler(trendCtx, logger)
+		}()
+		defer func() {
+			stopTrends()
+			<-trendDone
 		}()
 	}
 	listener, err := net.Listen("tcp", address)

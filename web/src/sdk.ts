@@ -115,11 +115,17 @@ export interface ConsoleLive {
   /** Absent without Redis. Series run oldest first. */
   messages?: { per_second: number; per_minute: ConsoleCount[]; per_hour: ConsoleCount[] };
 }
+export type ConsoleTrendRange = "1h" | "6h" | "24h";
+/** One chart bucket. Gauges average the sampled minutes; `sampled` is false for a gap. */
+export interface ConsoleTrendPoint { at: string; sampled: boolean; waiting: number; active: number; online: number; agents: number; messages: number }
+export interface ConsoleTrends { range: ConsoleTrendRange; step_seconds: number; points: ConsoleTrendPoint[] }
 export interface ConsoleOverview {
   generated_at: string;
   totals: { tenants: number; waiting: number; active: number; connections: number; online: number; messages_per_second: number };
   tenants: { slug: string; name: string; waiting: number; active: number; agents_connected: number; online: number; messages_last_hour: number }[];
   replicas: { name: string; connections: number; users: number }[];
+  /** False when the cross-replica survey failed. */
+  realtime: boolean;
   dependencies: { name: string; up: boolean }[];
   outbox: { pending: number; oldest_seconds: number };
   geoip: { feed: string; kind: string; loaded: boolean; updated_at?: string; checked_at?: string }[];
@@ -411,6 +417,13 @@ export class SupportClient {
   /** Live dashboard of one tenant; operators may pass any slug or `*`. */
   consoleLive(tenant = "") {
     return this.request<ConsoleLive>("GET", "/v1/console/live" + (tenant ? "?tenant=" + encodeURIComponent(tenant) : ""));
+  }
+
+  /** Monitoring history of one tenant, oldest first; operators may pass any slug or `*`. */
+  consoleTrends(tenant = "", range: ConsoleTrendRange = "1h") {
+    const query = new URLSearchParams({ range });
+    if (tenant) query.set("tenant", tenant);
+    return this.request<ConsoleTrends>("GET", "/v1/console/trends?" + query);
   }
 
   /** Platform overview for operators; `q` filters tenants by slug prefix. */

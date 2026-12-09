@@ -26,7 +26,7 @@ var countWindows = []struct {
 	ttl  time.Duration
 }{
 	{"s", time.Second, 2 * time.Minute},
-	{"m", time.Minute, 2 * time.Hour},
+	{"m", time.Minute, 25 * time.Hour},
 	{"h", time.Hour, 26 * time.Hour},
 }
 

@@ -124,7 +124,7 @@ History for the monitoring charts, with the same tenant rules as `live`.
 - Message counts per minute now expire after 25 hours (were 2 hours), so `messages` covers the whole range.
 - `1h` returns 60 one-minute points, `6h` returns 72 five-minute points, and `24h` returns 96 fifteen-minute points, oldest first. A bucket averages its sampled minutes (gauges, rounded to one decimal) and sums its messages. `sampled` is false when no minute in the bucket was sampled; the chart then shows a gap.
 - The page refreshes trends every 30 seconds and appends the latest live reading to the end of each series, so the charts move with the 5-second poll.
-- Alarms are derived in the browser from `live` and `overview`: waiting conversations with no accepting agent (critical), oldest wait over 5 minutes (warning), first-response breaches in 24 hours (warning), agent load at 90% or more (warning), realtime unavailable or a partial survey (warning), a dependency down (critical), outbox older than 60 seconds (warning), and a GeoIP feed not loaded (info).
+- Alarms are derived in the browser from `live` and `overview`: waiting conversations with no accepting agent (critical), oldest wait over 5 minutes (warning), first-response breaches in 24 hours (warning), agent load at 90% or more (warning), an abandonment rate of 20% or more of closed conversations (warning), tenants with visitors waiting and no agent connected (warning, overview), realtime unavailable or a partial survey (warning), a dependency down (critical), outbox older than 60 seconds (warning), and a GeoIP feed not loaded (info).
 
 ### Settings (operators)
 

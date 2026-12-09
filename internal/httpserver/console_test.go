@@ -67,6 +67,41 @@ func (f *fakeRates) LastHour(_ context.Context, tenants []string, _ time.Time) (
 	return result, nil
 }
 
+type fakeTrends struct {
+	mu      sync.Mutex
+	claimed map[int64]bool
+	gauges  map[int64]map[string]realtime.Gauge
+}
+
+func (f *fakeTrends) ClaimMinute(_ context.Context, minute int64) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.claimed[minute] {
+		return false, nil
+	}
+	f.claimed[minute] = true
+	return true, nil
+}
+
+func (f *fakeTrends) WriteGauges(_ context.Context, minute int64, gauges map[string]realtime.Gauge) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gauges[minute] = gauges
+	return nil
+}
+
+func (f *fakeTrends) Trend(_ context.Context, tenant string, from int64, count int) ([]realtime.Minute, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	result := make([]realtime.Minute, count)
+	for i := range result {
+		minute := from + int64(i)
+		gauges, sampled := f.gauges[minute]
+		result[i] = realtime.Minute{Minute: minute, Sampled: sampled, Gauge: gauges[tenant]}
+	}
+	return result, nil
+}
+
 // TestConsoleMySQL covers operator and tenant-admin access, live figures,
 // the platform overview, message counting, and audited runtime settings.
 func TestConsoleMySQL(t *testing.T) {
@@ -109,7 +144,8 @@ func TestConsoleMySQL(t *testing.T) {
 	}
 	rates := &fakeRates{counts: map[string]int{}}
 	probeCalls := atomic.Int32{}
-	service.ConfigureConsole(support.ConsoleConfig{OperatorTenant: operatorSlug, Settings: store, Messages: rates,
+	trends := &fakeTrends{claimed: map[int64]bool{}, gauges: map[int64]map[string]realtime.Gauge{}}
+	service.ConfigureConsole(support.ConsoleConfig{OperatorTenant: operatorSlug, Settings: store, Messages: rates, Trends: trends,
 		Probes: map[string]func(context.Context) error{
 			"redis": func(context.Context) error { probeCalls.Add(1); return nil },
 			"s3":    func(context.Context) error { probeCalls.Add(1); return errors.New("down") },
@@ -230,6 +266,40 @@ func TestConsoleMySQL(t *testing.T) {
 	if u := live.Users; u == nil || u.Connections != 4 || u.Online != 3 || u.Agents != 1 || u.Customers != 1 || u.Merchants != 1 ||
 		u.Replicas != 2 || live.Agents.Connected != 1 || !live.Agents.List[0].Connected {
 		t.Fatalf("users: %+v agents %+v", live.Users, live.Agents)
+	}
+
+	// The sampler records one reading per minute; trends average it per bucket.
+	now := time.Now()
+	if err := service.SampleTrends(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SampleTrends(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	minute := now.Unix() / 60
+	if got := trends.gauges[minute][tenantID]; got != (realtime.Gauge{Waiting: 1, Active: 1, Online: 3, Agents: 1}) {
+		t.Fatalf("sampled gauge = %+v", got)
+	}
+	var trend support.Trends
+	check("GET", "/v1/console/trends", owner.Token, "", 200, &trend)
+	last := trend.Points[len(trend.Points)-1]
+	if trend.Range != "1h" || trend.StepSeconds != 60 || len(trend.Points) != 60 || trend.Points[0].Sampled ||
+		!last.Sampled || last.Waiting != 1 || last.Active != 1 || last.Online != 3 || last.Agents != 1 {
+		t.Fatalf("1h trend: %+v", last)
+	}
+	trend = support.Trends{}
+	check("GET", "/v1/console/trends?range=24h", owner.Token, "", 200, &trend)
+	if trend.StepSeconds != 900 || len(trend.Points) != 96 || !trend.Points[95].Sampled || trend.Points[95].Online != 3 {
+		t.Fatalf("24h trend: %+v", trend.Points[95])
+	}
+	check("GET", "/v1/console/trends?range=6h", owner.Token, "", 200, nil)
+	check("GET", "/v1/console/trends?range=2h", owner.Token, "", 422, nil)
+	check("GET", "/v1/console/trends?tenant="+operatorSlug, owner.Token, "", 403, nil)
+	check("GET", "/v1/console/trends", agent.Token, "", 403, nil)
+	trend = support.Trends{}
+	check("GET", "/v1/console/trends?tenant=*", operator.Token, "", 200, &trend)
+	if p := trend.Points[59]; !p.Sampled || p.Online < 3 || p.Waiting < 1 {
+		t.Fatalf("all-tenant trend: %+v", p)
 	}
 
 	// Operators see any tenant, all tenants, and the platform overview.
