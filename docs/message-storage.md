@@ -167,7 +167,7 @@ Reasons:
 - **Size is the part worth winning, and gzip wins it.** `deploy/nginx.conf` compresses JSON, JavaScript, CSS, SVG and YAML responses over 1 KB at level 5. Measured at level 5: a synthetic 30-item inbox page went from 17,136 to 1,275 bytes, and `/openapi.json` from 301,568 to 16,147 bytes. Real pages with more varied text compress less, but the repeated keys alone make up most of a page. Responses carry no secret that repeats across responses, so compression does not expose one (BREACH).
 - **Realtime frames are tiny.** The server publishes only `{"type":"sync"}` signals and clients fetch content over REST. Mobile already uses Protobuf, the more compact format. On the Web the Protobuf client would add bundle size to save a few bytes per signal, so JSON stays.
 - **No WebSocket compression.** permessage-deflate keeps a compression window per connection, tens of kilobytes each, for frames that are already a few bytes.
-- **The gateway reuses upstream connections** (`keepalive 64`, HTTP/1.1), so API calls no longer pay a TCP handshake to a replica.
+- **No upstream keepalive at the gateway.** Pooled connections would save a TCP handshake on the private network, but a pooled connection to a replica that just stopped fails after a POST is sent, and nginx does not retry it; replica failover matters more.
 
 ## Review dimensions
 
