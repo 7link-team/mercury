@@ -1,145 +1,174 @@
-# 零配置租户
+# 零配置多租户
 
 [English](zero-config.md)
 
-用户在 2026-12-09 提出：
+2026-12-09 用户提出：
 
-- 为什么每个商家都要在 `IM_REQUESTER_CONFIG` 里写一条，平台可能有 1 万个商家；
-- 能自动完成的全部自动完成，要最简单易用；
-- 只配置数据库、存储、Agora key 这类基础设施，其余参数一律默认 + 可选；
-- 用户、商家、平台、会话尽可能自动管理，不要冷启动配置和大量初始化。
+- 一个平台可能有 1 万个商家，为什么每个商家都要在 `IM_REQUESTER_CONFIG` 里登记一条；
+- 能自动完成的全部自动完成，越简单越好；
+- 只配置数据库、存储、Agora 密钥这类基础设施，其余参数全部有默认值、可选；
+- 用户、商家、平台、会话尽量自动管理，不要冷启动配置，也不要批量初始化。
 
-本页定义运维人员还需要配置什么，以及租户、员工和访客如何在无人注册的情况下自动产生。
+当天确认的决定：
 
-## 现状：一次部署需要人工做什么
+1. **信任方式**：不用共享密钥。平台用自己的私钥签发短时断言（assertion），IM 用平台 JWKS 地址上的公钥验证，和企业单点登录（OIDC）的做法一样。
+2. **租户**在断言第一次提到它时自动创建，标识通常是雪花 ID。
+3. **员工**通过平台登录，在 IM 里没有密码。
+4. **一个部署服务一个平台**，但组织类型开放：平台、商家、代理、物业管理处以及以后的任何类型，层级不限。员工职位同样开放。
+5. **独立部署**时，第一位管理员通过一次性的初始化表单创建。
+6. **上级组织**只能看到直属下级的统计，看不到会话内容。
 
-| 现在的步骤 | 粒度 | 人要做什么 | 问题 |
+## 依据：现在部署需要做什么
+
+| 现有项 | 粒度 | 需要人做的事 | 问题 |
 |---|---|---|---|
-| `7link-im provision <slug> <name>` | 每个租户 | 为每个商家运行一次命令行 | 1 万个商家就是 1 万次 |
-| `IM_REQUESTER_CONFIG` 文件：每租户一个密钥、`merchant_tenants` 关联、`require_routed_requesters` | 每个租户 | 编辑 JSON，分发到每个副本，重启 | 所有商家的密钥都在文件里；每加一个商家重启一次；文件上限 64 KB |
-| 会话和关联中的 `queue_id` | 每个队列 | 从控制台复制生成的 ID 到接入方后端 | 后端必须知道 IM 内部 ID |
-| `7link-im bootstrap-admin` 加 `IM_BOOTSTRAP_PASSWORD` | 每个租户 | 用命令行建第一个管理员 | 每个租户一次，之后每个员工还要邀请、设密码 |
-| 员工账号密码、邀请 | 每个员工 | 管理员逐个邀请 | 商家员工在平台里本来就有账号 |
-| `IM_OPERATOR_TENANT` | 每个部署 | 指定运营租户 | 多一个变量 |
-| `IM_SETTINGS_KEY` | 每个部署 | 生成 32 字节密钥 | 多一个密钥，不配就不能保存任何密文设置 |
-| `IM_RTC_CONFIG` 的 `tenants` 列表 | 每个租户 | 列出允许通话的租户 | 新商家在改文件前都不能通话 |
-| `7link-im migrate` | 每次发版 | 部署前手动迁移 | 每次升级多一步 |
+| `7link-im provision <slug> <name>` | 每个租户 | 为每个商家执行一次命令行 | 1 万个商家就是 1 万条命令 |
+| `IM_REQUESTER_CONFIG` 文件：每个租户一个密钥，加 `merchant_tenants` 关联 | 每个租户 | 编辑 JSON，分发到每个副本，再重启 | 所有商家的密钥都在一个文件里；每加一个商家重启一次；64 KB 上限；文件或任一请求泄露就暴露密钥 |
+| 会话里的 `queue_id` | 每个队列 | 把生成的 ID 抄到接入方后端 | 后端必须知道 IM 内部 ID |
+| `bootstrap-admin` 加 `IM_BOOTSTRAP_PASSWORD`，然后邀请、设密码 | 每个租户、每个员工 | 用命令行建第一个管理员，再逐个邀请坐席 | 商家员工在平台上已经有账号 |
+| 请求方 `kind` 只有 `customer` 和 `merchant` | — | — | 区分不了代理、物业、业主 |
+| `IM_OPERATOR_TENANT` | 每个部署 | 指定运营方租户 | 多一个变量 |
+| `IM_RTC_CONFIG` 的 `tenants` 映射 | 每个租户 | 列出允许通话的租户 | 新商家在文件更新前都不能语音 |
+| `7link-im migrate` | 每次发布 | 部署前先跑迁移 | 每次升级多一个手工步骤 |
 
 ## 决定
-
-平台后端和 IM 之间只用一个密钥连接。平台后端用自己的标识指明租户、队列、员工和访客，IM 在第一次用到时自动创建不存在的对象。
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant SB as 平台后端（Spring Boot）
-  participant IM as 7link-IM
-  participant DB as MySQL
-  SB->>IM: POST /v1/platform/requester-sessions<br/>Bearer IM_PLATFORM_KEY<br/>{tenant: "shop-7", tenant_name: "Kedai 7", queue: "售后", kind, subject, …}
-  IM->>DB: 租户 shop-7 不存在 → 创建，并建默认队列
-  IM->>DB: 队列“售后”不存在 → 创建
-  IM->>DB: 访客身份 → 创建或更新
-  IM-->>SB: {token, expires_at}
-  SB->>IM: POST /v1/platform/staff-sessions<br/>{tenant: "shop-7", subject: "member-23", name, role: "admin"}
-  IM->>DB: 员工身份不存在 → 创建坐席账号
-  IM-->>SB: {token, expires_at}
-```
 
 ### 需要配置的
 
 | 类别 | 变量 | 是否必需 |
 |---|---|---|
-| 数据库 | `IM_MYSQL_DSN`，可选 `IM_MYSQL_TLS_CA_FILE` | 必需 |
-| 平台连接 | `IM_PLATFORM_KEY`（不少于 32 个字符，与平台后端共用） | 接入平台时必需 |
-| 实时 | `IM_REDIS_URL` | 多副本时必需 |
-| 存储 | `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY`、`IM_S3_SECRET_KEY`（`IM_S3_REGION`、`IM_S3_SESSION_TOKEN` 可选） | 附件和归档需要 |
-| 语音 | `IM_AGORA_APP_ID`、`IM_AGORA_APP_CERTIFICATE` | 通话需要 |
-| 推送 | `IM_PUSH_CONFIG`（APNs 密钥、FCM 凭证） | 移动端提醒需要 |
-| 邮件 | `IM_MAIL_CONFIG`（网关地址和令牌） | 邮件渠道需要 |
+| 数据库 | `IM_MYSQL_DSN`，可选 `IM_MYSQL_TLS_CA_FILE` | 是 |
+| 平台 | `IM_PLATFORM_JWKS_URL`：平台公钥的 HTTPS 地址 | 接入平台时 |
+| 实时 | `IM_REDIS_URL` | 多于一个副本时 |
+| 存储 | `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY`、`IM_S3_SECRET_KEY` | 需要附件和归档时 |
+| 语音 | `IM_AGORA_APP_ID`、`IM_AGORA_APP_CERTIFICATE` | 需要通话时 |
+| 推送 | `IM_PUSH_CONFIG` | 需要手机提醒时 |
+| 邮件 | `IM_MAIL_CONFIG` | 需要邮件渠道时 |
 
-其余都是有默认值的运行时设置，需要时在控制台修改。环境变量里不再有任何按租户的配置。
+其余参数都有默认值。`IM_SETTINGS_KEY` 仍然可选：不设时，敏感的运行时设置和现在一样从环境变量读取。
 
-### 改为自动的
+### 断言
 
-1. **启动时自动迁移。** 每个副本在对外服务前，在 goose 锁下执行待执行的迁移，其他副本等待。`7link-im migrate` 保留，但不再是部署步骤。
-2. **首次启动即有平台租户。** 标识为 `platform`，不存在则创建。它的管理员就是运营人员，不再需要 `IM_OPERATOR_TENANT`；若设置了，仍以它为准。
-3. **商家租户首次使用时创建。** 任何指明租户标识的平台调用，在租户不存在时按 `tenant_name`（缺省用标识）创建它和默认队列。之后 `tenant_name` 变了就改名。这样创建的租户都隶属于平台租户。
-4. **队列用名称，不用编号。** 平台调用传 `queue: "<名称>"`，该租户没有这个队列就创建。`queue_id` 仍然可用。
-5. **员工来自平台单点登录。** `POST /v1/platform/staff-sessions {tenant, subject, name, role, queues}` 以平台的成员 ID 为键创建或更新员工账号并返回会话。`role` 为 `agent` 或 `admin`；`queues` 是要加入的队列名称。没有密码，没有邀请。平台把令牌放在 `#staff=` 片段里打开工作台。
-6. **吊销跟随平台。** `POST /v1/platform/staff-sessions/revoke {tenant, subject}` 停用账号，并在所有副本上断开连接。访客吊销不变。
-7. **商家联系平台客服无需关联。** 通过平台创建的租户都自动关联平台；店铺标识就是租户标识，显示名就是租户名称。任何商家的坐席都能看到“联系平台客服”。平台接待商家的队列由运行时设置 `platform.merchant_queue` 指定（默认为平台默认队列）。
-8. **配置了 Agora 密钥，所有租户就能通话。** 控制台可以按租户关闭。需要多个提供方或版本时，`IM_RTC_CONFIG` 仍然可读。
-9. **设置加密密钥自动派生。** 对 `IM_PLATFORM_KEY` 做 HKDF-SHA256，标签 `7link-im settings v1`。若设置了 `IM_SETTINGS_KEY`，仍以它为准。轮换平台密钥时，同时提供 `IM_PLATFORM_KEY` 和 `IM_PLATFORM_KEY_PREVIOUS` 的第一次启动会把已存的密文重新加密。
-10. **其他一律默认。** `IM_REDIS_PREFIX` 默认 `7link-im`；监听地址、实时限流、排队和归档设置本来就有默认值。
+平台后端每次调用都生成一个 JWT，用私钥签名（RS256、ES256 或 EdDSA），然后发给 IM。传输的内容里没有秘密：断言最多有效 5 分钟，写明受众，并且只能用一次。
 
-### 没有平台后端时
+```mermaid
+sequenceDiagram
+  autonumber
+  participant SB as 平台后端
+  participant J as 平台 JWKS 地址
+  participant IM as 7link-IM
+  participant DB as MySQL
+  SB->>SB: 用私钥签发断言<br/>{act: requester, tenant: {id, name, type, parent}, sub, kind, queue}
+  SB->>IM: POST /v1/platform/sessions {assertion}
+  IM->>J: 获取公钥（有缓存，遇到未知密钥 ID 时刷新）
+  IM->>IM: 校验签名、受众、有效期、是否已用过
+  IM->>DB: 沿上级链创建缺少的租户、队列、身份
+  IM-->>SB: {token, expires_at}
+  SB-->>SB: 把令牌交给浏览器或 App
+```
 
-只使用访客渠道的部署不需要平台密钥。首次启动且没有任何管理员时，控制台只在 `127.0.0.1` 上显示一次性初始化表单：填写第一个管理员和密码。`bootstrap-admin` 命令保留给脚本化安装。
+每个断言都带的声明：
+
+| 声明 | 含义 |
+|---|---|
+| `aud` | `7link-im` |
+| `iat`、`exp` | 签发和过期时间；`exp − iat` 不超过 300 秒 |
+| `jti` | 唯一 ID，8–128 个字符；重放会被拒绝 |
+| `act` | `requester`、`staff`、`revoke` 或 `tenant` |
+| `tenant` | `{id, name, type, parent}`；`parent` 结构相同，层级不限 |
+
+| `act` | 其他声明 | 作用 |
+|---|---|---|
+| `requester` | `sub`、`kind`（标签，如 `customer`、`resident`）、`name`、`org`（此人代表的组织）、`attributes`、`queue`（队列名称） | 请求方会话，1 小时 |
+| `staff` | `sub`、`name`、`role`（`agent` 或 `admin`）、`position`（职位，如 `客服`、`物业管家`）、`queues`（队列名称） | 员工会话，8 小时；打开工作台（`/#staff=<令牌>`），管理员也可打开控制台（`/console.html#staff=<令牌>`） |
+| `revoke` | `target`（`requester` 或 `staff`）、`sub`、`org` | 结束该身份的会话和连接；员工被停用，直到下一次 `staff` 断言 |
+| `tenant` | `disabled`（true 或 false） | 停用或恢复租户 |
+
+### 自动完成的事
+
+1. **启动时自动迁移**，沿用现有的 MySQL 迁移锁。`7link-im migrate` 仍可使用；服务账号没有改表权限时，设 `IM_AUTO_MIGRATE=off` 关闭启动迁移。
+2. **组织在第一次使用时创建**，`tenant.parent` 里缺少的上级一并创建。之后的断言如果名称、类型或上级不同，就更新它们；省略的名称、类型或上级保持原值，没有名称的新组织用 ID 作名称。会形成环的上级链会被拒绝。没有 `queue` 的请求方和现在一样进入组织的公共等待池，所有坐席都能看到。
+3. **队列按名称指定**。不存在的队列在该租户里自动创建。旧接口仍然接受 `queue_id`。
+4. **员工来自平台**。第一次 `staff` 断言创建账号；之后的断言更新名称、角色、职位，带 `queues` 时把队列成员关系设为正好这些队列。
+5. **联系上级自动可用**。有上级的组织，其员工在工作台看到 **联系{上级名称}**。他们以请求方身份进入上级的公共等待池，请求方类型是本组织的类型，所属组织是本组织。`IM_REQUESTER_CONFIG` 里的关联仍然优先。
+6. **运营方**是平台创建的顶级组织（没有上级）的管理员。设置了 `IM_OPERATOR_TENANT` 时仍以它为准。
+7. **上级管理员**可以在控制台查看任一直属下级：队列、等待、坐席和趋势，不含消息内容。
+8. **语音**：设置 `IM_AGORA_APP_ID` 和 `IM_AGORA_APP_CERTIFICATE` 后，所有租户都能通话。需要多个服务商或版本时，`IM_RTC_CONFIG` 仍然优先。
+
+### 不接平台时
+
+没有 `IM_PLATFORM_JWKS_URL`、数据库里也没有管理员时，`/console.html` 显示一次性表单：组织名称和标识、管理员登录名和密码。每个副本启动时都在日志里打印同一个 12 位初始化码（`setup_code`）；除非请求直接来自服务器本机（`127.0.0.1` 或 `::1`，且没有转发头），表单会要求填写它。控制台通常经网关访问，所以实际上都需要初始化码。管理员创建后，表单和初始化码一起消失。脚本化安装仍可使用 `bootstrap-admin`。
+
+实现说明（2026-12-09）：设计最初只允许本机回环地址使用表单。网关转发每个请求时都带 `X-Forwarded-For`，容器部署永远看不到这个表单；因此改为 Jenkins、Grafana 采用的初始化码方式。
 
 ## 范围
 
 包含：
 
-1. 平台接口：`POST /v1/platform/requester-sessions`、`POST /v1/platform/requester-sessions/revoke`、`POST /v1/platform/staff-sessions`、`POST /v1/platform/staff-sessions/revoke`、`GET /v1/platform/tenants`（分页，用于对账）、`PATCH /v1/platform/tenants/{slug}`（`name`、`disabled`）。全部使用 `Authorization: Bearer IM_PLATFORM_KEY`，按副本限流。
-2. 租户、默认队列、命名队列、访客身份和员工身份的按需创建，并发首次调用下保持幂等。
-3. 工作台通过 `#staff=` 片段登录；密码登录表单保留给密码账号。
-4. 启动时迁移、平台租户、派生设置密钥、默认 Agora 路由、`platform.merchant_queue`。
-5. 无管理员且未设置平台密钥时的本机初始化表单。
-6. 以平台密钥为主线重写 Spring Boot 接入指南、帮助中心、README 和 API 参考；按租户配置文件仅作为旧方式说明。
+1. 迁移 47：`tenants` 增加组织类型、上级和审计列；`actors` 增加 `position`；`staff_accounts` 增加 `display_name`；`requester_identities` 增加 `kind_label`；新表 `staff_identities`、`platform_assertions`、`setup_codes`。队列名称本来就按租户唯一（`queue_name`）。
+2. 用标准库获取 JWKS 并验证 JWT（RS256、ES256、EdDSA）；缓存 10 分钟，遇到未知密钥 ID 时刷新，最多每 30 秒一次。
+3. `POST /v1/platform/sessions`、`POST /v1/platform/revocations`、`POST /v1/platform/tenant-states`，请求体都是 `{"assertion": "<JWT>"}`。
+4. 自动创建组织、上级、队列、请求方和员工身份；员工停用和恢复。
+5. 工作台联系上级，推广现有的平台客服入口。
+6. 控制台里的运营方和上级管理员。
+7. 所有租户从环境变量使用 Agora。
+8. 启动时迁移和第一位管理员的初始化表单。
+9. 工作台和控制台显示员工名称、职位和请求方类型标签。
+10. 围绕断言重写 Spring Boot 指南（Nimbus JOSE + JWT，Spring Security 已自带），三种语言的帮助中心和 README，API 参考。
 
 不包含：
 
-- 一个部署服务多个平台。一个部署服务一个平台及其商家。
-- 计费、套餐和按租户配额。
-- 把现有 `IM_REQUESTER_CONFIG` 租户自动迁移过来：两种方式都继续可用（见兼容性）。
+- 一个部署接多个平台。
+- 计费、套餐和配额。
+- 上级查看下级会话内容。
 
-## 流程
+## 状态流转
 
 | 状态 | 进入方式 | 离开方式 |
 |---|---|---|
-| 租户：不存在 | — | 第一次被平台调用指明 → 启用 |
-| 租户：启用 | 创建，或 `PATCH disabled=false` | `PATCH disabled=true` → 停用 |
-| 租户：停用 | `PATCH disabled=true` | `PATCH disabled=false` → 启用 |
-| 员工：不存在 | — | 第一次员工会话 → 启用 |
-| 员工：启用 | 员工会话 | 员工吊销 → 停用 |
-| 员工：停用 | 员工吊销 | 平台再次签发员工会话 → 重新启用 |
+| 组织：不存在 | — | 被断言直接提到或作为上级提到 → 正常 |
+| 组织：正常 | 创建，或 `disabled: false` 的 `tenant` 断言 | `disabled: true` 的 `tenant` 断言 → 停用 |
+| 组织：停用 | `disabled: true` 的 `tenant` 断言 | `disabled: false` 的 `tenant` 断言 → 正常 |
+| 员工：不存在 | — | 第一次 `staff` 断言 → 正常 |
+| 员工：正常 | `staff` 断言 | `target: staff` 的 `revoke` → 停用 |
+| 员工：停用 | `revoke` | 下一次 `staff` 断言 → 正常 |
 
-非法转换：
+无效流转：
 
-- 为已停用租户申请会话：403，不创建任何东西。
-- 平台租户不能通过接口停用或改名。
-- 指明平台租户的员工会话只能是平台自己的员工；商家永远不是平台租户的管理员（由平台后端判断，IM 只接受调用）。
+- 为停用的组织、或上级已停用的组织开会话：403，不创建任何东西。
+- 把组织移到自己或自己的下级之下：400。
+- 命令行或初始化表单创建的组织，不会被断言修改，除非断言提到它；那时它加入平台的层级。
 
 ## 评审维度
 
 | 维度 | 决定 |
 |---|---|
-| 实测依据 | 见“现状”：现在有 9 个人工步骤，其中 3 个按租户重复。 |
+| 依据 | 见“依据”。 |
 | 范围 | 见“范围”。 |
-| 上线 | 一次发版完成。现有部署保留 `IM_REQUESTER_CONFIG`、员工密码和 `IM_SETTINGS_KEY`；设置 `IM_PLATFORM_KEY` 后平台接口与它们并存。 |
-| 流程 | 见“流程”。 |
-| 异常 | 密钥错误：401。标识或名称无效：400 并指出字段。租户已停用：403。两个首次调用同时到达：标识、队列名称和 subject 上的唯一键保证一个插入成功，另一个读取它。迁移锁被崩溃的副本持有：goose 锁过期后下一次启动继续。 |
-| 审计 | `tenants.created_at/created_by`（0 = 平台接口）、`disabled_at/disabled_by`。员工身份记录 `created_at/by`、`updated_at/by`、`disabled_at/by`。平台调用日志记录租户和 subject，从不记录密钥。 |
-| 删除与保留 | 接口不提供删除；停用保留数据。保留期遵循 `archive.retention_months`。 |
-| 访问控制 | 平台密钥可在任何租户操作，与现在所有租户密钥合起来的权限相同。它绝不下发到浏览器或 App。员工令牌携带平台调用给出的租户和角色。运营人员是平台租户的管理员。 |
-| 计算 | 设置密钥 = HKDF-SHA256(IM_PLATFORM_KEY, 空盐, info "7link-im settings v1")，32 字节。 |
-| 模式 | 平台模式（设置了密钥）和独立模式（未设置）。两种模式都可以有密码账号。 |
-| 字段依赖 | 商家访客省略 `shop` 时默认为租户标识。员工会话的 `queues` 只对 `agent` 和 `admin` 有效。 |
-| 状态操作 | 停用租户会结束其会话并拒绝新会话；会话记录对运营人员仍可读。 |
-| 校验 | 标识 `^[a-z0-9][a-z0-9-]{0,62}$`；租户和队列名称 1–160 个字符；subject 1–128；role 为 `agent`/`admin`；每次调用最多 20 个队列名称。 |
-| 数据模型 | `tenants` 增加 `platform_tenant_id BIGINT NULL`、`created_by`、`disabled_at NULL`、`disabled_by`。新表 `staff_identities(tenant_id, subject_key BINARY(32), actor_id, subject VARCHAR(128), display_name VARCHAR(160), created_at, created_by, updated_at, updated_by, disabled_at NULL, disabled_by, PK (tenant_id, subject_key), UNIQUE (tenant_id, actor_id))`。`support_queues` 在重名加后缀后增加 `UNIQUE (tenant_id, name)`。 |
-| 时间审计 | 上述每个 `xx_at` 都有对应的 `xx_by BIGINT NOT NULL DEFAULT 0`。 |
-| 索引 | `tenants_slug_uq`（已有）、新增唯一键 `support_queues (tenant_id, name)`、`staff_identities` 主键和 actor 唯一键。 |
-| DDL | 新表，加上 `tenants` 的 `ADD COLUMN …, ALGORITHM=INSTANT`；队列唯一键在把重名改为“名称 (2)”之后在线 `ADD UNIQUE`。 |
-| 本地化 | 默认队列名称、初始化表单、工作台员工登录提示、控制台租户状态、帮助中心，覆盖 zh-CN、en-US 和 ms-MY。 |
-| 配置 | 见“需要配置的”。新增运行时设置 `platform.merchant_queue`。不再必需：`IM_REQUESTER_CONFIG`、`IM_OPERATOR_TENANT`、`IM_SETTINGS_KEY`、`IM_BOOTSTRAP_PASSWORD`、`IM_RTC_CONFIG` 的租户列表、`IM_REDIS_PREFIX`，以及 `migrate` 和 `provision` 步骤。 |
-| 状态 | 见“流程”。 |
-| 核心流程影响 | 访客会话增加平台密钥路径。员工增加单点登录会话。商家联系平台客服不再需要关联。 |
-| 存量数据影响 | 现有租户不变，在平台调用指明它之前不关联平台。迁移会给同一租户内的重名队列加后缀。 |
-| 外部依赖 | Agora 密钥改从环境变量读取，不再依赖 RTC 文件。 |
-| 兼容性 | `IM_REQUESTER_CONFIG`、按租户密钥、`queue_id`、密码、邀请、`bootstrap-admin`、`provision`、`migrate`、`IM_OPERATOR_TENANT`、`IM_SETTINGS_KEY` 和 `IM_RTC_CONFIG` 全部继续可用。 |
-| 冲突 | 同一租户同时出现在 `IM_REQUESTER_CONFIG` 和平台调用中：两种凭证都有效。队列名称与现有队列相同：复用。 |
-| 可测试性 | Go + MySQL：首次调用创建租户、队列和身份；50 个并发首次调用各只创建一份；停用租户拒绝；员工会话创建、更新和吊销；商家坐席无需关联即可联系平台；设置密钥派生和重新加密；双副本启动迁移；旧配置文件仍可用。浏览器：B2B2C 测试改为只用平台密钥。 |
-| 验收追溯 | 范围中的每一项都对应上面的测试。 |
-| 响应式交付 | 初始化表单和员工登录复用现有登录布局。 |
+| 上线 | 一次发布。现有部署的所有机制照常工作；设置 `IM_PLATFORM_JWKS_URL` 后增加平台路径。迁移 47 在线执行。 |
+| 流程 | 见“状态流转”。 |
+| 异常 | JWKS 不可达：已缓存的公钥继续可用；没有缓存时返回 503。签名、受众、有效期错误或重放：401。声明无效或上级成环：400。组织停用：403。并发的首次断言：租户标识、队列名称和身份的唯一键保证只有一次插入成功，其余读取它。 |
+| 审计 | `tenants.created_by`、`updated_at/by`、`disabled_at/by`（0 表示平台）。`staff_identities` 有 `created_at/by`、`updated_at/by`。每个断言都记录 `act`、租户、身份和 `jti`，从不记录令牌。 |
+| 删除与保留 | 断言不删除数据；停用保留数据。已用过的 `jti` 在过期后删除。 |
+| 访问控制 | IM 只保存公钥；数据库备份和配置都不能用来签名。员工令牌带有平台断言的租户、角色和职位。上级管理员只能读下级统计。 |
+| 计算 | 层级深度不限；IM 逐级向上遍历，遇到重复即停止。 |
+| 模式 | 平台模式（设置了 JWKS 地址）和独立模式。两种模式都可以有密码账号。 |
+| 字段依赖 | 代表自己的人 `org` 为空。`queues` 只用于 `staff`。 |
+| 状态动作 | 停用组织会结束它及其所有下级的会话，并拒绝新会话。 |
+| 校验 | 组织 ID `^[a-z0-9][a-z0-9-]{0,62}$`；名称 1–160 个字符；类型和请求方标签 `^[a-z][a-z0-9_-]{0,31}$`；职位 1–64 个字符；`sub` 1–128；队列名称最多 20 个；断言最大 16 KB。 |
+| 数据模型 | `setup_codes(id, code, created_at, created_by)`，第一位管理员创建前保留一行。`tenants` 增加 `kind VARCHAR(32) NULL`、`parent_id BIGINT NULL`、`origin ENUM('local','platform')`、`created_by`、`updated_at NULL/updated_by`、`disabled_at NULL/disabled_by`，索引 `(parent_id)`。`actors` 增加 `position VARCHAR(64) NULL`。`staff_accounts` 增加 `display_name VARCHAR(160) NULL`。`requester_identities` 增加 `kind_label VARCHAR(32) NULL`。`staff_identities(tenant_id, subject_key BINARY(32), actor_id, created_at, created_by, updated_at, updated_by, PK (tenant_id, subject_key), UNIQUE (tenant_id, actor_id))`。`platform_assertions(jti_hash BINARY(32) PK, expires_at, expires_by, KEY (expires_at))`。`support_queues` 保留原有唯一键 `queue_name (tenant_id, name)`。 |
+| 时间审计 | 每个 `xx_at` 都有对应的 `xx_by BIGINT NOT NULL DEFAULT 0`。 |
+| 索引 | `tenants (parent_id)`、两个新主键、`staff_identities (tenant_id, actor_id)`、`platform_assertions (expires_at)`。 |
+| DDL | 加列用 `ALGORITHM=INSTANT`；上级索引用 `ALGORITHM=INPLACE, LOCK=NONE`。 |
+| 本地化 | 联系上级按钮、职位和类型标签、初始化表单、控制台下级选择、帮助中心，提供 zh-CN、en-US、ms-MY。 |
+| 配置 | 见“需要配置的”。不再必需：`IM_REQUESTER_CONFIG`、`IM_OPERATOR_TENANT`、`IM_BOOTSTRAP_PASSWORD`、`IM_RTC_CONFIG`、`migrate` 和 `provision` 步骤。 |
+| 状态 | 见“状态流转”。 |
+| 核心流程影响 | 多了一种获取请求方会话的方式；员工会话不需要密码；联系上级取代固定的平台关联。 |
+| 现有数据影响 | 现有租户为 `origin = local`、没有上级。不改写任何数据。 |
+| 外部依赖 | 平台提供 JWKS 文档。Agora 密钥改到环境变量。 |
+| 兼容性 | 现有机制全部可用：`IM_REQUESTER_CONFIG`、`merchant_tenants`、`queue_id`、密码、邀请、命令行、`IM_OPERATOR_TENANT`、`IM_RTC_CONFIG`。 |
+| 冲突 | 一个租户两种方式都能访问：都可用。队列名称与现有队列相同：复用。员工既有密码账号又有平台身份：平台身份是另一个账号。 |
+| 可测试性 | Go 加 MySQL 和本地 JWKS 服务：第一次断言创建组织链、队列和身份；20 个并发的首次断言各只创建一个；重放、错误受众、过期、未知密钥和错误签名被拒绝；能识别密钥轮换；拒绝成环；上级停用时拒绝；员工创建、更新、设置队列、撤销和恢复；联系上级会话；上级管理员能看下级统计、不能看其他租户；初始化表单不带初始化码只能从本机使用，其他地方需要日志里的初始化码，只能用一次，5 个并发提交只有一个成功。 |
+| 验收追溯 | “范围”每一项都对应上面的测试。 |
+| 响应式交付 | 初始化表单、联系按钮和下级选择沿用现有组件。 |
 | 精度 | 无。 |

@@ -41,6 +41,22 @@ func (a *Agora) Issue(ctx context.Context, room, participant string, expiresAt t
 	return Credentials{Token: token, AppID: a.appID}, nil
 }
 
+// AgoraForAll serves every tenant with one Agora project, as configured by
+// IM_AGORA_APP_ID and IM_AGORA_APP_CERTIFICATE.
+func AgoraForAll(appID, certificate string) (*Registry, error) {
+	adapter, err := NewAgora(appID, certificate)
+	if err != nil {
+		return nil, err
+	}
+	ref := Ref{Provider: "agora", Version: "default"}
+	registry, err := NewRegistry(map[Ref]Adapter{ref: adapter}, nil)
+	if err != nil {
+		return nil, err
+	}
+	registry.fallback = &ref
+	return registry, nil
+}
+
 func DecodeConfig(source io.Reader) (*Registry, error) {
 	var config struct {
 		Agora []struct {

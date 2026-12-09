@@ -41,7 +41,16 @@ All replicas share rate limits through MySQL. Set `IM_TRUSTED_PROXY_CIDRS` to th
 
 ## Conversations and tickets
 
-### Signed-in requesters
+### Platform integration (zero configuration)
+
+Set `IM_PLATFORM_JWKS_URL` to the HTTPS address where the integrating platform publishes its public keys. That is the only integration setting. For each call the platform backend signs a short assertion (a JWT; RS256, ES256 or EdDSA, `aud` `7link-im`, at most 5 minutes, a single-use `jti`) and posts it as `{"assertion": "..."}`:
+
+- `POST /v1/platform/sessions` with `act` `requester` or `staff` returns a session. The `tenant` claim `{id, name, type, parent}` names the organization and its parents to any depth; missing organizations, named queues, requesters and staff accounts are created on first use. Staff need no IM password and open the workbench with `/#staff=<token>`.
+- `POST /v1/platform/revocations` ends a requester's or staff member's sessions; `POST /v1/platform/tenant-states` disables or restores an organization and everything under it.
+
+Agents of an organization with a parent can contact it from the workbench. Administrators of a parent see their direct children's statistics in the console, never their conversations. Migrations run at start-up (`IM_AUTO_MIGRATE=off` to turn that off), `IM_AGORA_APP_ID` and `IM_AGORA_APP_CERTIFICATE` enable voice for every tenant, and a standalone install creates its first administrator in the console with the setup code printed in the log. See [docs/zero-config.md](docs/zero-config.md) and the Spring Boot guide at `/help.html#spring-boot`.
+
+### Signed-in requesters with tenant secrets (earlier path)
 
 Set `IM_REQUESTER_CONFIG` to a service-readable JSON file that maps tenant slugs to randomly generated integration secrets of at least 32 characters. Mount the same file on all Go replicas. Run the database migration before deploying the change.
 

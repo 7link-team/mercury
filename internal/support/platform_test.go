@@ -1,0 +1,321 @@
+package support
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"os"
+	"sync"
+	"testing"
+
+	"sevenlink.im/internal/platform"
+	"sevenlink.im/internal/platformauth"
+	"sevenlink.im/internal/platformauth/platformtest"
+	"sevenlink.im/internal/storage"
+	"sevenlink.im/pkg/guid"
+)
+
+func TestPlatformAssertionsMySQL(t *testing.T) {
+	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("IM_TEST_MYSQL_DSN is unset")
+	}
+	ctx := context.Background()
+	if err := storage.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	runtime, err := platform.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	service := New(db)
+	service.SetIDSource(runtime.IDs)
+
+	signer := platformtest.New()
+	defer signer.Close()
+	if _, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester"})); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unconfigured platform: %v", err)
+	}
+	verifier, err := platformauth.NewVerifier(signer.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.ConfigurePlatform(verifier)
+
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	id := func(name string) string { return name + "-" + hex.EncodeToString(suffix) }
+	root := map[string]any{"id": id("mall"), "name": "Mall", "type": "platform"}
+	merchant := map[string]any{"id": id("shop"), "name": "Shop", "type": "merchant", "parent": root}
+	tenantID := func(slug string) guid.ID {
+		t.Helper()
+		row, err := readOrg(ctx, db, slug)
+		if err != nil {
+			t.Fatal(slug, err)
+		}
+		return row.id
+	}
+	signIn := func(token string) (actor, error) {
+		session, err := service.platformSession(ctx, token)
+		if err != nil {
+			return actor{}, err
+		}
+		return service.authenticate(ctx, "Bearer "+session.Token)
+	}
+
+	t.Run("requester creates the chain and the queue", func(t *testing.T) {
+		token := signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u1", "kind": "resident",
+			"name": "Ana", "queue": "After-sales"})
+		caller, err := signIn(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shop, mall := tenantID(id("shop")), tenantID(id("mall"))
+		if caller.tenantID != shop || caller.role != "guest" || caller.requesterQueueID.Zero() {
+			t.Fatalf("unexpected requester %+v", caller)
+		}
+		row, _ := readOrg(ctx, db, id("shop"))
+		if guid.ID(row.parent.Int64) != mall || row.kind.String != "merchant" || row.origin != "platform" {
+			t.Fatalf("unexpected organization %+v", row)
+		}
+		var label string
+		if err := db.QueryRowContext(ctx, `SELECT kind_label FROM requester_identities WHERE tenant_id = ? AND actor_id = ?`,
+			shop, caller.id).Scan(&label); err != nil || label != "resident" {
+			t.Fatalf("kind label %q: %v", label, err)
+		}
+		if _, err := service.platformSession(ctx, token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("replayed assertion: %v", err)
+		}
+	})
+
+	t.Run("concurrent first assertions create one of each", func(t *testing.T) {
+		fresh := map[string]any{"id": id("race"), "name": "Race", "parent": root}
+		var wait sync.WaitGroup
+		errs := make(chan error, 20)
+		for range 20 {
+			token := signer.Sign(map[string]any{"act": "requester", "tenant": fresh, "sub": "same", "queue": "Sales"})
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				_, err := service.platformSession(ctx, token)
+				errs <- err
+			}()
+		}
+		wait.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		race := tenantID(id("race"))
+		var queues, identities int
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM support_queues WHERE tenant_id = ?`, race).Scan(&queues)
+		_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requester_identities WHERE tenant_id = ?`, race).Scan(&identities)
+		if queues != 1 || identities != 1 {
+			t.Fatalf("queues %d identities %d", queues, identities)
+		}
+	})
+
+	t.Run("a cycle is refused", func(t *testing.T) {
+		loop := map[string]any{"id": id("mall"), "parent": map[string]any{"id": id("shop")}}
+		_, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": loop, "sub": "u1"}))
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("cycle: %v", err)
+		}
+		repeated := map[string]any{"id": id("shop"), "parent": map[string]any{"id": id("shop")}}
+		_, err = service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": repeated, "sub": "u1"}))
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("repeated organization: %v", err)
+		}
+	})
+
+	t.Run("invalid claims are refused", func(t *testing.T) {
+		for name, claims := range map[string]map[string]any{
+			"unknown act":     {"act": "admin", "tenant": merchant, "sub": "u1"},
+			"no tenant":       {"act": "requester", "sub": "u1"},
+			"bad tenant id":   {"act": "requester", "tenant": map[string]any{"id": "Bad ID"}, "sub": "u1"},
+			"bad kind":        {"act": "requester", "tenant": merchant, "sub": "u1", "kind": "Resident"},
+			"bad role":        {"act": "staff", "tenant": merchant, "sub": "s1", "role": "owner"},
+			"too many queues": {"act": "staff", "tenant": merchant, "sub": "s1", "queues": make([]string, 21)},
+		} {
+			if _, err := service.platformSession(ctx, signer.Sign(claims)); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	})
+
+	t.Run("staff are created, updated, revoked and restored", func(t *testing.T) {
+		staff := func(queues ...string) string {
+			return signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "s1", "name": "Bo",
+				"role": "admin", "position": "物业管家", "queues": queues})
+		}
+		caller, err := signIn(staff("Sales", "After-sales"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if caller.role != "agent" || !caller.admin {
+			t.Fatalf("unexpected staff %+v", caller)
+		}
+		members := func() int {
+			var count int
+			_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM support_queue_members WHERE tenant_id = ? AND agent_id = ?`,
+				caller.tenantID, caller.id).Scan(&count)
+			return count
+		}
+		if members() != 2 {
+			t.Fatalf("memberships %d", members())
+		}
+		again, err := signIn(staff("Sales"))
+		if err != nil || again.id != caller.id || members() != 1 {
+			t.Fatalf("second sign-in %+v %v memberships %d", again, err, members())
+		}
+		var name, position string
+		_ = db.QueryRowContext(ctx, `SELECT sa.display_name, a.position FROM staff_accounts sa JOIN actors a
+			ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id WHERE sa.tenant_id = ? AND sa.actor_id = ?`,
+			caller.tenantID, caller.id).Scan(&name, &position)
+		if name != "Bo" || position != "物业管家" {
+			t.Fatalf("name %q position %q", name, position)
+		}
+		session, err := service.platformSession(ctx, staff("Sales"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.platformRevoke(ctx, signer.Sign(map[string]any{"act": "revoke", "tenant": merchant, "target": "staff", "sub": "s1"})); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.authenticate(ctx, "Bearer "+session.Token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("revoked staff: %v", err)
+		}
+		if _, err := signIn(staff()); err != nil {
+			t.Fatalf("restored staff: %v", err)
+		}
+	})
+
+	t.Run("staff contact the parent organization", func(t *testing.T) {
+		caller, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "s2", "name": "Cy"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, linked, err := service.platformLinkFor(ctx, caller)
+		if err != nil || !linked || link.name != "Mall" || link.platform != id("mall") {
+			t.Fatalf("link %+v %v %v", link, linked, err)
+		}
+		session, err := service.openPlatformSupport(ctx, caller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		requester, err := service.authenticate(ctx, "Bearer "+session.Token)
+		if err != nil || requester.tenantID != tenantID(id("mall")) {
+			t.Fatalf("requester %+v %v", requester, err)
+		}
+		var shop, label string
+		if err := db.QueryRowContext(ctx, `SELECT shop, kind_label FROM requester_identities WHERE tenant_id = ? AND actor_id = ?`,
+			requester.tenantID, requester.id).Scan(&shop, &label); err != nil || shop != id("shop") || label != "merchant" {
+			t.Fatalf("identity %q %q %v", shop, label, err)
+		}
+		top, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": root, "sub": "s3"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, linked, err := service.platformLinkFor(ctx, top); linked || err != nil {
+			t.Fatalf("top organization has a parent link: %v", err)
+		}
+	})
+
+	t.Run("parent administrators see direct children only", func(t *testing.T) {
+		admin := func(org map[string]any, sub string) actor {
+			caller, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": org, "sub": sub, "role": "admin"}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return caller
+		}
+		mallAdmin, shopAdmin := admin(root, "a1"), admin(merchant, "a2")
+		other := admin(map[string]any{"id": id("other")}, "a3")
+		if operator, err := service.isOperator(ctx, mallAdmin); err != nil || !operator {
+			t.Fatalf("top platform administrator is not an operator: %v", err)
+		}
+		if operator, _ := service.isOperator(ctx, shopAdmin); operator {
+			t.Fatal("child administrator is an operator")
+		}
+		service.ConfigureConsole(ConsoleConfig{OperatorTenant: "ops-elsewhere"})
+		defer service.ConfigureConsole(ConsoleConfig{})
+		if operator, _ := service.isOperator(ctx, mallAdmin); operator {
+			t.Fatal("IM_OPERATOR_TENANT did not take precedence")
+		}
+		if _, tenant, err := service.consoleScope(ctx, mallAdmin, id("shop")); err != nil || tenant.Slug != id("shop") {
+			t.Fatalf("parent reading a child: %v", err)
+		}
+		for name, check := range map[string]struct {
+			caller actor
+			slug   string
+		}{"child reading its parent": {shopAdmin, id("mall")}, "unrelated organization": {mallAdmin, id("other")},
+			"all tenants": {mallAdmin, "*"}, "sibling root": {other, id("shop")}} {
+			if _, _, err := service.consoleScope(ctx, check.caller, check.slug); !errors.Is(err, ErrForbidden) {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		children, err := service.consoleChildren(ctx, mallAdmin, "")
+		if err != nil || len(children) != 2 || children[0].Slug != id("race") || children[1].Kind != "merchant" {
+			t.Fatalf("children %+v %v", children, err)
+		}
+		if _, err := service.consoleChildren(ctx, mallAdmin, "%"); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("wildcard query: %v", err)
+		}
+	})
+
+	t.Run("requester revocation ends sessions", func(t *testing.T) {
+		session, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u2", "org": "acme"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = service.platformRevoke(ctx, signer.Sign(map[string]any{"act": "revoke", "tenant": merchant, "target": "requester", "sub": "u2", "org": "acme"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.authenticate(ctx, "Bearer "+session.Token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("revoked requester: %v", err)
+		}
+		absent := map[string]any{"id": id("never")}
+		if err := service.platformRevoke(ctx, signer.Sign(map[string]any{"act": "revoke", "tenant": absent, "target": "requester", "sub": "u2"})); err != nil {
+			t.Fatalf("revocation in an unknown organization: %v", err)
+		}
+	})
+
+	t.Run("a disabled ancestor refuses sessions", func(t *testing.T) {
+		session, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := func(disabled bool) error {
+			return service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": root, "disabled": disabled}))
+		}
+		if err := state(true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.authenticate(ctx, "Bearer "+session.Token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("session under a disabled ancestor: %v", err)
+		}
+		if _, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"})); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("new session under a disabled ancestor: %v", err)
+		}
+		if err := state(false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := signIn(signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"})); err != nil {
+			t.Fatalf("restored organization: %v", err)
+		}
+		err = service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": root}))
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("state without disabled: %v", err)
+		}
+	})
+}

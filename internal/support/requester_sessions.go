@@ -30,6 +30,10 @@ type platformLink struct {
 	platform string
 	shop     string
 	queueID  string
+	// name and kind are set for a parent organization: its display name and
+	// the type of the contacting organization.
+	name string
+	kind string
 }
 
 // ConfigureRequesterSessions loads tenant credentials before serving requests.
@@ -96,6 +100,8 @@ type requesterIdentity struct {
 	// Attributes are verified facts shown to agents, such as membership level.
 	// A later exchange with attributes replaces them; one without keeps them.
 	Attributes map[string]string `json:"attributes,omitempty" maxProperties:"12"`
+	// KindLabel is the platform's own requester type, such as "resident".
+	KindLabel string `json:"-"`
 }
 
 type requesterSessionInput struct {
@@ -202,11 +208,12 @@ func (s *Service) issueRequesterSession(ctx context.Context, slug string, identi
 		}
 		attributes = string(encoded)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id, shop, display_name, attributes)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), CAST(? AS JSON)) AS fresh
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id, shop, display_name, attributes, kind_label)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), CAST(? AS JSON), NULLIF(?, '')) AS fresh
 		ON DUPLICATE KEY UPDATE shop = fresh.shop, display_name = COALESCE(fresh.display_name, requester_identities.display_name),
-		attributes = COALESCE(fresh.attributes, requester_identities.attributes)`,
-		tenantID, identity.Kind, subjectKey[:], candidate, identity.Shop, identity.DisplayName, attributes); err != nil {
+		attributes = COALESCE(fresh.attributes, requester_identities.attributes),
+		kind_label = COALESCE(fresh.kind_label, requester_identities.kind_label)`,
+		tenantID, identity.Kind, subjectKey[:], candidate, identity.Shop, identity.DisplayName, attributes, identity.KindLabel); err != nil {
 		return Session{}, err
 	}
 	var actorID guid.ID
@@ -238,6 +245,11 @@ func (s *Service) revokeRequesterSessions(ctx context.Context, slug, authorizati
 	if identity.QueueID != "" {
 		return ErrInvalid
 	}
+	return s.revokeRequester(ctx, slug, identity)
+}
+
+// revokeRequester ends the sessions and connections of an authorized identity.
+func (s *Service) revokeRequester(ctx context.Context, slug string, identity requesterIdentity) error {
 	key, err := identity.subjectKey()
 	if err != nil {
 		return err

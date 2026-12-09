@@ -75,6 +75,8 @@ function renderConversationLabels() {
   for (const [selector, key] of Object.entries(labels)) {
     document.querySelector(selector)!.textContent = labelFor(key);
   }
+  const parentName = element("platform-contact").dataset.name;
+  if (parentName) element("platform-contact").textContent = labelFor("contactParent").replace("{name}", parentName);
   roomList.setAttribute("aria-label", labelFor("conversations"));
   element("messages").setAttribute("aria-label", labelFor("log"));
   element<HTMLInputElement>("text").placeholder = labelFor("input");
@@ -387,7 +389,11 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   }, () => undefined);
   if (isAgent) {
     void selectedClient.capabilities().then((features) => {
-      if (client === selectedClient) platformContact.hidden = !features.platform_support;
+      if (client !== selectedClient) return;
+      platformContact.dataset.name = features.platform_name ?? "";
+      platformContact.textContent = features.platform_name
+        ? labelFor("contactParent").replace("{name}", features.platform_name) : labelFor("platformContact");
+      platformContact.hidden = !features.platform_support;
     }, () => undefined);
   }
   routingUI.setClient(isAgent ? selectedClient : undefined, admin);
@@ -460,20 +466,26 @@ onSubmit("requester", async (data) => {
   await openRequester(String(data.get("token")).trim());
   element<HTMLInputElement>("requester-token").value = "";
 });
+async function openAgent(token: string) {
+  const agent = await new SupportClient(token).identity();
+  if (agent.role !== "agent") throw new Error(labelFor("badToken"));
+  start(token, agent.actor_id, true, agent.admin);
+}
 {
-  // A workbench opens platform support in a new window with the session token in the fragment.
-  const handoff = new URLSearchParams(location.hash.slice(1)).get("requester");
-  if (handoff) {
+  // Session tokens arrive in the fragment, which is never sent to a server: a
+  // workbench opens platform support with #requester=, and an integrating
+  // platform opens the workbench for its signed-in staff with #staff=.
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const requester = fragment.get("requester"), staff = fragment.get("staff");
+  if (requester || staff) {
     history.replaceState(null, "", location.pathname + location.search);
-    void openRequester(handoff).catch(showError);
+    void (requester ? openRequester(requester) : openAgent(staff!)).catch(showError);
   }
 }
 onSubmit("agent", async (data) => {
   const token = String(data.get("token")).trim();
-  const agent = await new SupportClient(token).identity();
-  if (agent.role !== "agent") throw new Error(labelFor("badToken"));
+  await openAgent(token);
   element<HTMLInputElement>("token").value = "";
-  start(token, agent.actor_id, true, agent.admin);
 });
 onSubmit("create", async (data) => {
   if (!client) return;

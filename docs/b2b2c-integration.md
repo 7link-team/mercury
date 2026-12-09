@@ -39,7 +39,7 @@ flowchart LR
   subgraph PlatformNet["Integrator private network"]
     SB["Spring Boot backend"]
     PDB[("Platform DB")]
-    SEC[["Secret manager<br/>tenant secrets"]]
+    SEC[["Secret manager<br/>signing private key"]]
   end
   subgraph IMNet["7link-IM private network"]
     GW["Nginx gateway x2"]
@@ -60,7 +60,7 @@ flowchart LR
   PI --> SB
   SB --- PDB
   SB --- SEC
-  SB -- "HTTPS server-to-server<br/>POST requester-sessions<br/>Bearer tenant secret" --> II
+  SB -- "HTTPS server-to-server<br/>POST platform/sessions<br/>signed assertion" --> II
   W -- "HTTPS /v1 + WSS /connection<br/>Bearer session token" --> II
   M -- "HTTPS /v1 + WSS /connection" --> II
   S -- "HTTPS /v1, /console.html" --> II
@@ -84,7 +84,8 @@ flowchart LR
 |---|---|---|---|
 | `/`, `/index.html`, `/console.html`, `/help.html` (static) | Public | Browsers | None |
 | `/v1/*` except the next two rows | Public | Clients and staff | Session token (`Authorization: Bearer`) |
-| `/v1/tenants/{slug}/requester-sessions` and `/revoke` | Public route, server-to-server use only | Spring Boot backend | Tenant secret; never sent to clients |
+| `/v1/platform/sessions`, `/revocations`, `/tenant-states` | Public route, server-to-server use only | Spring Boot backend | Assertion signed with the platform's private key, checked against `IM_PLATFORM_JWKS_URL` |
+| `/v1/tenants/{slug}/requester-sessions` and `/revoke` (earlier path) | Public route, server-to-server use only | Spring Boot backend | Tenant secret; never sent to clients |
 | `/v1/tenants/{slug}/guest-sessions` | Public | Anonymous clients | None; 30 requests per minute per source |
 | `/v1/mail/inbound/{mailbox}` | Public route; restrict to the gateway's addresses at the ingress | Mail gateway | `X-IM-Mail-Token` |
 | `/connection/websocket` | Public, same origin as the page | Clients and staff | Session token; same-origin check |
@@ -112,8 +113,8 @@ sequenceDiagram
   U->>SB: Sign in (platform session)
   U->>SB: POST /api/support/session {shopId, itemId}
   SB->>SB: Authenticate user, choose tenant (shop or platform), choose queue
-  SB->>IM: POST /v1/tenants/{slug}/requester-sessions<br/>Bearer tenant secret<br/>{kind, subject, display_name, queue_id, attributes}
-  IM->>DB: Upsert requester identity, issue 1-hour session
+  SB->>IM: POST /v1/platform/sessions {assertion}<br/>signed: act requester, tenant {id, name, type, parent},<br/>sub, kind, name, queue, attributes
+  IM->>DB: Create missing organizations and queue,<br/>upsert requester identity, issue 1-hour session
   IM-->>SB: {token, actor_id, expires_at}
   SB-->>U: {token, expires_at, supportUrl}
   U->>IM: Open supportUrl?item_…#requester=token
@@ -137,7 +138,7 @@ sequenceDiagram
   participant IM as 7link-IM
   participant P as APNs / FCM
   A->>SB: Platform API: get support session
-  SB->>IM: POST requester-sessions (tenant secret)
+  SB->>IM: POST platform/sessions (signed assertion)
   IM-->>SB: token
   SB-->>A: token
   A->>IM: PUT /v1/devices/{installation_id}/{platform} (push token)
@@ -159,11 +160,11 @@ sequenceDiagram
   participant IM as 7link-IM (platform tenant)
   MM->>SB: Open "Contact platform"
   SB->>SB: Check the member may represent shop-7
-  SB->>IM: POST /v1/tenants/platform/requester-sessions<br/>{kind: merchant, subject: member-23, shop: shop-7, queue_id: merchant queue}
-  IM-->>SB: token (bound to the merchant queue)
+  SB->>IM: POST /v1/platform/sessions {assertion}<br/>act requester, tenant: platform, sub: 23, kind: merchant,<br/>org: shop-7, queue: "Merchant support"
+  IM-->>SB: token (bound to the merchant queue, created if missing)
   SB-->>MM: token
   MM->>IM: Conversation in the merchant queue
-  Note over IM: Agents see kind, shop and display name.<br/>Merchant agents working in IM can also open<br/>platform support from their workbench (POST /v1/platform-support/sessions).
+  Note over IM: Agents see kind, shop and display name.<br/>Merchant agents working in IM can also open<br/>their parent organization from the workbench (POST /v1/platform-support/sessions).
 ```
 
 ### Sign-out, suspension and token renewal
@@ -175,10 +176,10 @@ sequenceDiagram
   participant SB as Spring Boot backend
   participant IM as 7link-IM
   U->>SB: Sign out (or the platform suspends the account)
-  SB->>IM: POST /v1/tenants/{slug}/requester-sessions/revoke {kind, subject, shop}
+  SB->>IM: POST /v1/platform/revocations {assertion}<br/>act revoke, target requester, sub, org
   IM->>IM: End sessions, outbox disconnect to every replica
   IM-->>U: WebSocket closed
-  Note over U,SB: Renewal: before expires_at the client asks SB again;<br/>same tenant + kind + subject + shop → same requester and history.
+  Note over U,SB: Renewal: before expires_at the client asks SB again;<br/>same organization + subject + org → same requester and history.
 ```
 
 ### Anonymous visitor
@@ -224,13 +225,13 @@ flowchart TB
 - **Migrations run first.** A pending migration stops replicas from starting.
 - **Ingress.** Terminate HTTPS at the ingress, and preserve `Host` and `Origin` for WebSockets. Set `IM_TRUSTED_PROXY_CIDRS` to the gateway range so rate limits see real client addresses.
 - **Per-replica state.** Each replica has its own GeoIP directory. Everything else is shared.
-- **Spring Boot to IM.** The platform reaches IM over the public HTTPS name, or over VPC peering and a private DNS name for the same gateway. Either way the call carries the tenant secret over TLS.
+- **Spring Boot to IM.** The platform reaches IM over the public HTTPS name, or over VPC peering and a private DNS name for the same gateway. Either way the call carries a signed assertion over TLS; IM fetches the public keys from `IM_PLATFORM_JWKS_URL`, so it must reach the platform's JWKS address.
 
 ## Security
 
 | Area | Measure |
 |---|---|
-| Tenant secret | At least 32 random characters per tenant in `IM_REQUESTER_CONFIG` on every replica. It is only used server-to-server. Store it in the platform's secret manager; never ship it to clients or logs. A tenant has one secret, read at start-up. To rotate, update it on every replica with a rolling restart, then on the platform. Session exchanges fail with 401 between the two steps, so rotate in a quiet period. |
+| Platform keys | The platform signs each call with its private key (RS256, ES256 or EdDSA); IM holds only the public keys from `IM_PLATFORM_JWKS_URL`, so nothing stored on the IM side can sign. An assertion lives at most 5 minutes, names `aud` `7link-im`, and its `jti` is accepted once. Rotate by publishing the new key next to the old one, switching signing, and removing the old key 5 minutes later; nothing restarts. Deployments that still use `IM_REQUESTER_CONFIG` keep one tenant secret each, as before. |
 | Requester identity | IM trusts the platform's choice of tenant, kind, subject and shop, so the platform must authenticate the user and check shop membership first. Attributes are shown to agents as verified, so send only facts the platform knows. |
 | Session tokens | Valid for one hour; renew by asking the platform. Revoke on sign-out or suspension, which also disconnects open sockets on every replica. |
 | Queue binding | A token bound to `queue_id` cannot create conversations in another queue (403). `require_routed_requesters` forces every conversation through the platform and disables guests. |
@@ -270,4 +271,5 @@ Scaling and limits:
 | Redis down | No realtime, presence or console trends; HTTP API keeps working, and clients poll | Restore Redis; sockets reconnect |
 | MySQL down | `/readyz` fails, the API returns 503 | RDS failover |
 | Spring Boot down | No new sessions; existing tokens work until they expire | Restore the platform |
-| Wrong tenant secret | 401 on session exchange | Fix configuration; alert on 401 |
+| Wrong key, clock or replayed assertion | 401 on session exchange | Check the key ID and clock; alert on 401 |
+| JWKS address unreachable | Cached keys keep working; with none cached, 503 | Restore the platform's JWKS endpoint |

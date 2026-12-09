@@ -13,18 +13,30 @@ type Capabilities struct {
 	// PlatformSupport reports whether the caller's tenant is linked to a
 	// platform tenant that its agents can contact as merchant requesters.
 	PlatformSupport bool `json:"platform_support"`
+	// PlatformName names the parent organization that platform support
+	// reaches, when the tenant was placed under one by its platform.
+	PlatformName string `json:"platform_name,omitempty"`
 }
 
+// platformLinkFor returns the organization the caller's agents can contact:
+// a link from IM_REQUESTER_CONFIG, or else the tenant's parent organization.
 func (s *Service) platformLinkFor(ctx context.Context, caller actor) (platformLink, bool, error) {
-	if caller.role != "agent" || len(s.platformLinks) == 0 {
+	if caller.role != "agent" {
 		return platformLink{}, false, nil
 	}
-	var slug string
-	if err := s.db.QueryRowContext(ctx, "SELECT slug FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug); err != nil {
+	var slug, parentSlug, parentName, kind string
+	if err := s.db.QueryRowContext(ctx, `SELECT t.slug, COALESCE(t.kind, ''), COALESCE(p.slug, ''), COALESCE(p.display_name, '')
+		FROM tenants AS t LEFT JOIN tenants AS p ON p.id = t.parent_id AND p.disabled_at IS NULL WHERE t.id = ?`,
+		caller.tenantID).Scan(&slug, &kind, &parentSlug, &parentName); err != nil {
 		return platformLink{}, false, lookupError(err)
 	}
-	link, linked := s.platformLinks[slug]
-	return link, linked, nil
+	if link, linked := s.platformLinks[slug]; linked {
+		return link, true, nil
+	}
+	if parentSlug == "" {
+		return platformLink{}, false, nil
+	}
+	return platformLink{platform: parentSlug, shop: slug, name: parentName, kind: kind}, true, nil
 }
 
 // openPlatformSupport issues a platform tenant session for an agent of a
@@ -41,8 +53,15 @@ func (s *Service) openPlatformSupport(ctx context.Context, caller actor) (Sessio
 	if !linked {
 		return Session{}, ErrNotFound
 	}
+	target, err := readOrg(ctx, s.db, link.platform)
+	if err != nil {
+		return Session{}, lookupError(err)
+	}
+	if err := s.refuseDisabled(ctx, target.id); err != nil {
+		return Session{}, err
+	}
 	var tenantName, login string
-	if err := s.db.QueryRowContext(ctx, `SELECT t.display_name, COALESCE(a.login_name, '') FROM tenants AS t
+	if err := s.db.QueryRowContext(ctx, `SELECT t.display_name, COALESCE(a.display_name, a.login_name, '') FROM tenants AS t
 		LEFT JOIN staff_accounts AS a ON a.tenant_id = t.id AND a.actor_id = ?
 		WHERE t.id = ?`, caller.id, caller.tenantID).Scan(&tenantName, &login); err != nil {
 		return Session{}, lookupError(err)
@@ -56,6 +75,6 @@ func (s *Service) openPlatformSupport(ctx context.Context, caller actor) (Sessio
 	}
 	return s.issueRequesterSession(ctx, link.platform, requesterIdentity{
 		Kind: "merchant", Subject: "staff:" + caller.tenantID.String() + ":" + caller.id.String(),
-		Shop: link.shop, QueueID: link.queueID, DisplayName: name,
+		Shop: link.shop, QueueID: link.queueID, DisplayName: name, KindLabel: link.kind,
 	})
 }

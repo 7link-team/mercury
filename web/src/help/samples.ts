@@ -54,67 +54,91 @@ Content-Type: application/json
 
 {"abandon_minutes": 10, "message_minutes": null, "bot": true, "welcome": "Hi! An agent will be with you shortly."}` };
 
+export const platformEnv: Sample = { lang: "sh", code: `# The only integration setting on the IM side: where your public keys are.
+IM_PLATFORM_JWKS_URL=https://platform.example.com/.well-known/jwks.json` };
+
+export const pomDependency: Sample = { lang: "xml", code: `<!-- Brings Nimbus JOSE + JWT, which Spring Security already uses for OAuth2. -->
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+</dependency>` };
+
 export const applicationYml: Sample = { lang: "yaml", code: `support:
   base-url: https://support.example.com
-  # One entry per Mercury tenant your backend signs sessions for.
-  # The secrets must equal the ones in IM_REQUESTER_CONFIG.
-  tenants:
-    platform:
-      secret: \${SUPPORT_PLATFORM_SECRET}
-    shop-7:
-      secret: \${SUPPORT_SHOP7_SECRET}
-  # Named queues in the platform tenant (IDs from the workbench).
-  platform-queues:
-    customer: "<customer inquiry queue ID>"
-    merchant: "<merchant inquiry queue ID>"` };
+  # RSA private key in PKCS#8 PEM, 2048 bits or more, from your secret manager.
+  #   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out support-signing.pem
+  signing-key: file:/run/secrets/support-signing.pem
+  key-id: support-2026-12
+  # The top organization: its ID is fixed, its children are created on first use.
+  platform:
+    id: mall
+    name: Mall` };
 
 export const supportProperties: Sample = { lang: "java", code: `package com.example.support;
 
 import java.net.URI;
-import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.core.io.Resource;
 
 // Register with @ConfigurationPropertiesScan or @EnableConfigurationProperties(SupportProperties.class).
 @ConfigurationProperties(prefix = "support")
-public record SupportProperties(URI baseUrl, Map<String, Tenant> tenants, PlatformQueues platformQueues) {
-  public record Tenant(String secret) {}
-  public record PlatformQueues(String customer, String merchant) {}
-
-  public String secretFor(String slug) {
-    Tenant tenant = tenants.get(slug);
-    if (tenant == null || tenant.secret() == null || tenant.secret().length() < 32) {
-      throw new IllegalStateException("No support secret configured for tenant " + slug);
-    }
-    return tenant.secret();
-  }
+public record SupportProperties(URI baseUrl, Resource signingKey, String keyId, Platform platform) {
+  public record Platform(String id, String name) {}
 }` };
 
-export const supportModels: Sample = { lang: "java", code: `// RequesterIdentity.java
+export const supportKeys: Sample = { lang: "java", code: `package com.example.support;
+
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.KeyUse;
+import com.nimbusds.jose.jwk.RSAKey;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.interfaces.RSAPrivateCrtKey;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.RSAPublicKeySpec;
+import java.util.Base64;
+import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Holds the signing key and publishes its public half at IM_PLATFORM_JWKS_URL. */
+@RestController
+public class SupportKeys {
+  private final RSAKey key;
+
+  public SupportKeys(SupportProperties properties) throws Exception {
+    String pem = properties.signingKey().getContentAsString(StandardCharsets.US_ASCII)
+        .replaceAll("-----(BEGIN|END) PRIVATE KEY-----", "").replaceAll("\\\\s", "");
+    KeyFactory rsa = KeyFactory.getInstance("RSA");
+    RSAPrivateCrtKey priv = (RSAPrivateCrtKey) rsa.generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
+    RSAPublicKey pub = (RSAPublicKey) rsa.generatePublic(new RSAPublicKeySpec(priv.getModulus(), priv.getPublicExponent()));
+    this.key = new RSAKey.Builder(pub).privateKey(priv).keyID(properties.keyId()).keyUse(KeyUse.SIGNATURE).build();
+  }
+
+  RSAKey signingKey() { return key; }
+
+  /** Public keys only. During a rotation, list the previous key here as well. */
+  @GetMapping("/.well-known/jwks.json")
+  public Map<String, Object> jwks() {
+    return new JWKSet(key.toPublicJWK()).toJSONObject();
+  }
+}
+// Permit GET /.well-known/jwks.json without authentication in your SecurityFilterChain.` };
+
+export const supportModels: Sample = { lang: "java", code: `// Org.java
 package com.example.support;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import java.time.Instant;
-import java.util.Map;
 
-/** Body of requester-sessions and requester-sessions/revoke. */
-@JsonInclude(JsonInclude.Include.NON_EMPTY)
-public record RequesterIdentity(
-    String kind,                                  // "customer" or "merchant"
-    String subject,                               // your stable account or member ID, at most 128 characters
-    String shop,                                  // merchant only, at most 128 characters
-    @JsonProperty("display_name") String displayName, // optional, at most 160 characters
-    @JsonProperty("queue_id") String queueId,     // optional named queue; not allowed on revoke
-    Map<String, String> attributes) {             // optional, at most 12; label <= 32, value <= 200 characters
-
-  /** The same identity without session-only fields, as the revoke call expects. */
-  public RequesterIdentity forRevoke() {
-    return new RequesterIdentity(kind, subject, shop, null, null, null);
-  }
-}
+/** An organization as assertions name it. parent has the same shape, to any depth. */
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record Org(String id, String name, String type, Org parent) {}
+// id: your snowflake ID as text, or lowercase letters, digits and hyphens (at most 63).
+// type: your own label, such as "platform", "merchant", "agency", "property-office".
 
 // SupportSession.java (same package; imports JsonProperty and Instant)
-/** The session returned by requester-sessions. */
+/** The session returned by /v1/platform/sessions. */
 public record SupportSession(
     String token,
     @JsonProperty("actor_id") String actorId,
@@ -122,9 +146,20 @@ public record SupportSession(
 
 export const supportClient: Sample = { lang: "java", code: `package com.example.support;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -132,78 +167,105 @@ import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Server-side calls to Mercury. The tenant secret never leaves this class. */
+/** Signs assertions and posts them to Mercury. The private key never leaves this process. */
 @Component
-public class SupportSessionClient {
+public class SupportClient {
   private static final int MAX_RETRIES = 3;
 
   private final RestClient http;
-  private final SupportProperties properties;
+  private final SupportKeys keys;
+  private final ObjectMapper json;
 
-  public SupportSessionClient(RestClient.Builder builder, SupportProperties properties) {
+  public SupportClient(RestClient.Builder builder, SupportProperties properties, SupportKeys keys, ObjectMapper json) {
     SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofSeconds(3));
     factory.setReadTimeout(Duration.ofSeconds(5));
     this.http = builder.baseUrl(properties.baseUrl().toString()).requestFactory(factory).build();
-    this.properties = properties;
+    this.keys = keys;
+    this.json = json;
   }
 
-  /** POST /v1/tenants/{slug}/requester-sessions: a one-hour token for this identity. */
-  public SupportSession open(String tenant, RequesterIdentity identity) {
-    return withRetry(() -> http.post()
-        .uri("/v1/tenants/{slug}/requester-sessions", tenant)
-        .headers(headers -> headers.setBearerAuth(properties.secretFor(tenant)))
+  /** A customer, resident or merchant member: a one-hour session in org's tenant. */
+  public SupportSession requester(Org tenant, String subject, String kind, String name, String speaksFor, String queue,
+      Map<String, String> attributes) {
+    Map<String, Object> claims = new HashMap<>();
+    claims.put("act", "requester");
+    claims.put("tenant", tenant);
+    claims.put("sub", subject);
+    if (kind != null) claims.put("kind", kind);
+    if (name != null) claims.put("name", name);
+    if (speaksFor != null) claims.put("org", speaksFor);
+    if (queue != null) claims.put("queue", queue);
+    if (attributes != null) claims.put("attributes", attributes);
+    return post("/v1/platform/sessions", claims, SupportSession.class);
+  }
+
+  /** A staff member: an eight-hour session; queues, when not null, become exactly the memberships. */
+  public SupportSession staff(Org tenant, String subject, String name, boolean admin, String position, java.util.List<String> queues) {
+    Map<String, Object> claims = new HashMap<>(Map.of("act", "staff", "tenant", tenant, "sub", subject, "role", admin ? "admin" : "agent"));
+    if (name != null) claims.put("name", name);
+    if (position != null) claims.put("position", position);
+    if (queues != null) claims.put("queues", queues);
+    return post("/v1/platform/sessions", claims, SupportSession.class);
+  }
+
+  /** Ends a requester's or staff member's sessions; target is "requester" or "staff". Idempotent. */
+  public void revoke(Org tenant, String target, String subject, String speaksFor) {
+    Map<String, Object> claims = new HashMap<>(Map.of("act", "revoke", "tenant", tenant, "target", target, "sub", subject));
+    if (speaksFor != null) claims.put("org", speaksFor);
+    post("/v1/platform/revocations", claims, Map.class);
+  }
+
+  /** Disables or restores an organization and everything under it. */
+  public void setDisabled(Org tenant, boolean disabled) {
+    post("/v1/platform/tenant-states", Map.of("act", "tenant", "tenant", tenant, "disabled", disabled), Map.class);
+  }
+
+  /** Each attempt signs a fresh assertion: a jti is accepted once. */
+  private <T> T post(String path, Map<String, Object> claims, Class<T> type) {
+    return withRetry(() -> http.post().uri(path)
         .contentType(MediaType.APPLICATION_JSON)
-        .body(identity)
+        .body(Map.of("assertion", sign(claims)))
         .retrieve()
-        .body(SupportSession.class));
+        .body(type));
   }
 
-  /** POST /v1/tenants/{slug}/requester-sessions/revoke: idempotent; closes realtime connections. */
-  public void revoke(String tenant, RequesterIdentity identity) {
-    withRetry(() -> http.post()
-        .uri("/v1/tenants/{slug}/requester-sessions/revoke", tenant)
-        .headers(headers -> headers.setBearerAuth(properties.secretFor(tenant)))
-        .contentType(MediaType.APPLICATION_JSON)
-        .body(identity.forRevoke())
-        .retrieve()
-        .toBodilessEntity());
+  private String sign(Map<String, Object> claims) {
+    Instant now = Instant.now();
+    JWTClaimsSet.Builder body = new JWTClaimsSet.Builder()
+        .audience("7link-im")
+        .issueTime(Date.from(now))
+        .expirationTime(Date.from(now.plusSeconds(60)))
+        .jwtID(UUID.randomUUID().toString());
+    // Records such as Org become plain maps, as JWT claims must be.
+    claims.forEach((name, value) -> body.claim(name, value instanceof String || value instanceof Boolean ? value : json.convertValue(value, Object.class)));
+    try {
+      SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(keys.signingKey().getKeyID()).build(), body.build());
+      jwt.sign(new RSASSASigner(keys.signingKey()));
+      return jwt.serialize();
+    } catch (JOSEException e) {
+      throw new IllegalStateException("Could not sign a support assertion", e);
+    }
   }
 
-  /** Retries 429 and 5xx (and connection failures) up to 3 times; 400, 401 and 404 fail at once. */
+  /** Retries 503 and other 5xx (and connection failures) up to 3 times; 400, 401 and 403 fail at once. */
   private static <T> T withRetry(Supplier<T> call) {
     long delayMillis = 250;
     for (int attempt = 0; ; attempt++) {
       try {
         return call.get();
       } catch (RestClientResponseException e) {
-        int status = e.getStatusCode().value();
-        if ((status != 429 && status < 500) || attempt == MAX_RETRIES) throw e;
-        pause(retryAfterMillis(e).orElse(delayMillis));
+        if (e.getStatusCode().value() < 500 || attempt == MAX_RETRIES) throw e;
       } catch (ResourceAccessException e) {
         if (attempt == MAX_RETRIES) throw e;
-        pause(delayMillis);
+      }
+      try {
+        Thread.sleep(delayMillis);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("Interrupted while retrying a support call", e);
       }
       delayMillis *= 2;
-    }
-  }
-
-  private static java.util.Optional<Long> retryAfterMillis(RestClientResponseException e) {
-    HttpHeaders headers = e.getResponseHeaders();
-    String value = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
-    try {
-      return value == null ? java.util.Optional.empty() : java.util.Optional.of(Math.min(Long.parseLong(value), 30) * 1000);
-    } catch (NumberFormatException ignored) {
-      return java.util.Optional.empty();
-    }
-  }
-
-  private static void pause(long millis) {
-    try {
-      Thread.sleep(millis);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while retrying a support call", e);
     }
   }
 }` };
@@ -214,6 +276,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpSession;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.http.HttpStatus;
@@ -230,65 +293,77 @@ public class SupportSessionController {
   /** Issued identities, kept in the HTTP session so logout can revoke them. */
   static final String ISSUED = "support.issued";
 
-  public record IssuedIdentity(String tenant, RequesterIdentity identity) {}
+  public record Issued(Org tenant, String target, String subject, String speaksFor) {}
 
-  /** destination: "shop" (a customer asks a shop) or "platform"; asMerchant: a merchant member asks the platform. */
+  /** destination: "shop" (ask a shop) or "platform"; asMerchant: a merchant member asks the platform. */
   public record SessionRequest(String destination, String shop, boolean asMerchant) {}
 
-  public record SessionResponse(
-      String token,
-      @JsonProperty("expires_at") Instant expiresAt,
-      @JsonProperty("support_url") String supportUrl) {}
+  public record SessionResponse(String token, @JsonProperty("expires_at") Instant expiresAt, @JsonProperty("support_url") String supportUrl) {}
 
-  private final SupportSessionClient support;
+  private final SupportClient support;
   private final SupportProperties properties;
-  // PlatformUser (id, displayName, membershipLevel) and ShopDirectory are your own types:
-  // ShopDirectory maps a shop to its support tenant slug and checks member rights.
+  // PlatformUser (id, displayName, membershipLevel) and ShopDirectory (shop lookup, staff rights) are your own types.
   private final ShopDirectory shops;
 
-  public SupportSessionController(SupportSessionClient support, SupportProperties properties, ShopDirectory shops) {
+  public SupportSessionController(SupportClient support, SupportProperties properties, ShopDirectory shops) {
     this.support = support;
     this.properties = properties;
     this.shops = shops;
   }
 
+  private Org platform() {
+    return new Org(properties.platform().id(), properties.platform().name(), "platform", null);
+  }
+
+  private Org shopOrg(Shop shop) {
+    // Nothing is registered in advance: the shop is created the first time it appears here.
+    return new Org(Long.toString(shop.id()), shop.name(), "merchant", platform());
+  }
+
+  /** Customers and merchant members open a conversation. */
   @PostMapping("/session")
   public SessionResponse open(@AuthenticationPrincipal PlatformUser user, @RequestBody SessionRequest request, HttpSession session) {
     if (user == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-    String tenant;
-    RequesterIdentity identity;
     Map<String, String> verified = Map.of("Membership", user.membershipLevel());
-
+    String subject = Long.toString(user.id());
+    Issued issued;
+    SupportSession created;
     if ("shop".equals(request.destination())) {
-      // Customer -> shop: the shop's own support tenant.
-      tenant = shops.supportTenantOf(request.shop())
-          .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-      identity = new RequesterIdentity("customer", "account-" + user.id(), null, user.displayName(), null, verified);
+      Shop shop = shops.find(request.shop()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+      issued = new Issued(shopOrg(shop), "requester", subject, null);
+      created = support.requester(issued.tenant(), subject, "customer", user.displayName(), null, null, verified);
     } else if ("platform".equals(request.destination()) && request.asMerchant()) {
-      // Merchant member -> platform: check the right to represent the shop first.
+      // A merchant member speaks for the shop; check that right first.
       if (!shops.canRepresent(user.id(), request.shop())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-      tenant = "platform";
-      identity = new RequesterIdentity("merchant", "member-" + user.id(), request.shop(), user.displayName(),
-          properties.platformQueues().merchant(), verified);
+      issued = new Issued(platform(), "requester", subject, request.shop());
+      created = support.requester(issued.tenant(), subject, "merchant", user.displayName(), request.shop(), "Merchant support", verified);
     } else if ("platform".equals(request.destination())) {
-      // Customer -> platform.
-      tenant = "platform";
-      identity = new RequesterIdentity("customer", "account-" + user.id(), null, user.displayName(),
-          properties.platformQueues().customer(), verified);
+      issued = new Issued(platform(), "requester", subject, null);
+      created = support.requester(issued.tenant(), subject, "customer", user.displayName(), null, "Customer support", verified);
     } else {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
+    remember(session, issued);
+    return new SessionResponse(created.token(), created.expiresAt(), properties.baseUrl().toString());
+  }
 
-    SupportSession issued = support.open(tenant, identity);
-    remember(session, new IssuedIdentity(tenant, identity));
-    // Return the token only. Never the tenant secret, never the actor ID if you do not need it.
-    return new SessionResponse(issued.token(), issued.expiresAt(), properties.baseUrl().toString());
+  /** Shop staff open the workbench without an IM password. */
+  @PostMapping("/workbench")
+  public SessionResponse workbench(@AuthenticationPrincipal PlatformUser user, @RequestBody SessionRequest request, HttpSession session) {
+    Shop shop = shops.find(request.shop()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    StaffRole role = shops.staffRole(user.id(), shop).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
+    String subject = Long.toString(user.id());
+    Issued issued = new Issued(shopOrg(shop), "staff", subject, null);
+    SupportSession created = support.staff(issued.tenant(), subject, user.displayName(), role.manager(), role.title(), List.of("Pre-sales", "After-sales"));
+    remember(session, issued);
+    // The page opens support_url + "#staff=" + token; managers can also open "/console.html#staff=" + token.
+    return new SessionResponse(created.token(), created.expiresAt(), properties.baseUrl().toString());
   }
 
   @SuppressWarnings("unchecked")
-  private static void remember(HttpSession session, IssuedIdentity issued) {
+  private static void remember(HttpSession session, Issued issued) {
     synchronized (session) {
-      Set<IssuedIdentity> all = (Set<IssuedIdentity>) session.getAttribute(ISSUED);
+      Set<Issued> all = (Set<Issued>) session.getAttribute(ISSUED);
       if (all == null) all = new HashSet<>();
       all.add(issued);
       session.setAttribute(ISSUED, all);
@@ -313,9 +388,9 @@ import org.springframework.web.client.RestClientException;
 @Component
 public class SupportLogoutHandler implements LogoutHandler {
   private static final Logger log = LoggerFactory.getLogger(SupportLogoutHandler.class);
-  private final SupportSessionClient support;
+  private final SupportClient support;
 
-  public SupportLogoutHandler(SupportSessionClient support) {
+  public SupportLogoutHandler(SupportClient support) {
     this.support = support;
   }
 
@@ -324,32 +399,35 @@ public class SupportLogoutHandler implements LogoutHandler {
   public void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
     HttpSession session = request.getSession(false);
     if (session == null) return;
-    Set<SupportSessionController.IssuedIdentity> issued =
-        (Set<SupportSessionController.IssuedIdentity>) session.getAttribute(SupportSessionController.ISSUED);
+    Set<SupportSessionController.Issued> issued = (Set<SupportSessionController.Issued>) session.getAttribute(SupportSessionController.ISSUED);
     if (issued == null) return;
-    for (SupportSessionController.IssuedIdentity entry : issued) {
+    for (SupportSessionController.Issued entry : issued) {
       try {
-        support.revoke(entry.tenant(), entry.identity());
+        // Ends sessions only; a staff member signs in again with the next staff assertion.
+        support.revoke(entry.tenant(), entry.target(), entry.subject(), entry.speaksFor());
       } catch (RestClientException e) {
-        // Do not block sign-out; the token still expires within an hour. Alert and retry later if needed.
-        log.warn("Support session revoke failed for tenant {}", entry.tenant(), e);
+        // Do not block sign-out; requester tokens expire within an hour. Alert and retry later if needed.
+        log.warn("Support revoke failed for {}", entry.tenant().id(), e);
       }
     }
   }
 }
 
 // In your SecurityFilterChain. Added handlers run before the session is invalidated.
-// http.logout(logout -> logout.addLogoutHandler(supportLogoutHandler));` };
+// http.logout(logout -> logout.addLogoutHandler(supportLogoutHandler));
+// When a staff member leaves a shop, call support.revoke(shopOrg, "staff", id, null) at that moment.` };
 
-export const curlOpen: Sample = { lang: "sh", code: `curl --fail-with-body -X POST "https://support.example.com/v1/tenants/platform/requester-sessions" \\
-  -H "Authorization: Bearer $SUPPORT_PLATFORM_SECRET" \\
+export const curlOpen: Sample = { lang: "sh", code: `# Claims of a requester assertion. Your backend adds aud, iat, exp and jti and signs it (see SupportClient).
+# {"act":"requester","sub":"14","kind":"customer","name":"Tan Wei","queue":"After-sales",
+#  "tenant":{"id":"1789","name":"Kedai 7","type":"merchant","parent":{"id":"mall","name":"Mall","type":"platform"}}}
+curl --fail-with-body -X POST "https://support.example.com/v1/platform/sessions" \\
   -H "Content-Type: application/json" \\
-  -d '{"kind":"customer","subject":"account-14","display_name":"Tan Wei","queue_id":"<customer inquiry queue ID>"}'
+  -d "{\\"assertion\\":\\"$ASSERTION\\"}"
 
-curl --fail-with-body -X POST "https://support.example.com/v1/tenants/platform/requester-sessions/revoke" \\
-  -H "Authorization: Bearer $SUPPORT_PLATFORM_SECRET" \\
+# Sign-out: {"act":"revoke","target":"requester","sub":"14","tenant":{"id":"1789"}}
+curl --fail-with-body -X POST "https://support.example.com/v1/platform/revocations" \\
   -H "Content-Type: application/json" \\
-  -d '{"kind":"customer","subject":"account-14"}'` };
+  -d "{\\"assertion\\":\\"$REVOKE_ASSERTION\\"}"` };
 
 export const frontendOpen: Sample = { lang: "js", code: `// In your platform's web page. The browser only ever sees the requester token.
 async function openSupport(shop, item) {
@@ -370,7 +448,8 @@ async function openSupport(shop, item) {
   url.hash = "requester=" + encodeURIComponent(token);
   window.open(url.toString(), "_blank", "noopener");
 }
-// Result: https://support.example.com/?item_type=product&item_id=sku-1001&...#requester=TOKEN` };
+// Result: https://support.example.com/?item_type=product&item_id=sku-1001&...#requester=TOKEN
+// Staff: POST /api/support/workbench, then open support_url + "#staff=" + token.` };
 
 export const sdkOpen: Sample = { lang: "ts", code: `import { SupportClient, pageContext } from "@sevenlink/support-sdk";
 

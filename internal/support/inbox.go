@@ -27,6 +27,8 @@ type RequesterProfile struct {
 	Kind string `json:"kind" enum:"guest,customer,merchant"`
 	Shop string `json:"shop,omitempty"`
 	Name string `json:"name,omitempty"`
+	// Label is the platform's own requester type, such as "resident".
+	Label string `json:"label,omitempty"`
 }
 
 func (item InboxItem) MarshalJSON() ([]byte, error) {
@@ -184,7 +186,7 @@ func (s *Service) inboxPage(ctx context.Context, caller actor, query string, aft
 		COALESCE(r.last_read_seq,0),
 		CASE WHEN `+participant+` THEN COALESCE(peer.last_read_seq,0) ELSE 0 END,
 		IF(em.conversation_id IS NULL, 'chat', 'email'), COALESCE(em.mailbox, ''), c.first_response_due_at, c.first_response_at, c.first_response_escalated_at, COALESCE(c.first_response_seq,0), UTC_TIMESTAMP(6),
-		COALESCE(ri.kind, ''), COALESCE(ri.shop, ''), COALESCE(ri.display_name, '')
+		COALESCE(ri.kind, ''), COALESCE(ri.shop, ''), COALESCE(ri.display_name, ''), COALESCE(ri.kind_label, '')
 		FROM (`+pick+`) AS pick
 		JOIN conversations AS c ON c.tenant_id = pick.tenant_id AND c.id = pick.id
 		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
@@ -208,7 +210,7 @@ func (s *Service) inboxPage(ctx context.Context, caller actor, query string, aft
 		c := &item.Conversation
 		if err := rows.Scan(&c.ID, &c.Subject, &c.RequesterID, &c.AgentID, &c.LastSequence, &c.CreatedAt, &c.ClosedAt, &c.ClosedBy, &c.QueueID, &c.CloseReason, &c.LeftMessageAt,
 			&item.Unread, &item.ReadSequence, &item.PeerReadSequence, &item.Channel, &mailbox, &dueAt, &respondedAt, &escalatedAt, &sequence, &now,
-			&profile.Kind, &profile.Shop, &profile.Name); err != nil {
+			&profile.Kind, &profile.Shop, &profile.Name, &profile.Label); err != nil {
 			return InboxPage{}, err
 		}
 		if len(page.Items) == limit {

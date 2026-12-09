@@ -39,7 +39,7 @@ const content: HelpContent = {
               ["Merchant member", "A member of a shop who contacts the platform on behalf of the shop", "The support app with a merchant requester session, or Contact platform support in the merchant workbench"],
               ["Agent", "A staff member of a tenant who answers conversations", "The agent workbench in the support app"],
               ["Tenant admin", "An administrator of a tenant", "The workbench (staff, queues, shifts, capacity) and the operations console for their own tenant"],
-              ["Platform operator", ["An administrator of the tenant named by ", c("IM_OPERATOR_TENANT")], "The operations console for every tenant, the platform overview and runtime settings"],
+              ["Platform operator", ["An administrator of the top organization your platform created (or of the tenant named by ", c("IM_OPERATOR_TENANT"), ")"], "The operations console for every tenant, the platform overview and runtime settings"],
             ] },
           ],
         },
@@ -52,7 +52,7 @@ const content: HelpContent = {
               [b("Platform tenant"), " — staffed by the platform's own team. Customers and merchants ask the platform here."],
               [b("Shop (merchant) support tenants"), " — one per merchant. Customers asking a shop talk to the shop's own agents here."],
             ] },
-            { type: "note", tone: "note", text: ["Each tenant has its own integration secret in ", c("IM_REQUESTER_CONFIG"), ". A merchant tenant can be linked to one platform tenant so its agents can contact platform support from their workbench."] },
+            { type: "note", tone: "note", text: ["Organizations form a tree of any depth: platform, merchants, agencies, property offices or any type you name. They are created the first time your platform's signed assertion names them, and agents of any organization with a parent can contact it from their workbench."] },
           ],
         },
       ],
@@ -122,7 +122,7 @@ const content: HelpContent = {
         { type: "flow", label: "Requester session flow", steps: [
           { title: "Platform user", detail: "Signs in to your platform" },
           { title: "Spring Boot backend", detail: "Authenticates and authorizes the destination" },
-          { title: "POST requester-sessions", detail: "With the tenant secret" },
+          { title: "POST platform/sessions", detail: "With a signed assertion" },
           { title: "Token", detail: "Valid for one hour" },
           { title: "Client", detail: "#requester=<token> or an SDK" },
           { title: "Conversation", detail: "In the shop tenant or the platform tenant" },
@@ -284,7 +284,7 @@ const content: HelpContent = {
           id: "admin-bootstrap",
           title: "First administrator",
           blocks: [
-            { type: "p", text: ["Set ", c("IM_BOOTSTRAP_PASSWORD"), " to an initial password of at least 12 bytes and create the tenant's first administrator. Each tenant can bootstrap its administrator once."] },
+            { type: "p", text: ["With a platform, administrators come from it: a staff assertion with role admin. Without one, open the console after the first start: it offers a one-time form for the organization and its first administrator, asking for the setup code printed in the server log. For scripted installs, set ", c("IM_BOOTSTRAP_PASSWORD"), " to an initial password of at least 12 bytes and run the command below."] },
             { type: "code", sample: s.bootstrapAdmin },
           ],
         },
@@ -327,7 +327,7 @@ const content: HelpContent = {
           blocks: [
             { type: "table", head: ["Role", "Access"], rows: [
               ["Tenant admin", "The live dashboard and Queue settings of their own tenant"],
-              [["Platform operator (admin of ", c("IM_OPERATOR_TENANT"), ")"], "Any tenant or All tenants, the platform overview, runtime settings and change history"],
+              [["Platform operator (admin of the top organization, or of ", c("IM_OPERATOR_TENANT"), ")"], "Any tenant or All tenants, the platform overview, runtime settings and change history"],
               ["Other staff and requesters", "No access"],
             ] },
           ],
@@ -404,48 +404,51 @@ const content: HelpContent = {
       id: "spring-boot",
       title: "Spring Boot integration guide",
       intro: [
-        { type: "p", text: ["This guide connects a Spring Boot 3 backend (Java 17+) to Mercury with ", c("RestClient"), ". Only the integration endpoints are called from your server; browsers and apps use the token. The full contract is in the ", a("API reference", "/docs"), "."] },
+        { type: "p", text: ["This guide connects a Spring Boot 3 backend (Java 17+) to Mercury. Your backend signs a short assertion for each call with its own private key; Mercury checks it with your public keys. Nothing is registered per shop, per queue or per staff member: they are created the first time an assertion names them. The full contract is in the ", a("API reference", "/docs"), "."] },
       ],
       sections: [
         {
           id: "spring-prerequisites",
-          title: "Prerequisites",
+          title: "What you need",
           blocks: [
             { type: "list", items: [
-              "The slug of each tenant your backend signs for (the platform tenant and each shop tenant).",
-              ["A random secret of at least 32 characters (no whitespace) per tenant in the ", c("IM_REQUESTER_CONFIG"), " file, mounted identically on every Go replica."],
-              "The IDs of any named queues you bind sessions to (from Manage queues).",
-              "Keep the secrets in your secret manager and inject them as environment variables. Never send them to a browser or app.",
+              "An RSA key pair (2048 bits or more) kept in your secret manager. Only your backend holds the private key.",
+              ["A public URL on your backend that serves the public key as a JWKS document, and ", c("IM_PLATFORM_JWKS_URL"), " set to it on every Mercury replica. That is the whole server-side setup."],
+              "Your organization IDs: snowflake IDs as text work as they are. Shops, agencies, property offices and queues need no registration.",
             ] },
-            { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
+            { type: "code", sample: s.platformEnv, caption: "Mercury" },
           ],
         },
         {
           id: "spring-config",
-          title: "Configuration",
+          title: "Configuration and keys",
           blocks: [
+            { type: "p", text: ["The dependency below brings Nimbus JOSE + JWT, the library Spring Security already uses for OAuth2. ", c("SupportKeys"), " loads the private key and publishes the public half."] },
+            { type: "code", sample: s.pomDependency, caption: "pom.xml" },
             { type: "code", sample: s.applicationYml, caption: "application.yml" },
             { type: "code", sample: s.supportProperties },
+            { type: "code", sample: s.supportKeys },
           ],
         },
         {
           id: "spring-client",
-          title: "Session client",
+          title: "Assertion client",
           blocks: [
-            { type: "p", text: ["The request body is the requester identity; the response is a session with ", c("token"), ", ", c("actor_id"), " and ", c("expires_at"), " (one hour)."] },
+            { type: "p", text: ["Every call signs a fresh assertion: ", c("aud"), " ", c("7link-im"), ", a lifetime of at most 5 minutes and a unique ", c("jti"), ", which Mercury accepts once. ", c("tenant"), " names the organization with its parents to any depth; ", c("type"), " is your own label."] },
             { type: "code", sample: s.supportModels },
             { type: "code", sample: s.supportClient },
           ],
         },
         {
           id: "spring-endpoint",
-          title: "Session endpoint",
+          title: "Session endpoints",
           blocks: [
             { type: "steps", items: [
               "Authenticate the current user with Spring Security.",
-              "Decide the destination: the shop's support tenant, or the platform tenant.",
-              "For a merchant member, check the member's right to represent the shop.",
-              "Call the session client and return only the token, the expiry and the support URL.",
+              "Decide the organization: the shop, or the platform itself. Build it with its parent chain.",
+              ["For a merchant member asking the platform, check the right to represent the shop, then send it as ", c("org"), "."],
+              ["For shop staff, send a staff assertion with the name, ", c("role"), " (", c("agent"), " or ", c("admin"), "), ", c("position"), " and ", c("queues"), ". The account, the queues and the memberships follow."],
+              "Return only the token, the expiry and the support URL.",
             ] },
             { type: "code", sample: s.supportController },
           ],
@@ -455,7 +458,7 @@ const content: HelpContent = {
           title: "Revoke on sign-out",
           blocks: [
             { type: "code", sample: s.logoutHandler },
-            { type: "note", tone: "note", text: ["The revoke body takes ", c("kind"), ", ", c("subject"), " and ", c("shop"), " only. Sending ", c("queue_id"), " returns 400. Also call revoke when you suspend an account or a member loses access to a shop."] },
+            { type: "note", tone: "note", text: ["A ", c("revoke"), " assertion takes ", c("target"), " (", c("requester"), " or ", c("staff"), "), ", c("sub"), " and, for a member speaking for a shop, ", c("org"), ". It ends sessions and connections on every replica. A revoked staff member stays disabled until the next ", c("staff"), " assertion. To close a shop, send ", c("tenant"), " with ", c("disabled"), " true; everything under it stops too, and the data is kept."] },
           ],
         },
         {
@@ -463,24 +466,24 @@ const content: HelpContent = {
           title: "Errors and retries",
           blocks: [
             { type: "table", head: ["Status", "Meaning", "What to do"], rows: [
-              ["400", "Invalid body: field lengths, kind, shop for a customer, too many attributes, or a missing queue_id for a routed tenant", "Fix the request; do not retry"],
-              ["401", "Wrong or missing secret", "Alert; check the secret and its rotation"],
-              ["404", "Unknown tenant slug or queue", "Fix the configuration"],
-              ["429", "Rate limited", ["Retry with backoff, honouring ", c("Retry-After")]],
-              ["5xx", "Service unavailable", "Retry up to 3 times with backoff"],
+              ["400", "Invalid claims: an ID, label or name out of range, too many queues, or a parent chain that loops", "Fix the claims; do not retry"],
+              ["401", "Bad signature, unknown key, wrong audience, expired, or a jti used before", "Check the clock and the key ID; sign a new assertion"],
+              ["403", "The organization or one of its parents is disabled", "Do not retry until it is restored"],
+              ["503", "Mercury could not load your JWKS and has no cached key", "Retry with backoff; check that the JWKS URL is reachable"],
+              ["5xx", "Service unavailable", "Retry up to 3 times with a new assertion each time"],
             ] },
-            { type: "p", text: "Opening a session again for the same identity is safe: the identity and its history stay the same." },
+            { type: "p", text: "Opening a session again for the same person is safe: the identity and its history stay the same." },
           ],
         },
         {
           id: "spring-rotation",
-          title: "Secret rotation",
+          title: "Key rotation",
           blocks: [
-            { type: "p", text: "Each tenant has exactly one secret; two secrets at once are not supported." },
+            { type: "p", text: "Rotation needs no restart on either side." },
             { type: "steps", items: [
-              ["Generate a new secret and update the tenant's entry in ", c("IM_REQUESTER_CONFIG"), " on every Go replica, then restart them."],
-              "Update the secret in your secret manager and roll out your backend.",
-              "Between the two steps your backend gets 401. Do the rotation in a quiet period; tokens issued earlier keep working until they expire.",
+              ["Generate a new key with a new ", c("kid"), " and publish both keys in the JWKS document."],
+              ["Switch signing to the new key. Mercury fetches the JWKS again when it sees an unknown ", c("kid"), "."],
+              "After 5 minutes no assertion signed with the old key is valid; remove it from the JWKS document.",
             ] },
           ],
         },
@@ -488,7 +491,7 @@ const content: HelpContent = {
           id: "spring-client-side",
           title: "Open support from the client",
           blocks: [
-            { type: "p", text: ["The simplest client opens the support app with the token in the fragment. The fragment is not sent to servers, and the app removes it from the address bar."] },
+            { type: "p", text: ["The simplest client opens the support app with the token in the fragment. The fragment is not sent to servers, and the app removes it from the address bar. Staff open the workbench with ", c("#staff="), ", and administrators the console with ", c("/console.html#staff="), "."] },
             { type: "code", sample: s.frontendOpen },
             { type: "p", text: ["Or embed the Web SDK and drive the conversation yourself. Serve ", c("/v1"), " and ", c("/connection"), " from the support origin through your gateway."] },
             { type: "code", sample: s.sdkOpen },
@@ -501,6 +504,13 @@ const content: HelpContent = {
           blocks: [
             { type: "code", sample: s.curlOpen },
             { type: "code", sample: s.sessionResponse, caption: "Response" },
+          ],
+        },
+        {
+          id: "spring-legacy",
+          title: "Earlier tenant secrets",
+          blocks: [
+            { type: "p", text: ["Deployments that use ", c("IM_REQUESTER_CONFIG"), " and ", c("POST /v1/tenants/{slug}/requester-sessions"), " keep working unchanged; both paths can serve the same tenant. New integrations should use assertions: no per-shop secrets, files or restarts."] },
           ],
         },
       ],
@@ -523,7 +533,7 @@ const content: HelpContent = {
               ["Android", "Customers, merchants, agents", ["Kotlin SDK (AAR)"], "WebSocket (Protobuf)", "FCM"],
               ["iOS", "Customers, merchants, agents", ["Swift Package ", c("SevenLinkSupport")], "WebSocket (Protobuf)", "APNs, PushKit calls"],
               ["Desktop (Windows, macOS, Linux)", "Agents", ["Electron shell around the Web workbench"], "As Web", "—"],
-              ["Your backend", "—", ["REST with the tenant secret; see the Spring Boot guide"], "—", "—"],
+              ["Your backend", "—", ["REST with signed assertions; see the Spring Boot guide"], "—", "—"],
             ] },
           ],
         },
@@ -615,7 +625,7 @@ const content: HelpContent = {
           id: "channels-calls",
           title: "Voice calls",
           blocks: [
-            { type: "p", text: ["Set ", c("IM_RTC_CONFIG"), " to the path of the RTC configuration to enable voice per tenant. Agora is the available media provider. Use the same file on every replica and keep the previous provider version until its calls finish."] },
+            { type: "p", text: ["Set ", c("IM_AGORA_APP_ID"), " and ", c("IM_AGORA_APP_CERTIFICATE"), " to enable voice for every tenant. For several providers or versions, set ", c("IM_RTC_CONFIG"), " to the path of an RTC configuration instead; use the same file on every replica and keep the previous provider version until its calls finish."] },
             { type: "code", sample: s.rtcConfig },
             { type: "p", text: "Calls ring for up to 45 seconds, an accepted call can last up to two hours, and a join credential lasts at most two minutes. Text chat and tickets work without voice." },
           ],
@@ -668,8 +678,8 @@ const content: HelpContent = {
           title: "Common problems",
           blocks: [
             { type: "table", head: ["Symptom", "Cause and fix"], rows: [
-              ["\"MySQL migration N is pending, run 7link-im migrate\" at start-up", "The database is behind the release. Run the migration, then start the replicas."],
-              [["401 from ", c("requester-sessions")], ["The bearer secret does not match the tenant's entry in ", c("IM_REQUESTER_CONFIG"), ", or the tenant is missing there. Check every replica and your secret manager."]],
+              ["\"migrate database\" fails at start-up", ["Each replica applies pending migrations when it starts. If the database account may not change the schema, set ", c("IM_AUTO_MIGRATE=off"), " and run ", c("7link-im migrate"), " with an account that may."]],
+              [["401 from ", c("platform/sessions")], ["The signature, key ID, audience or expiry is wrong, or the jti was used before. Check the server clock and that ", c("IM_PLATFORM_JWKS_URL"), " serves the key your backend signs with."]],
               ["403 when creating a conversation", ["The session is bound to a queue and the request named another ", c("queue_id"), ". Omit it or use the bound queue."]],
               ["No live updates, \"Realtime unavailable\" in the console", ["Redis is not configured or unreachable (", c("IM_REDIS_URL"), "). Without it there is no realtime, presence, abandonment or online-user figures."]],
               [[c("/docs"), " returns 404"], ["API docs are turned off with ", c("IM_API_DOCS=off"), "."]],

@@ -111,7 +111,56 @@ function show() {
     main.replaceChildren(h("section", { class: "state-page", "aria-labelledby": "denied-title" },
       h("h1", { id: "denied-title" }, t("noAccess")), h("p", {}, t("noAccessBody"))));
   }
-  if (screen === "login") main.replaceChildren(loginForm());
+  if (screen === "login") main.replaceChildren(setupAvailable ? setupForm() : loginForm());
+}
+
+/** Set once per page: the server offers setup only before the first administrator exists. */
+let setupAvailable = false;
+let setupCodeRequired = false;
+void new SupportClient().setupState().then(state => {
+  setupAvailable = state.available;
+  setupCodeRequired = !!state.code_required;
+  if (setupAvailable && screen === "login") show();
+}, () => undefined);
+
+function setupForm() {
+  const field = (name: string, label: Key, attrs: Record<string, string | number | boolean>, hint?: Key) =>
+    h("div", { class: "field" }, h("label", { for: "setup-" + name }, t(label)),
+      h("input", { id: "setup-" + name, name, required: true, ...(hint ? { "aria-describedby": "setup-" + name + "-hint" } : {}), ...attrs }),
+      hint ? h("small", { id: "setup-" + name + "-hint", class: "hint" }, t(hint)) : null);
+  const message = h("p", { role: "alert", id: "setup-message" });
+  const submit = h("button", { type: "submit" }, t("setupSubmit"));
+  const form = h("form", { class: "login", "aria-labelledby": "setup-title" },
+    h("h1", { id: "setup-title" }, t("setupTitle")), h("p", { class: "lead" }, t("setupHelp")),
+    field("name", "orgName", { maxlength: 160, autocomplete: "organization" }),
+    field("slug", "orgSlug", { maxlength: 63, pattern: "[a-z0-9][a-z0-9\-]{0,62}", autocapitalize: "none", spellcheck: false }, "orgSlugHint"),
+    field("login", "login", { maxlength: 64, autocomplete: "username", autocapitalize: "none" }),
+    field("password", "password", { type: "password", minlength: 12, maxlength: 256, autocomplete: "new-password" }, "passwordHint"),
+    setupCodeRequired ? field("code", "setupCode", { maxlength: 12, autocomplete: "one-time-code", autocapitalize: "characters", spellcheck: false }, "setupCodeHint") : null,
+    message, submit);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const data = new FormData(form);
+    submit.disabled = true;
+    try {
+      const created = await new SupportClient().setupFirstAdmin({ name: String(data.get("name")).trim(), slug: String(data.get("slug")).trim(),
+        login: String(data.get("login")).trim(), password: String(data.get("password")),
+        ...(setupCodeRequired ? { code: String(data.get("code")).trim() } : {}) });
+      setupAvailable = false;
+      storage.set(created.token);
+      await start(created.token);
+    } catch (cause) {
+      submit.disabled = false;
+      message.className = "notice bad";
+      message.textContent = cause instanceof APIError && cause.status === 403 && setupCodeRequired ? t("setupCodeWrong") : errorText(cause);
+      if (cause instanceof APIError && cause.status === 403) {
+        // Someone else may have finished setup meanwhile.
+        void new SupportClient().setupState().then(state => { if (!state.available) { setupAvailable = false; show(); } }, () => undefined);
+      }
+    }
+  });
+  return form;
 }
 
 function loginForm() {
@@ -162,7 +211,9 @@ async function start(token: string) {
     if (client !== next) return;
     session = info;
     if (info.role !== "agent" || !info.admin) { screen = "denied"; chrome(); show(); signOutButton.hidden = false; return; }
-    views = { live: liveView(next, !!info.operator, info.tenant, deny), queues: queuesView(next, deny) };
+    const children = await next.consoleChildren().catch(() => []);
+    if (client !== next) return;
+    views = { live: liveView(next, !!info.operator, info.tenant, deny, children), queues: queuesView(next, deny) };
     if (info.operator) {
       views.overview = overviewView(next, deny);
       views.settings = settingsView(next, deny);
@@ -231,6 +282,12 @@ document.addEventListener("visibilitychange", () => {
 });
 
 chrome();
+// An integrating platform opens the console for a signed-in administrator with #staff=<token>.
+const handoff = location.hash.startsWith("#staff=") ? new URLSearchParams(location.hash.slice(1)).get("staff") : null;
+if (handoff) {
+  history.replaceState(null, "", location.pathname + location.search);
+  storage.set(handoff);
+}
 const saved = storage.get();
 if (saved) void start(saved);
 else { screen = "login"; show(); }

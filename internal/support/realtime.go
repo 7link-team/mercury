@@ -182,7 +182,7 @@ func (s *Service) realtimeUsers(ctx context.Context, caller actor) (RealtimeUser
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.role, COALESCE(sa.login_name, ''), ri.kind, ri.shop, ri.display_name
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, a.role, COALESCE(sa.display_name, sa.login_name, ''), ri.kind, ri.shop, ri.display_name, ri.kind_label
 		FROM actors AS a
 		LEFT JOIN staff_accounts AS sa ON sa.tenant_id = a.tenant_id AND sa.actor_id = a.id
 		LEFT JOIN requester_identities AS ri ON ri.tenant_id = a.tenant_id AND ri.actor_id = a.id
@@ -194,12 +194,12 @@ func (s *Service) realtimeUsers(ctx context.Context, caller actor) (RealtimeUser
 	known := map[guid.ID]OnlineUser{}
 	for rows.Next() {
 		var user OnlineUser
-		var kind, shop, name sql.NullString
-		if err := rows.Scan(&user.ID, &user.Role, &user.Name, &kind, &shop, &name); err != nil {
+		var kind, shop, name, label sql.NullString
+		if err := rows.Scan(&user.ID, &user.Role, &user.Name, &kind, &shop, &name, &label); err != nil {
 			return RealtimeUsers{}, err
 		}
 		if kind.Valid {
-			user.Requester = &RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String}
+			user.Requester = &RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String, Label: label.String}
 		}
 		known[user.ID] = user
 	}

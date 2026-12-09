@@ -1,5 +1,5 @@
 import { initBusinessHours } from "./business-hours";
-import { APIError, type Queue, type SupportClient } from "./sdk";
+import { APIError, type Queue, type SupportClient, staffName } from "./sdk";
 
 const copy = {
   "zh-CN": { manage:"管理队列", slaQueue:"SLA 适用队列", firstResponse:"首次响应时限（分钟）", slaMinutes:"解决时限（分钟）", slaHelp:"输入 0 可停用。首次响应时限用于新会话，解决时限用于新工单。", slaSave:"保存 SLA", slaEscalate:"自动升级超时会话和工单", name:"队列名称", create:"新增队列", queue:"客服队列", agent:"坐席成员", add:"加入队列", remove:"移出队列", default:"默认队列", saved:"已保存", busy:"请先处理该坐席在本队列的进行中会话。", failure:"操作失败，请重试。" },
@@ -69,7 +69,7 @@ export function initQueues() {
     if (client !== active || queueSelect.value !== id) return;
     list.replaceChildren(...members.map((member) => {
       const row = document.createElement("li");
-      row.textContent = member.login;
+      row.textContent = staffName(member);
       return row;
     }));
   }
@@ -101,7 +101,7 @@ export function initQueues() {
     void loadPolicy(active);
     const agents = await pages((after) => active.staffMembers(after), (member) => member.login);
     if (client !== active) return;
-    agentSelect.replaceChildren(...agents.filter((member) => member.enabled).map((member) => new Option(member.login, member.id)));
+    agentSelect.replaceChildren(...agents.filter((member) => member.enabled).map((member) => new Option(staffName(member), member.id)));
     await loadMembers(active);
   }
 

@@ -19,8 +19,8 @@ func registerCalls(api huma.API, s *Service) {
 		if err != nil {
 			return Capabilities{}, err
 		}
-		_, linked, err := s.platformLinkFor(ctx, caller)
-		return Capabilities{Voice: enabled, Attachments: s.attachments != nil, PlatformSupport: linked}, err
+		link, linked, err := s.platformLinkFor(ctx, caller)
+		return Capabilities{Voice: enabled, Attachments: s.attachments != nil, PlatformSupport: linked, PlatformName: link.name}, err
 	})
 	secured(api, "GET", "/v1/calls", "listActiveCalls", func(ctx context.Context, caller actor, _ *struct{}) ([]Call, error) {
 		return s.activeCalls(ctx, caller)

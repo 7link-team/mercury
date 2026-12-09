@@ -39,7 +39,7 @@ const content: HelpContent = {
               ["商家成员", "代表店铺联系平台的店铺成员", "使用商家请求方会话的客服应用，或商家工作台中的“联系平台客服”"],
               ["坐席", "租户中负责答复会话的员工", "客服应用中的坐席工作台"],
               ["租户管理员", "租户的管理员", "工作台（员工、队列、班次、并发容量）以及本租户的运营控制台"],
-              ["平台运营人员", [c("IM_OPERATOR_TENANT"), " 所指定租户的管理员"], "覆盖所有租户的运营控制台、平台总览和运行时设置"],
+              ["平台运营人员", ["平台创建的顶级组织的管理员（或 ", c("IM_OPERATOR_TENANT"), " 所指定租户的管理员）"], "覆盖所有租户的运营控制台、平台总览和运行时设置"],
             ] },
           ],
         },
@@ -52,7 +52,7 @@ const content: HelpContent = {
               [b("平台租户"), "——由平台自己的团队值守。用户和商家在这里咨询平台。"],
               [b("店铺（商家）客服租户"), "——每个商家一个。向店铺咨询的用户在这里与店铺自己的坐席沟通。"],
             ] },
-            { type: "note", tone: "note", text: ["每个租户在 ", c("IM_REQUESTER_CONFIG"), " 中有自己的接入密钥。商家租户可以关联到一个平台租户，这样其坐席就能在工作台中联系平台客服。"] },
+            { type: "note", tone: "note", text: "组织构成一棵层级不限的树：平台、商家、代理、物业管理处，或你命名的任何类型。平台签发的断言第一次提到它们时自动创建；有上级的组织，其坐席可以在工作台中联系上级。" },
           ],
         },
       ],
@@ -122,7 +122,7 @@ const content: HelpContent = {
         { type: "flow", label: "请求方会话流程", steps: [
           { title: "平台用户", detail: "登录你的平台" },
           { title: "Spring Boot 后端", detail: "完成认证并校验目标租户的权限" },
-          { title: "POST requester-sessions", detail: "携带租户密钥" },
+          { title: "POST platform/sessions", detail: "携带签名断言" },
           { title: "令牌", detail: "有效期一小时" },
           { title: "客户端", detail: "#requester=<token> 或 SDK" },
           { title: "会话", detail: "位于店铺租户或平台租户中" },
@@ -284,7 +284,7 @@ const content: HelpContent = {
           id: "admin-bootstrap",
           title: "首位管理员",
           blocks: [
-            { type: "p", text: ["将 ", c("IM_BOOTSTRAP_PASSWORD"), " 设置为至少 12 字节的初始密码，并创建租户的首位管理员。每个租户只能初始化一次管理员。"] },
+            { type: "p", text: ["接入平台时，管理员来自平台：发送 role 为 admin 的员工断言即可。不接平台时，首次启动后打开控制台，会出现一次性表单，用来创建组织和第一位管理员，需要填写服务器日志里的初始化码。脚本化安装可将 ", c("IM_BOOTSTRAP_PASSWORD"), " 设为至少 12 字节的初始密码，并执行下面的命令。"] },
             { type: "code", sample: s.bootstrapAdmin },
           ],
         },
@@ -327,7 +327,7 @@ const content: HelpContent = {
           blocks: [
             { type: "table", head: ["角色", "访问权限"], rows: [
               ["租户管理员", "本租户的实时看板和队列设置"],
-              [["平台运营人员（", c("IM_OPERATOR_TENANT"), " 的管理员）"], "任一租户或全部租户、平台总览、运行时设置和变更历史"],
+              [["平台运营人员（顶级组织或 ", c("IM_OPERATOR_TENANT"), " 的管理员）"], "任一租户或全部租户、平台总览、运行时设置和变更历史"],
               ["其他员工和请求方", "无权访问"],
             ] },
           ],
@@ -404,35 +404,37 @@ const content: HelpContent = {
       id: "spring-boot",
       title: "Spring Boot 接入指南",
       intro: [
-        { type: "p", text: ["本指南使用 ", c("RestClient"), " 将 Spring Boot 3 后端（Java 17+）接入 Mercury。只有接入接口由你的服务端调用；浏览器和应用使用令牌。完整接口约定见 ", a("API 参考", "/docs"), "。"] },
+        { type: "p", text: ["本指南把 Spring Boot 3 后端（Java 17+）接入 Mercury。后端每次调用都用自己的私钥签一个短时断言，Mercury 用你的公钥验证。商家、队列、员工都不需要逐个登记：断言第一次提到它们时自动创建。完整接口见 ", a("API 参考", "/docs"), "。"] },
       ],
       sections: [
         {
           id: "spring-prerequisites",
-          title: "前提条件",
+          title: "准备",
           blocks: [
             { type: "list", items: [
-              "你的后端为其签发会话的每个租户的标识（平台租户和每个店铺租户）。",
-              ["在 ", c("IM_REQUESTER_CONFIG"), " 文件中为每个租户配置一个至少 32 个字符（不含空白字符）的随机密钥，并以相同方式挂载到每个 Go 副本。"],
-              "要绑定会话的命名队列的 ID（可在管理队列中查看）。",
-              "将密钥保存在密钥管理系统中，并以环境变量注入。切勿将其发送到浏览器或应用。",
+              "一对 RSA 密钥（2048 位或以上），保存在密钥管理系统中。只有你的后端持有私钥。",
+              ["后端提供一个公开地址，以 JWKS 格式发布公钥；在每个 Mercury 副本上把 ", c("IM_PLATFORM_JWKS_URL"), " 设为这个地址。服务端只需要这一项。"],
+              "组织 ID：文本形式的雪花 ID 可以直接用。商家、代理、物业管理处和队列都不需要预先登记。",
             ] },
-            { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
+            { type: "code", sample: s.platformEnv, caption: "Mercury" },
           ],
         },
         {
           id: "spring-config",
-          title: "配置",
+          title: "配置与密钥",
           blocks: [
+            { type: "p", text: ["下面的依赖带来 Nimbus JOSE + JWT，Spring Security 的 OAuth2 也用它。", c("SupportKeys"), " 加载私钥并发布公钥。"] },
+            { type: "code", sample: s.pomDependency, caption: "pom.xml" },
             { type: "code", sample: s.applicationYml, caption: "application.yml" },
             { type: "code", sample: s.supportProperties },
+            { type: "code", sample: s.supportKeys },
           ],
         },
         {
           id: "spring-client",
-          title: "会话客户端",
+          title: "断言客户端",
           blocks: [
-            { type: "p", text: ["请求体是请求方身份；响应是一个包含 ", c("token"), "、", c("actor_id"), " 和 ", c("expires_at"), "（一小时）的会话。"] },
+            { type: "p", text: ["每次调用都签一个新断言：", c("aud"), " 为 ", c("7link-im"), "，有效期不超过 5 分钟，", c("jti"), " 唯一且只被接受一次。", c("tenant"), " 写明组织及其上级，层级不限；", c("type"), " 是你自己的类型标签。"] },
             { type: "code", sample: s.supportModels },
             { type: "code", sample: s.supportClient },
           ],
@@ -442,45 +444,46 @@ const content: HelpContent = {
           title: "会话接口",
           blocks: [
             { type: "steps", items: [
-              "使用 Spring Security 认证当前用户。",
-              "确定目标：店铺的客服租户，或平台租户。",
-              "对于商家成员，校验其是否有权代表该店铺。",
-              "调用会话客户端，只返回令牌、过期时间和客服 URL。",
+              "用 Spring Security 认证当前用户。",
+              "确定组织：商家，或平台本身，并带上它的上级链。",
+              ["商家成员向平台咨询时，先检查其代表该商家的权限，再把商家放在 ", c("org"), " 中发送。"],
+              ["商家员工发送员工断言，带名称、", c("role"), "（", c("agent"), " 或 ", c("admin"), "）、", c("position"), " 和 ", c("queues"), "。账号、队列和成员关系随之生成。"],
+              "只返回令牌、过期时间和客服地址。",
             ] },
             { type: "code", sample: s.supportController },
           ],
         },
         {
           id: "spring-logout",
-          title: "退出登录时吊销",
+          title: "退出时撤销",
           blocks: [
             { type: "code", sample: s.logoutHandler },
-            { type: "note", tone: "note", text: ["吊销请求体只接受 ", c("kind"), "、", c("subject"), " 和 ", c("shop"), "。发送 ", c("queue_id"), " 会返回 400。停用账号或成员失去店铺访问权限时，也要调用吊销接口。"] },
+            { type: "note", tone: "note", text: ["", c("revoke"), " 断言带 ", c("target"), "（", c("requester"), " 或 ", c("staff"), "）、", c("sub"), "，商家成员代表商家时再带 ", c("org"), "。它会结束所有副本上的会话和连接。被撤销的员工保持停用，直到下一次 ", c("staff"), " 断言。商家退出时，发送 ", c("disabled"), " 为 true 的 ", c("tenant"), " 断言；它下面的组织一并停止，数据保留。"] },
           ],
         },
         {
           id: "spring-errors",
           title: "错误与重试",
           blocks: [
-            { type: "table", head: ["状态码", "含义", "处理方式"], rows: [
-              ["400", "请求体无效：字段长度、kind、为用户传了 shop、属性过多，或路由租户缺少 queue_id", "修正请求；不要重试"],
-              ["401", "密钥错误或缺失", "告警；检查密钥及其轮换情况"],
-              ["404", "租户标识或队列不存在", "修正配置"],
-              ["429", "触发限流", ["按退避策略重试，并遵守 ", c("Retry-After")]],
-              ["5xx", "服务不可用", "按退避策略最多重试 3 次"],
+            { type: "table", head: ["状态码", "含义", "处理"], rows: [
+              ["400", "声明无效：ID、标签或名称超出范围，队列太多，或上级链成环", "修正声明，不要重试"],
+              ["401", "签名错误、未知密钥、受众错误、已过期，或 jti 已用过", "检查时钟和密钥 ID，重新签发断言"],
+              ["403", "该组织或其上级已停用", "恢复之前不要重试"],
+              ["503", "Mercury 取不到你的 JWKS，且没有缓存的公钥", "退避重试，检查 JWKS 地址是否可达"],
+              ["5xx", "服务不可用", "最多重试 3 次，每次签发新断言"],
             ] },
-            { type: "p", text: "为同一身份再次开启会话是安全的：身份及其历史保持不变。" },
+            { type: "p", text: "同一个人重复开会话是安全的：身份和历史记录保持不变。" },
           ],
         },
         {
           id: "spring-rotation",
           title: "密钥轮换",
           blocks: [
-            { type: "p", text: "每个租户只有一个密钥；不支持同时使用两个密钥。" },
+            { type: "p", text: "轮换不需要重启任何一方。" },
             { type: "steps", items: [
-              ["生成新密钥，在每个 Go 副本上更新 ", c("IM_REQUESTER_CONFIG"), " 中该租户的条目，然后重启这些副本。"],
-              "在密钥管理系统中更新密钥，并发布你的后端。",
-              "在这两步之间，你的后端会收到 401。请在业务低峰期进行轮换；之前签发的令牌在过期前仍然有效。",
+              ["生成新密钥和新的 ", c("kid"), "，在 JWKS 中同时发布新旧两把公钥。"],
+              ["改用新密钥签名。Mercury 遇到未知 ", c("kid"), " 会重新获取 JWKS。"],
+              "5 分钟后旧密钥签的断言都已失效，从 JWKS 中删除旧公钥。",
             ] },
           ],
         },
@@ -488,19 +491,26 @@ const content: HelpContent = {
           id: "spring-client-side",
           title: "从客户端打开客服",
           blocks: [
-            { type: "p", text: ["最简单的客户端做法是在 URL 片段中携带令牌打开客服应用。片段不会发送到服务器，应用也会将其从地址栏中移除。"] },
+            { type: "p", text: ["最简单的方式是把令牌放在地址的片段里打开客服页面。片段不会发给服务器，页面会把它从地址栏移除。员工用 ", c("#staff="), " 打开工作台，管理员用 ", c("/console.html#staff="), " 打开控制台。"] },
             { type: "code", sample: s.frontendOpen },
-            { type: "p", text: ["也可以嵌入 Web SDK 并自行驱动会话。请通过你的网关从客服源站提供 ", c("/v1"), " 和 ", c("/connection"), "。"] },
+            { type: "p", text: ["也可以嵌入 Web SDK 自行驱动会话。请通过网关在客服域名下提供 ", c("/v1"), " 和 ", c("/connection"), "。"] },
             { type: "code", sample: s.sdkOpen },
-            { type: "p", text: "Android 和 iOS 客户端将会话传给 SDK 的认证方法，或通过 resumeRequester 校验令牌。" },
+            { type: "p", text: "Android 和 iOS 客户端把会话传给 SDK 的认证方法，或用 resumeRequester 校验令牌。" },
           ],
         },
         {
           id: "spring-curl",
-          title: "等效的 curl 命令",
+          title: "curl 示例",
           blocks: [
             { type: "code", sample: s.curlOpen },
             { type: "code", sample: s.sessionResponse, caption: "响应" },
+          ],
+        },
+        {
+          id: "spring-legacy",
+          title: "旧的租户密钥",
+          blocks: [
+            { type: "p", text: ["使用 ", c("IM_REQUESTER_CONFIG"), " 和 ", c("POST /v1/tenants/{slug}/requester-sessions"), " 的部署继续可用，两种方式可以服务同一个租户。新的接入请使用断言：没有逐个商家的密钥、文件或重启。"] },
           ],
         },
       ],
@@ -523,7 +533,7 @@ const content: HelpContent = {
               ["Android", "顾客、商家、坐席", ["Kotlin SDK（AAR）"], "WebSocket（Protobuf）", "FCM"],
               ["iOS", "顾客、商家、坐席", ["Swift Package ", c("SevenLinkSupport")], "WebSocket（Protobuf）", "APNs、PushKit 来电"],
               ["桌面（Windows、macOS、Linux）", "坐席", ["Electron 外壳加载 Web 工作台"], "同 Web", "—"],
-              ["你的后端", "—", ["REST + 租户密钥，见 Spring Boot 接入指南"], "—", "—"],
+              ["你的后端", "—", ["REST + 签名断言，见 Spring Boot 接入指南"], "—", "—"],
             ] },
           ],
         },
@@ -615,7 +625,7 @@ const content: HelpContent = {
           id: "channels-calls",
           title: "语音通话",
           blocks: [
-            { type: "p", text: ["将 ", c("IM_RTC_CONFIG"), " 设置为 RTC 配置文件的路径，即可按租户启用语音。可用的媒体服务商为 Agora。所有副本使用同一份文件，并保留旧的服务商版本，直到其通话结束。"] },
+            { type: "p", text: ["设置 ", c("IM_AGORA_APP_ID"), " 和 ", c("IM_AGORA_APP_CERTIFICATE"), " 即可为所有租户启用语音。需要多个服务商或版本时，改为把 ", c("IM_RTC_CONFIG"), " 设为 RTC 配置文件的路径；所有副本使用同一份文件，并保留旧的服务商版本，直到其通话结束。"] },
             { type: "code", sample: s.rtcConfig },
             { type: "p", text: "来电最多振铃 45 秒，接通的通话最长可持续两小时，加入凭证最长有效两分钟。没有语音时，文字聊天和工单照常可用。" },
           ],
@@ -668,8 +678,8 @@ const content: HelpContent = {
           title: "常见问题",
           blocks: [
             { type: "table", head: ["现象", "原因与解决方法"], rows: [
-              ["启动时提示“MySQL migration N is pending, run 7link-im migrate”", "数据库版本落后于当前发布版本。先执行迁移，再启动副本。"],
-              [[c("requester-sessions"), " 返回 401"], ["Bearer 密钥与 ", c("IM_REQUESTER_CONFIG"), " 中该租户的条目不匹配，或其中缺少该租户。请检查每个副本以及你的密钥管理系统。"]],
+              ["启动时 “migrate database” 失败", ["每个副本启动时会执行待处理的迁移。如果数据库账号没有改表权限，请设置 ", c("IM_AUTO_MIGRATE=off"), "，并用有权限的账号执行 ", c("7link-im migrate"), "。"]],
+              [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
               ["创建会话时返回 403", ["会话已绑定某个队列，而请求指定了另一个 ", c("queue_id"), "。请省略该字段或使用已绑定的队列。"]],
               ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。没有 Redis 就没有实时、在线状态、已放弃判定和在线用户数据。"]],
               [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],

@@ -1,4 +1,4 @@
-import type { ConsoleLive, ConsoleTrendRange, ConsoleTrends, SupportClient } from "../sdk";
+import { type ConsoleChild, type ConsoleLive, type ConsoleTrendRange, type ConsoleTrends, type SupportClient, staffName } from "../sdk";
 import { alarmPanel, liveAlarms } from "./alarms";
 import { barChart, lineChart, sparkline } from "./chart";
 import {
@@ -8,8 +8,12 @@ import {
 type Agent = ConsoleLive["agents"]["list"][number];
 type Queue = ConsoleLive["conversations"]["queues"][number];
 
-/** The live dashboard. Operators pick a tenant or "*"; tenant admins always see their own tenant. */
-export function liveView(client: SupportClient, operator: boolean, own: { slug: string; name: string }, deny: (cause: unknown) => boolean): View {
+/**
+ * The live dashboard. Operators pick any tenant or "*"; administrators of a
+ * parent organization pick their own tenant or a direct child.
+ */
+export function liveView(client: SupportClient, operator: boolean, own: { slug: string; name: string }, deny: (cause: unknown) => boolean,
+  children: ConsoleChild[] = []): View {
   const element = h("div", { class: "view" });
   const freshness = new Freshness();
   let data: ConsoleLive | undefined;
@@ -23,13 +27,15 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
 
   function picker() {
     const input = h("input", { id: "live-tenant", name: "tenant", list: "live-tenants", maxlength: 63, autocomplete: "off", value: tenant, placeholder: own.slug }) as HTMLInputElement;
-    const list = h("datalist", { id: "live-tenants" }, h("option", { value: "*" }, t("allTenants")), h("option", { value: own.slug }, t("ownTenant") + " · " + own.name));
+    const list = h("datalist", { id: "live-tenants" }, operator ? h("option", { value: "*" }, t("allTenants")) : null,
+      h("option", { value: own.slug }, t("ownTenant") + " · " + own.name),
+      ...children.map(child => h("option", { value: child.slug }, child.name)));
     const form = h("form", { class: "toolbar", role: "search" },
       h("label", { for: "live-tenant" }, t("pickTenant")), input, list,
       h("button", { type: "submit" }, t("show")),
-      h("button", { type: "button", class: "outline", "data-all": "" }, t("allTenants")));
+      operator ? h("button", { type: "button", class: "outline", "data-all": "" }, t("allTenants")) : null);
     form.addEventListener("submit", event => { event.preventDefault(); choose(input.value.trim()); });
-    form.querySelector("[data-all]")!.addEventListener("click", () => choose("*"));
+    form.querySelector("[data-all]")?.addEventListener("click", () => choose("*"));
     return form;
   }
 
@@ -48,7 +54,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
 
   /** Rebuilds the heading and picker; used on start and after a language change. */
   function render() {
-    element.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, t("navLive")), operator ? picker() : ""), body);
+    element.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, t("navLive")), operator || children.length ? picker() : ""), body);
     update();
   }
 
@@ -121,7 +127,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
           { label: t("active"), value: q => num(q.active), numeric: true },
         ], queues) : notice(t("noQueues"))),
         h("div", { class: "block" }, h("h3", {}, t("agents")), agents.length ? table<Agent>(t("agents"), [
-          { label: t("agent"), value: x => x.login || x.id, primary: true },
+          { label: t("agent"), value: x => staffName(x), primary: true },
           { label: t("connected"), value: x => status(x.connected, t("yes"), t("no")) },
           { label: t("accepting"), value: x => status(x.accepting, t("yes"), t("no")) },
           { label: t("active"), value: x => h("span", { class: "cell-meter" }, num(x.active) + " / " + num(x.capacity), meter(x.capacity ? x.active / x.capacity : 0, t("load"))), numeric: true },

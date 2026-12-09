@@ -218,17 +218,20 @@ func (s *Service) acceptInvite(ctx context.Context, token, password string) erro
 }
 
 type StaffMember struct {
-	ID      guid.ID `json:"id"`
-	Login   string  `json:"login"`
-	Admin   bool    `json:"admin"`
-	Enabled bool    `json:"enabled"`
+	ID    guid.ID `json:"id"`
+	Login string  `json:"login"`
+	// Name is the display name, or the login when none is set.
+	Name     string `json:"name"`
+	Position string `json:"position,omitempty"`
+	Admin    bool   `json:"admin"`
+	Enabled  bool   `json:"enabled"`
 }
 
 func (s *Service) staffMembers(ctx context.Context, caller actor, after string) ([]StaffMember, error) {
 	if !caller.admin {
 		return nil, ErrForbidden
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, a.is_admin, a.enabled
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, ''), a.is_admin, a.enabled
 		FROM staff_accounts AS sa JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
 		WHERE sa.tenant_id = ? AND sa.login_name > ? ORDER BY sa.login_name LIMIT 100`, caller.tenantID, after)
 	if err != nil {
@@ -238,7 +241,7 @@ func (s *Service) staffMembers(ctx context.Context, caller actor, after string) 
 	members := make([]StaffMember, 0)
 	for rows.Next() {
 		var member StaffMember
-		if err := rows.Scan(&member.ID, &member.Login, &member.Admin, &member.Enabled); err != nil {
+		if err := rows.Scan(&member.ID, &member.Login, &member.Name, &member.Position, &member.Admin, &member.Enabled); err != nil {
 			return nil, err
 		}
 		members = append(members, member)
@@ -264,6 +267,16 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) er
 	if admin {
 		return ErrForbidden
 	}
+	if err := s.deactivateAgent(ctx, tx, caller, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// deactivateAgent disables an agent, ends its sessions, calls and queue
+// memberships, and puts its open conversations back in the queue. The caller
+// commits; caller.id is recorded as the actor (0 for the platform).
+func (s *Service) deactivateAgent(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE actors SET enabled = FALSE WHERE tenant_id = ? AND id = ?`, caller.tenantID, id); err != nil {
 		return err
 	}
@@ -303,7 +316,7 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) er
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Service) logout(ctx context.Context, caller actor) error {

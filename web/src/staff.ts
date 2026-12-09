@@ -1,4 +1,4 @@
-import { APIError, SupportClient, type RealtimeUsers, type StaffMember } from "./sdk";
+import { APIError, SupportClient, type RealtimeUsers, type StaffMember, staffName } from "./sdk";
 
 const strings = {
   "zh-CN": {
@@ -70,14 +70,14 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
     list.replaceChildren(...people.map((member) => {
       const line = document.createElement("li");
       const name = document.createElement("span");
-      name.textContent = member.login + (member.admin ? " · " + t.admin : member.enabled ? "" : " · " + t.disabled);
+      name.textContent = staffName(member) + (member.admin ? " · " + t.admin : member.enabled ? "" : " · " + t.disabled);
       line.append(name);
       if (member.enabled && !member.admin) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "outline";
         button.textContent = t.disable;
-        button.setAttribute("aria-label", t.disable + " " + member.login);
+        button.setAttribute("aria-label", t.disable + " " + staffName(member));
         button.onclick = async () => {
           const active = client;
           if (!active || !window.confirm(locale().confirm)) return;
@@ -104,7 +104,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       + (snapshot.truncated ? " " + t.truncated : "") : t.onlineNone;
     onlineList.replaceChildren(...snapshot.users.map((user) => {
       const line = document.createElement("li");
-      const role = user.role === "agent" ? t.agent : !user.requester ? t.guest : user.requester.kind === "merchant" ? t.merchant : t.customer;
+      const role = user.role === "agent" ? t.agent : !user.requester ? t.guest : user.requester.label ? user.requester.label : user.requester.kind === "merchant" ? t.merchant : t.customer;
       const label = user.requester ? [user.requester.shop, user.requester.name].filter(Boolean).join(" · ") : user.name;
       line.textContent = [role, label || user.id].join(" · ") + " — " + t.connectionCount.replace("{count}", String(user.connections));
       return line;

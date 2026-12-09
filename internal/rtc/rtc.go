@@ -32,6 +32,8 @@ type Adapter interface {
 type Registry struct {
 	providers map[Ref]Adapter
 	tenants   map[string]Ref
+	// fallback serves every tenant not listed in tenants, when set.
+	fallback *Ref
 }
 
 func NewRegistry(providers map[Ref]Adapter, tenants map[string]Ref) (*Registry, error) {
@@ -53,6 +55,9 @@ func NewRegistry(providers map[Ref]Adapter, tenants map[string]Ref) (*Registry, 
 
 func (r *Registry) Select(tenant string) (Ref, bool) {
 	ref, ok := r.tenants[tenant]
+	if !ok && r.fallback != nil {
+		return *r.fallback, true
+	}
 	return ref, ok
 }
 

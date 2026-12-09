@@ -1,4 +1,4 @@
-import { APIError, type SupportClient, type Ticket, type TicketPriority, type TicketWorkAction } from "./sdk";
+import { APIError, type SupportClient, type Ticket, type TicketPriority, type TicketWorkAction, staffName } from "./sdk";
 
 const priorities: TicketPriority[] = ["low", "normal", "high", "urgent"];
 const messages = {
@@ -55,8 +55,8 @@ export function initTicketWork(
       const addTargets = (items: typeof targets) => {
         for (const target of items) {
           const existing = Array.from(assignee.options).find(option => option.value === target.id);
-          if (existing) existing.textContent = target.login;
-          else assignee.add(new Option(target.login, target.id));
+          if (existing) existing.textContent = staffName(target);
+          else assignee.add(new Option(staffName(target), target.id));
         }
       };
       assignee.add(new Option(text.unassigned, ""));

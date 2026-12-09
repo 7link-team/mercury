@@ -143,7 +143,7 @@ export class VisitorPanel {
       rows.push(term, detail);
     };
     const requester = context.requester;
-    const kind = requester.kind === "guest" ? copy.guest : requester.kind === "merchant" ? copy.merchant : copy.customer;
+    const kind = requester.label ? requester.label : requester.kind === "guest" ? copy.guest : requester.kind === "merchant" ? copy.merchant : copy.customer;
     row(copy.identity, [kind, requester.shop, requester.name].filter(Boolean).join(" · ") + (requester.kind === "guest" ? "" : " — " + copy.signedIn));
     if (context.contact) {
       const { name, email, phone, note } = context.contact;

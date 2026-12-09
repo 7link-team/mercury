@@ -1,7 +1,13 @@
 import { Centrifuge } from "centrifuge";
 
 export interface Session { token: string; actor_id: string; expires_at: string }
-export interface StaffMember { id: string; login: string; admin: boolean; enabled: boolean }
+export interface StaffMember { id: string; login: string; name?: string; position?: string; admin: boolean; enabled: boolean }
+
+/** A staff member as shown to people: display name, then position. */
+export interface StaffRef { id: string; login: string; name?: string; position?: string }
+export function staffName(member: StaffRef) {
+  return (member.name || member.login || member.id) + (member.position ? " · " + member.position : "");
+}
 export interface Invitation { token: string; expires_at: string }
 export interface Article { id: string; title: string; body?: string; revision: number; published: boolean }
 export interface OperationsReport {
@@ -44,7 +50,8 @@ export interface Conversation {
   /** Set when the requester left a message instead of waiting. */
   left_message_at?: string;
 }
-export interface RequesterProfile { kind: "guest" | "customer" | "merchant"; shop?: string; name?: string }
+/** `label` is the platform's own requester type, such as "resident", shown as given. */
+export interface RequesterProfile { kind: "guest" | "customer" | "merchant"; shop?: string; name?: string; label?: string }
 export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA; requester?: RequesterProfile }
 /** partial is true when a body search ran out of time and only subjects were matched. */
 export interface InboxPage { items: InboxItem[]; next_cursor?: string; partial?: boolean }
@@ -109,7 +116,7 @@ export interface ConsoleLive {
   };
   agents: {
     enabled: number; connected: number; accepting: number; active_conversations: number; capacity: number;
-    list: { id: string; login: string; connected: boolean; accepting: boolean; active: number; capacity: number }[];
+    list: { id: string; login: string; name?: string; position?: string; connected: boolean; accepting: boolean; active: number; capacity: number }[];
   };
   /** Absent without Redis. `partial` is set when a replica did not answer the survey. */
   users?: { connections: number; online: number; agents: number; customers: number; merchants: number; guests: number; partial?: boolean };
@@ -120,6 +127,9 @@ export type ConsoleTrendRange = "1h" | "6h" | "24h";
 /** One chart bucket. Gauges average the sampled minutes; `sampled` is false for a gap. */
 export interface ConsoleTrendPoint { at: string; sampled: boolean; waiting: number; active: number; online: number; agents: number; messages: number }
 export interface ConsoleTrends { range: ConsoleTrendRange; step_seconds: number; points: ConsoleTrendPoint[] }
+/** An organization directly under the caller's tenant. */
+export interface ConsoleChild { slug: string; name: string; kind?: string }
+
 export interface ConsoleOverview {
   generated_at: string;
   totals: { tenants: number; waiting: number; active: number; connections: number; online: number; messages_per_second: number };
@@ -268,6 +278,13 @@ export class SupportClient {
   /** Opens a platform support session for an agent of a linked merchant tenant. */
   openPlatformSupport() { return this.request<Session>("POST", "/v1/platform-support/sessions"); }
 
+  /** Whether this request may use the one-time setup form. */
+  setupState() { return this.request<{ available: boolean; code_required?: boolean }>("GET", "/v1/setup"); }
+  /** Creates the first organization and administrator and signs in. `code` is needed away from the server. */
+  setupFirstAdmin(form: { name: string; slug: string; login: string; password: string; code?: string }) {
+    return this.request<Session>("POST", "/v1/setup", form);
+  }
+
   staffLogin(tenant: string, login: string, password: string) {
     return this.request<Session>("POST", "/v1/staff/login", { tenant, login, password });
   }
@@ -313,7 +330,7 @@ export class SupportClient {
   }
 
   ticketAssignees(id: string, after = "") {
-    return this.request<{ id: string; login: string }[]>("GET", "/v1/tickets/" + encodeURIComponent(id) +
+    return this.request<StaffRef[]>("GET", "/v1/tickets/" + encodeURIComponent(id) +
       "/assignees?" + new URLSearchParams({ after }));
   }
 
@@ -395,7 +412,7 @@ export class SupportClient {
   }
 
   queueMembers(queue: string, after = "") {
-    return this.request<{ id: string; login: string }[]>("GET", "/v1/queues/" + encodeURIComponent(queue) + "/members?after=" + encodeURIComponent(after));
+    return this.request<StaffRef[]>("GET", "/v1/queues/" + encodeURIComponent(queue) + "/members?after=" + encodeURIComponent(after));
   }
 
   create(subject: string, key: string, queueID = "", context?: ClientContext) {
@@ -425,6 +442,11 @@ export class SupportClient {
     const query = new URLSearchParams({ range });
     if (tenant) query.set("tenant", tenant);
     return this.request<ConsoleTrends>("GET", "/v1/console/trends?" + query);
+  }
+
+  /** Organizations directly under the caller's tenant; `q` filters by slug prefix. Tenant admins only. */
+  consoleChildren(q = "") {
+    return this.request<ConsoleChild[]>("GET", "/v1/console/children" + (q ? "?q=" + encodeURIComponent(q) : ""));
   }
 
   /** Platform overview for operators; `q` filters tenants by slug prefix. */
@@ -457,7 +479,7 @@ export class SupportClient {
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
 
   transferTargets(after = "", roomID = "") {
-    return this.request<{ id: string; login: string }[]>("GET", "/v1/conversations/transfer-targets?after=" + encodeURIComponent(after) + "&conversation_id=" + encodeURIComponent(roomID));
+    return this.request<StaffRef[]>("GET", "/v1/conversations/transfer-targets?after=" + encodeURIComponent(after) + "&conversation_id=" + encodeURIComponent(roomID));
   }
 
   transfer(id: string, agentID: string) {
@@ -474,7 +496,7 @@ export class SupportClient {
     return this.request<Message[]>("GET", this.room(id) + "/messages?limit=100&after=" + after);
   }
 
-  capabilities() { return this.request<{ voice: boolean; attachments: boolean; platform_support?: boolean }>("GET", "/v1/capabilities"); }
+  capabilities() { return this.request<{ voice: boolean; attachments: boolean; platform_support?: boolean; platform_name?: string }>("GET", "/v1/capabilities"); }
 
   async sendAttachment(id: string, content: Blob, name: string, kind: Attachment["kind"], key: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ name, kind });

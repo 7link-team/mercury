@@ -443,6 +443,9 @@
           "attachments": {
             "type": "boolean"
           },
+          "platform_name": {
+            "type": "string"
+          },
           "platform_support": {
             "type": "boolean"
           },
@@ -531,6 +534,25 @@
         "required": [
           "revision",
           "status"
+        ],
+        "type": "object"
+      },
+      "ChildTenant": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name"
         ],
         "type": "object"
       },
@@ -1295,11 +1317,18 @@
           },
           "login": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string"
           }
         },
         "required": [
           "id",
           "login",
+          "name",
           "connected",
           "accepting",
           "active",
@@ -1938,6 +1967,20 @@
         ],
         "type": "object"
       },
+      "PlatformInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "assertion": {
+            "maxLength": 16384,
+            "minLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assertion"
+        ],
+        "type": "object"
+      },
       "PlatformOverview": {
         "additionalProperties": false,
         "properties": {
@@ -2360,6 +2403,9 @@
             ],
             "type": "string"
           },
+          "label": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -2421,6 +2467,9 @@
               "customer",
               "merchant"
             ],
+            "type": "string"
+          },
+          "label": {
             "type": "string"
           },
           "name": {
@@ -2702,6 +2751,53 @@
         ],
         "type": "object"
       },
+      "SetupRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 12,
+            "type": "string"
+          },
+          "login": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "slug": {
+            "maxLength": 63,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "slug",
+          "login",
+          "password"
+        ],
+        "type": "object"
+      },
+      "SetupState": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "code_required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
       "StaffMember": {
         "additionalProperties": false,
         "properties": {
@@ -2720,11 +2816,18 @@
           },
           "login": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string"
           }
         },
         "required": [
           "id",
           "login",
+          "name",
           "admin",
           "enabled"
         ],
@@ -2986,11 +3089,18 @@
           },
           "login": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "login"
+          "login",
+          "name"
         ],
         "type": "object"
       },
@@ -3105,7 +3215,7 @@
     }
   },
   "info": {
-    "description": "The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.\n\n## Integrating a B2B2C platform\n\n1. A user signs in to your platform (for example a Spring Boot backend). Your backend decides the destination: a shop's support tenant for a customer asking a shop, or the platform tenant for customers and merchant members asking the platform. For a merchant member, check their right to represent the shop first.\n2. Your backend calls **POST /v1/tenants/{slug}/requester-sessions** with the tenant secret from `IM_REQUESTER_CONFIG` as the bearer credential. The response holds a one-hour session token.\n3. Return only the token to the browser or app. Open the support page with `#requester=\u003ctoken\u003e` in the URL fragment, or pass the token to the Web, Android or iOS SDK. Clients then use the bearer scheme for every other operation.\n4. Request a new session before `expires_at`; the same tenant, kind, subject and shop keep the same requester and history. On sign-out, call **POST /v1/tenants/{slug}/requester-sessions/revoke**.\n\nKeep the tenant secret on the server. The step-by-step guide with Spring Boot code is in the help center at [/help.html#spring-boot](/help.html#spring-boot).",
+    "description": "The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.\n\n## Integrating a B2B2C platform\n\n1. Publish your platform's public keys as a JWKS document and set `IM_PLATFORM_JWKS_URL` to its address. Nothing else is configured per merchant.\n2. When a user signs in to your platform, your backend signs a short-lived assertion with its private key (RS256, ES256 or EdDSA; `aud` `7link-im`, at most 5 minutes, a unique `jti`). It names the organization with its parents, the person, and optionally a queue by name.\n3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, their parents, the queue and the person are created on first use. The response holds the session token: one hour for requesters, eight hours for staff.\n4. Return only the token to the browser or app. Open the support page with `#requester=\u003ctoken\u003e` (staff: `#staff=\u003ctoken\u003e`), or pass it to the Web, Android or iOS SDK. On sign-out, post a `revoke` assertion to **POST /v1/platform/revocations**.\n\nIM holds only your public keys. The step-by-step guide with Spring Boot code is in the help center at [/help.html#spring-boot](/help.html#spring-boot). The older per-tenant secrets of `IM_REQUESTER_CONFIG` and **POST /v1/tenants/{slug}/requester-sessions** keep working.",
     "title": "7link-IM API",
     "version": "0.0.0"
   },
@@ -3406,6 +3516,128 @@
         ],
         "tags": [
           "Realtime and devices"
+        ]
+      }
+    },
+    "/v1/console/children": {
+      "get": {
+        "operationId": "listConsoleChildren",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChildTenant"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
         ]
       }
     },
@@ -8170,6 +8402,361 @@
         ]
       }
     },
+    "/v1/platform/revocations": {
+      "post": {
+        "description": "`act` `revoke` with `target` `requester` (`sub`, and `org` when the person spoke for one) or `staff` (`sub`). Ends the sessions and realtime connections; a staff member is disabled until the next `staff` assertion. Unknown organizations and people are ignored.",
+        "operationId": "revokePlatformIdentity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Revoke a requester or staff member",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Spring Boot",
+            "lang": "Java",
+            "source": "// Call from a Spring Security LogoutHandler, or when an account or staff member is removed.\npublic void revoke(String target, String subject, Map\u003cString, Object\u003e tenant) throws JOSEException {\n    String token = assertion(Map.of(\"act\", \"revoke\", \"target\", target, \"sub\", subject, \"tenant\", tenant));\n    restClient.post().uri(\"/v1/platform/revocations\")\n            .contentType(MediaType.APPLICATION_JSON)\n            .body(Map.of(\"assertion\", token))\n            .retrieve()\n            .toBodilessEntity();\n}"
+          },
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "curl -X POST https://support.example.com/v1/platform/revocations \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/sessions": {
+      "post": {
+        "description": "The assertion is a JWT signed with the platform's private key and verified with the keys at `IM_PLATFORM_JWKS_URL`. Every assertion carries `aud` `7link-im`, `iat`, `exp` (at most 300 seconds later), a unique `jti` (8–128 characters, accepted once) and `tenant` `{id, name, type, parent}`, where `parent` has the same shape to any depth. Missing organizations are created. `act` `requester` takes `sub`, `kind` (a label such as `resident`), `name`, `org` (the organization the person speaks for), `attributes` and `queue` (a name; created if missing), and returns a one-hour session. `act` `staff` takes `sub`, `name`, `role` (`agent` or `admin`), `position` and `queues` (names; when present, the memberships become exactly this list), and returns an eight-hour staff session. A disabled organization or ancestor is refused with 403.",
+        "operationId": "openPlatformSession",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "assertion": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIn0.eyJhY3QiOiJyZXF1ZXN0ZXIiLCJ0ZW5hbnQiOnsiaWQiOiIxNzg5In19.c2lnbmF0dXJl"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Open a session from a platform assertion",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Spring Boot",
+            "lang": "Java",
+            "source": "// Spring Boot 3 with com.nimbusds:nimbus-jose-jwt (shipped with spring-boot-starter-oauth2-resource-server).\n// signingKey is your RSA key pair; publish signingKey.toPublicJWK() as the JWKS document:\n//   @GetMapping(\"/.well-known/jwks.json\") Map\u003cString, Object\u003e jwks() { return new JWKSet(signingKey.toPublicJWK()).toJSONObject(); }\npublic String assertion(Map\u003cString, Object\u003e claims) throws JOSEException {\n    Instant now = Instant.now();\n    JWTClaimsSet.Builder body = new JWTClaimsSet.Builder()\n            .audience(\"7link-im\")\n            .issueTime(Date.from(now))\n            .expirationTime(Date.from(now.plusSeconds(60)))\n            .jwtID(UUID.randomUUID().toString());\n    claims.forEach(body::claim);\n    SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), body.build());\n    jwt.sign(new RSASSASigner(signingKey));\n    return jwt.serialize();\n}\n\npublic SupportSession openSession(Member member, Shop shop) throws JOSEException {\n    Map\u003cString, Object\u003e tenant = Map.of(\"id\", shop.id().toString(), \"name\", shop.name(), \"type\", \"merchant\",\n            \"parent\", Map.of(\"id\", \"mall\", \"name\", \"Mall\", \"type\", \"platform\"));\n    String token = assertion(Map.of(\"act\", \"requester\", \"tenant\", tenant,\n            \"sub\", member.id().toString(), \"kind\", \"customer\", \"name\", member.nickname(), \"queue\", \"After-sales\"));\n    return restClient.post().uri(\"/v1/platform/sessions\")\n            .contentType(MediaType.APPLICATION_JSON)\n            .body(Map.of(\"assertion\", token))\n            .retrieve()\n            .body(SupportSession.class);\n}"
+          },
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# $ASSERTION is a JWT signed by the platform backend, valid for at most 5 minutes and used once.\ncurl -X POST https://support.example.com/v1/platform/sessions \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/tenant-states": {
+      "post": {
+        "description": "`act` `tenant` with `disabled` true or false. Disabling ends the sessions of the organization and of every organization under it, and refuses new ones until it is restored. Data is kept.",
+        "operationId": "setPlatformTenantState",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Disable or restore an organization",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Spring Boot",
+            "lang": "Java",
+            "source": "// Disable a merchant that left the platform; send disabled=false to restore it.\npublic void setDisabled(Map\u003cString, Object\u003e tenant, boolean disabled) throws JOSEException {\n    String token = assertion(Map.of(\"act\", \"tenant\", \"tenant\", tenant, \"disabled\", disabled));\n    restClient.post().uri(\"/v1/platform/tenant-states\")\n            .contentType(MediaType.APPLICATION_JSON)\n            .body(Map.of(\"assertion\", token))\n            .retrieve()\n            .toBodilessEntity();\n}"
+          },
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "curl -X POST https://support.example.com/v1/platform/tenant-states \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
     "/v1/queues": {
       "get": {
         "operationId": "listQueues",
@@ -9350,6 +9937,124 @@
         ],
         "tags": [
           "Sessions"
+        ]
+      }
+    },
+    "/v1/setup": {
+      "get": {
+        "operationId": "getSetup",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "Staff"
+        ]
+      },
+      "post": {
+        "operationId": "setupFirstAdmin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "tags": [
+          "Staff"
         ]
       }
     },
@@ -11641,7 +12346,7 @@
   },
   "tags": [
     {
-      "description": "Called by the integrating backend (for example a Spring Boot platform) with the tenant secret, never by browsers or apps. Exchange a signed-in customer or merchant member for a support session, revoke it on sign-out, open anonymous guest sessions, and accept inbound email from a mail gateway.",
+      "description": "Called by the integrating backend (for example a Spring Boot platform), never by browsers or apps. Send assertions signed with the platform's private key to open requester and staff sessions, revoke them and disable organizations; or use the older per-tenant secret. Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
       "name": "Integration"
     },
     {
@@ -11673,7 +12378,7 @@
       "name": "Routing and queues"
     },
     {
-      "description": "Staff sign-in, invitations, capacity, shifts and disabling accounts.",
+      "description": "Staff sign-in, invitations, capacity, shifts and disabling accounts, and the one-time setup form of a standalone install.",
       "name": "Staff"
     },
     {

@@ -18,6 +18,7 @@ import (
 
 	"sevenlink.im/internal/httpserver"
 	"sevenlink.im/internal/platform"
+	"sevenlink.im/internal/platformauth"
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/rtc"
 	runtimesettings "sevenlink.im/internal/settings"
@@ -140,6 +141,19 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	if rtcConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_RTC_CONFIG")
 	}
+	agoraID, agoraCertificate := os.Getenv("IM_AGORA_APP_ID"), os.Getenv("IM_AGORA_APP_CERTIFICATE")
+	if (agoraID == "") != (agoraCertificate == "") {
+		return fmt.Errorf("IM_AGORA_APP_ID and IM_AGORA_APP_CERTIFICATE must be set together")
+	}
+	var platformKeys *platformauth.Verifier
+	if jwks := os.Getenv("IM_PLATFORM_JWKS_URL"); jwks != "" {
+		if os.Getenv("IM_MYSQL_DSN") == "" {
+			return fmt.Errorf("IM_MYSQL_DSN is required with IM_PLATFORM_JWKS_URL")
+		}
+		if platformKeys, err = platformauth.NewVerifier(jwks); err != nil {
+			return err
+		}
+	}
 	redisURL := os.Getenv("IM_REDIS_URL")
 	if redisURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_REDIS_URL")
@@ -152,6 +166,15 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		return fmt.Errorf("IM_API_DOCS must be on or off")
 	}
 	if dsn := os.Getenv("IM_MYSQL_DSN"); dsn != "" {
+		// Migrations run at start-up; replicas take turns under a MySQL lock.
+		if os.Getenv("IM_AUTO_MIGRATE") != "off" {
+			migrationCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			err := storage.Migrate(migrationCtx, dsn)
+			cancel()
+			if err != nil {
+				return fmt.Errorf("migrate database: %w", err)
+			}
+		}
 		db, err := storage.Open(dsn)
 		if err != nil {
 			return err
@@ -302,6 +325,25 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 				return fmt.Errorf("load RTC configuration: %w", err)
 			}
 			chat.ConfigureRTC(registry)
+		} else if agoraID != "" {
+			registry, err := rtc.AgoraForAll(agoraID, agoraCertificate)
+			if err != nil {
+				return fmt.Errorf("configure Agora: %w", err)
+			}
+			chat.ConfigureRTC(registry)
+		}
+		if platformKeys != nil {
+			chat.ConfigurePlatform(platformKeys)
+		}
+		setupCtx, cancelSetup := context.WithTimeout(ctx, 5*time.Second)
+		code, err := chat.PrepareSetup(setupCtx)
+		cancelSetup()
+		if err != nil {
+			return fmt.Errorf("prepare first-administrator setup: %w", err)
+		}
+		if code != "" {
+			logger.Warn("no administrator yet: open /console.html to create one; away from this server, enter the setup code",
+				"setup_code", code)
 		}
 		if objectEndpoint != "" {
 			objects, err := storage.OpenObjects(objectEndpoint, os.Getenv("IM_S3_BUCKET"), os.Getenv("IM_S3_REGION"),

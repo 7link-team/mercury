@@ -158,7 +158,7 @@ func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after strin
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT a.id, sa.login_name FROM staff_accounts sa
+	rows, err := tx.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '') FROM staff_accounts sa
         JOIN actors a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
         WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND sa.login_name > ?
         AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members m

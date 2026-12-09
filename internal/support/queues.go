@@ -134,8 +134,10 @@ func (s *Service) queueMembers(ctx context.Context, caller actor, key, after str
 	if err := queueExists(ctx, s.db, caller.tenantID, queue); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT m.agent_id, sa.login_name FROM support_queue_members AS m
+	rows, err := s.db.QueryContext(ctx, `SELECT m.agent_id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '')
+		FROM support_queue_members AS m
 		JOIN staff_accounts AS sa ON sa.tenant_id=m.tenant_id AND sa.actor_id=m.agent_id
+		JOIN actors AS a ON a.tenant_id=m.tenant_id AND a.id=m.agent_id
 		WHERE m.tenant_id=? AND m.queue_id=? AND sa.login_name>?
 		ORDER BY sa.login_name LIMIT 100`, caller.tenantID, queue, after)
 	if err != nil {

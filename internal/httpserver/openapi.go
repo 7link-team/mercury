@@ -19,9 +19,10 @@ type Tag struct {
 
 // Tags lists every group of the API reference in display order.
 var Tags = []Tag{
-	{"Integration", "Called by the integrating backend (for example a Spring Boot platform) with the tenant secret, never by browsers or apps. " +
-		"Exchange a signed-in customer or merchant member for a support session, revoke it on sign-out, open anonymous guest sessions, and accept inbound email from a mail gateway.",
-		[]string{"/v1/tenants/{slug}/requester-sessions", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
+	{"Integration", "Called by the integrating backend (for example a Spring Boot platform), never by browsers or apps. " +
+		"Send assertions signed with the platform's private key to open requester and staff sessions, revoke them and disable organizations; " +
+		"or use the older per-tenant secret. Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
+		[]string{"/v1/platform", "/v1/tenants/{slug}/requester-sessions", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
 	{"Sessions", "The current session, sign-out, and the platform support session a linked merchant agent opens from the workbench.",
 		[]string{"/v1/session", "/v1/platform-support"}},
 	{"Conversations", "Create, list and read conversations, send messages and attachments, claim, transfer and close.",
@@ -36,8 +37,8 @@ var Tags = []Tag{
 		[]string{"/v1/knowledge"}},
 	{"Routing and queues", "Named queues, memberships, agent availability and automatic assignment.",
 		[]string{"/v1/queues", "/v1/routing"}},
-	{"Staff", "Staff sign-in, invitations, capacity, shifts and disabling accounts.",
-		[]string{"/v1/staff"}},
+	{"Staff", "Staff sign-in, invitations, capacity, shifts and disabling accounts, and the one-time setup form of a standalone install.",
+		[]string{"/v1/staff", "/v1/setup"}},
 	{"Reports", "Operations reports for a time range.", []string{"/v1/reports"}},
 	{"Operations console", "Live dashboard, trends, platform overview, runtime settings with their change history, and queue policies. Tenant administrators and platform operators only.",
 		[]string{"/v1/console"}},
@@ -50,12 +51,73 @@ const apiOverview = `The 7link-IM customer support API. Requests and responses a
 
 ## Integrating a B2B2C platform
 
-1. A user signs in to your platform (for example a Spring Boot backend). Your backend decides the destination: a shop's support tenant for a customer asking a shop, or the platform tenant for customers and merchant members asking the platform. For a merchant member, check their right to represent the shop first.
-2. Your backend calls **POST /v1/tenants/{slug}/requester-sessions** with the tenant secret from ` + "`IM_REQUESTER_CONFIG`" + ` as the bearer credential. The response holds a one-hour session token.
-3. Return only the token to the browser or app. Open the support page with ` + "`#requester=<token>`" + ` in the URL fragment, or pass the token to the Web, Android or iOS SDK. Clients then use the bearer scheme for every other operation.
-4. Request a new session before ` + "`expires_at`" + `; the same tenant, kind, subject and shop keep the same requester and history. On sign-out, call **POST /v1/tenants/{slug}/requester-sessions/revoke**.
+1. Publish your platform's public keys as a JWKS document and set ` + "`IM_PLATFORM_JWKS_URL`" + ` to its address. Nothing else is configured per merchant.
+2. When a user signs in to your platform, your backend signs a short-lived assertion with its private key (RS256, ES256 or EdDSA; ` + "`aud`" + ` ` + "`7link-im`" + `, at most 5 minutes, a unique ` + "`jti`" + `). It names the organization with its parents, the person, and optionally a queue by name.
+3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, their parents, the queue and the person are created on first use. The response holds the session token: one hour for requesters, eight hours for staff.
+4. Return only the token to the browser or app. Open the support page with ` + "`#requester=<token>`" + ` (staff: ` + "`#staff=<token>`" + `), or pass it to the Web, Android or iOS SDK. On sign-out, post a ` + "`revoke`" + ` assertion to **POST /v1/platform/revocations**.
 
-Keep the tenant secret on the server. The step-by-step guide with Spring Boot code is in the help center at [/help.html#spring-boot](/help.html#spring-boot).`
+IM holds only your public keys. The step-by-step guide with Spring Boot code is in the help center at [/help.html#spring-boot](/help.html#spring-boot). The older per-tenant secrets of ` + "`IM_REQUESTER_CONFIG`" + ` and **POST /v1/tenants/{slug}/requester-sessions** keep working.`
+
+const assertionJava = `// Spring Boot 3 with com.nimbusds:nimbus-jose-jwt (shipped with spring-boot-starter-oauth2-resource-server).
+// signingKey is your RSA key pair; publish signingKey.toPublicJWK() as the JWKS document:
+//   @GetMapping("/.well-known/jwks.json") Map<String, Object> jwks() { return new JWKSet(signingKey.toPublicJWK()).toJSONObject(); }
+public String assertion(Map<String, Object> claims) throws JOSEException {
+    Instant now = Instant.now();
+    JWTClaimsSet.Builder body = new JWTClaimsSet.Builder()
+            .audience("7link-im")
+            .issueTime(Date.from(now))
+            .expirationTime(Date.from(now.plusSeconds(60)))
+            .jwtID(UUID.randomUUID().toString());
+    claims.forEach(body::claim);
+    SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).build(), body.build());
+    jwt.sign(new RSASSASigner(signingKey));
+    return jwt.serialize();
+}
+
+public SupportSession openSession(Member member, Shop shop) throws JOSEException {
+    Map<String, Object> tenant = Map.of("id", shop.id().toString(), "name", shop.name(), "type", "merchant",
+            "parent", Map.of("id", "mall", "name", "Mall", "type", "platform"));
+    String token = assertion(Map.of("act", "requester", "tenant", tenant,
+            "sub", member.id().toString(), "kind", "customer", "name", member.nickname(), "queue", "After-sales"));
+    return restClient.post().uri("/v1/platform/sessions")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("assertion", token))
+            .retrieve()
+            .body(SupportSession.class);
+}`
+
+const assertionCurl = `# $ASSERTION is a JWT signed by the platform backend, valid for at most 5 minutes and used once.
+curl -X POST https://support.example.com/v1/platform/sessions \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const platformRevokeJava = `// Call from a Spring Security LogoutHandler, or when an account or staff member is removed.
+public void revoke(String target, String subject, Map<String, Object> tenant) throws JOSEException {
+    String token = assertion(Map.of("act", "revoke", "target", target, "sub", subject, "tenant", tenant));
+    restClient.post().uri("/v1/platform/revocations")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("assertion", token))
+            .retrieve()
+            .toBodilessEntity();
+}`
+
+const platformRevokeCurl = `curl -X POST https://support.example.com/v1/platform/revocations \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const tenantStateJava = `// Disable a merchant that left the platform; send disabled=false to restore it.
+public void setDisabled(Map<String, Object> tenant, boolean disabled) throws JOSEException {
+    String token = assertion(Map.of("act", "tenant", "tenant", tenant, "disabled", disabled));
+    restClient.post().uri("/v1/platform/tenant-states")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("assertion", token))
+            .retrieve()
+            .toBodilessEntity();
+}`
+
+const tenantStateCurl = `curl -X POST https://support.example.com/v1/platform/tenant-states \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
 
 const requesterJava = `// Spring Boot 3: RestClient bean with base URL https://support.example.com
 public record RequesterSessionRequest(String kind, String subject, String shop,
@@ -107,6 +169,30 @@ type integration struct {
 }
 
 var integrations = map[string]integration{
+	"openPlatformSession": {
+		summary: "Open a session from a platform assertion",
+		description: "The assertion is a JWT signed with the platform's private key and verified with the keys at `IM_PLATFORM_JWKS_URL`. " +
+			"Every assertion carries `aud` `7link-im`, `iat`, `exp` (at most 300 seconds later), a unique `jti` (8–128 characters, accepted once) and " +
+			"`tenant` `{id, name, type, parent}`, where `parent` has the same shape to any depth. Missing organizations are created. " +
+			"`act` `requester` takes `sub`, `kind` (a label such as `resident`), `name`, `org` (the organization the person speaks for), " +
+			"`attributes` and `queue` (a name; created if missing), and returns a one-hour session. " +
+			"`act` `staff` takes `sub`, `name`, `role` (`agent` or `admin`), `position` and `queues` (names; when present, the memberships become exactly this list), " +
+			"and returns an eight-hour staff session. A disabled organization or ancestor is refused with 403.",
+		example: map[string]any{"assertion": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIn0.eyJhY3QiOiJyZXF1ZXN0ZXIiLCJ0ZW5hbnQiOnsiaWQiOiIxNzg5In19.c2lnbmF0dXJl"},
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": assertionJava}, {"lang": "Shell", "label": "curl", "source": assertionCurl}},
+	},
+	"revokePlatformIdentity": {
+		summary: "Revoke a requester or staff member",
+		description: "`act` `revoke` with `target` `requester` (`sub`, and `org` when the person spoke for one) or `staff` (`sub`). " +
+			"Ends the sessions and realtime connections; a staff member is disabled until the next `staff` assertion. Unknown organizations and people are ignored.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": platformRevokeJava}, {"lang": "Shell", "label": "curl", "source": platformRevokeCurl}},
+	},
+	"setPlatformTenantState": {
+		summary: "Disable or restore an organization",
+		description: "`act` `tenant` with `disabled` true or false. Disabling ends the sessions of the organization and of every organization under it, " +
+			"and refuses new ones until it is restored. Data is kept.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": tenantStateJava}, {"lang": "Shell", "label": "curl", "source": tenantStateCurl}},
+	},
 	"openRequesterSession": {
 		summary: "Exchange a signed-in user for a support session",
 		description: "Called by the integrating backend after it has authenticated the user and authorized the destination tenant. " +

@@ -121,6 +121,10 @@ func endRoomCalls(ctx context.Context, tx *sql.Tx, tenant guid.ID, room guid.ID)
 type TransferTarget struct {
 	ID    guid.ID `json:"id"`
 	Login string  `json:"login"`
+	// Name is the display name, or the login when none is set.
+	Name string `json:"name"`
+	// Position is the job title the platform asserted, such as 物业管家.
+	Position string `json:"position,omitempty"`
 }
 
 func (s *Service) transferTargets(ctx context.Context, caller actor, after, room string) ([]TransferTarget, error) {
@@ -142,7 +146,7 @@ func (s *Service) transferTargets(ctx context.Context, caller actor, after, room
 		}
 		queue = c.QueueID
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name FROM actors AS a
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '') FROM actors AS a
 		JOIN staff_accounts AS sa ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
 		WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND a.id <> ? AND sa.login_name > ?
 		AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members AS m
@@ -159,7 +163,7 @@ func scanTransferTargets(rows *sql.Rows) ([]TransferTarget, error) {
 	targets := make([]TransferTarget, 0)
 	for rows.Next() {
 		var target TransferTarget
-		if err := rows.Scan(&target.ID, &target.Login); err != nil {
+		if err := rows.Scan(&target.ID, &target.Login, &target.Name, &target.Position); err != nil {
 			return nil, err
 		}
 		targets = append(targets, target)

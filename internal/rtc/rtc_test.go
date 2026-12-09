@@ -55,3 +55,23 @@ func TestAgoraCredentialsAndRegistration(t *testing.T) {
 		t.Fatal("invalid provider accepted")
 	}
 }
+
+func TestAgoraForAll(t *testing.T) {
+	if _, err := AgoraForAll("not-hex", "0123456789abcdef0123456789abcdef"); err == nil {
+		t.Fatal("invalid Agora keys were accepted")
+	}
+	registry, err := AgoraForAll("0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tenant := range []string{"mall", "shop-1"} {
+		ref, ok := registry.Select(tenant)
+		if !ok || ref.Provider != "agora" {
+			t.Fatalf("tenant %s: %+v %v", tenant, ref, ok)
+		}
+		credentials, err := registry.Issue(context.Background(), ref, "room", "7", time.Now().Add(time.Hour))
+		if err != nil || credentials.Token == "" {
+			t.Fatalf("tenant %s: %v", tenant, err)
+		}
+	}
+}

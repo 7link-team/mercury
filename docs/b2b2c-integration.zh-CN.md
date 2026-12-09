@@ -39,7 +39,7 @@ flowchart LR
   subgraph PlatformNet["集成方内网"]
     SB["Spring Boot 后端"]
     PDB[("平台数据库")]
-    SEC[["密钥管理<br/>租户密钥"]]
+    SEC[["密钥管理<br/>签名私钥"]]
   end
   subgraph IMNet["7link-IM 内网"]
     GW["Nginx 网关 x2"]
@@ -60,7 +60,7 @@ flowchart LR
   PI --> SB
   SB --- PDB
   SB --- SEC
-  SB -- "HTTPS 服务端到服务端<br/>POST requester-sessions<br/>Bearer 租户密钥" --> II
+  SB -- "HTTPS 服务端到服务端<br/>POST platform/sessions<br/>签名断言" --> II
   W -- "HTTPS /v1 + WSS /connection<br/>Bearer 会话令牌" --> II
   M -- "HTTPS /v1 + WSS /connection" --> II
   S -- "HTTPS /v1, /console.html" --> II
@@ -84,7 +84,8 @@ flowchart LR
 |---|---|---|---|
 | `/`、`/index.html`、`/console.html`、`/help.html`（静态） | 公网 | 浏览器 | 无 |
 | `/v1/*`（下面两行除外） | 公网 | 客户端和员工 | 会话令牌（`Authorization: Bearer`） |
-| `/v1/tenants/{slug}/requester-sessions` 和 `/revoke` | 公网路由，仅供服务端到服务端调用 | Spring Boot 后端 | 租户密钥，绝不下发给客户端 |
+| `/v1/platform/sessions`、`/revocations`、`/tenant-states` | 公网路由，仅供服务端到服务端调用 | Spring Boot 后端 | 平台私钥签名的断言，用 `IM_PLATFORM_JWKS_URL` 的公钥验证 |
+| `/v1/tenants/{slug}/requester-sessions` 和 `/revoke`（旧方式） | 公网路由，仅供服务端到服务端调用 | Spring Boot 后端 | 租户密钥，绝不下发给客户端 |
 | `/v1/tenants/{slug}/guest-sessions` | 公网 | 匿名客户端 | 无；每个来源每分钟 30 次 |
 | `/v1/mail/inbound/{mailbox}` | 公网路由；在入口处限制为邮件网关的地址 | 邮件网关 | `X-IM-Mail-Token` |
 | `/connection/websocket` | 公网，须与页面同源 | 客户端和员工 | 会话令牌；同源校验 |
@@ -112,8 +113,8 @@ sequenceDiagram
   U->>SB: 登录（平台会话）
   U->>SB: POST /api/support/session {shopId, itemId}
   SB->>SB: 认证用户，选择租户（店铺或平台），选择队列
-  SB->>IM: POST /v1/tenants/{slug}/requester-sessions<br/>Bearer 租户密钥<br/>{kind, subject, display_name, queue_id, attributes}
-  IM->>DB: 写入或更新访客身份，签发 1 小时会话
+  SB->>IM: POST /v1/platform/sessions {assertion}<br/>签名内容：act requester、tenant {id, name, type, parent}、<br/>sub、kind、name、queue、attributes
+  IM->>DB: 创建缺少的组织和队列，<br/>写入或更新访客身份，签发 1 小时会话
   IM-->>SB: {token, actor_id, expires_at}
   SB-->>U: {token, expires_at, supportUrl}
   U->>IM: 打开 supportUrl?item_…#requester=token
@@ -137,7 +138,7 @@ sequenceDiagram
   participant IM as 7link-IM
   participant P as APNs / FCM
   A->>SB: 平台接口：获取客服会话
-  SB->>IM: POST requester-sessions（租户密钥）
+  SB->>IM: POST platform/sessions（签名断言）
   IM-->>SB: token
   SB-->>A: token
   A->>IM: PUT /v1/devices/{installation_id}/{platform}（推送令牌）
@@ -159,11 +160,11 @@ sequenceDiagram
   participant IM as 7link-IM（平台租户）
   MM->>SB: 打开「联系平台」
   SB->>SB: 校验该成员可以代表 shop-7
-  SB->>IM: POST /v1/tenants/platform/requester-sessions<br/>{kind: merchant, subject: member-23, shop: shop-7, queue_id: 商家队列}
+  SB->>IM: POST /v1/platform/sessions {assertion}<br/>act requester、tenant: 平台、sub: 23、kind: merchant、<br/>org: shop-7、queue: "商家支持"
   IM-->>SB: token（绑定商家队列）
   SB-->>MM: token
   MM->>IM: 在商家队列中发起会话
-  Note over IM: 坐席能看到类型、店铺和显示名。<br/>在 IM 中工作的商家坐席也可以<br/>从工作台直接联系平台（POST /v1/platform-support/sessions）。
+  Note over IM: 坐席能看到类型、店铺和显示名。<br/>在 IM 中工作的商家坐席也可以<br/>从工作台直接联系上级组织（POST /v1/platform-support/sessions）。
 ```
 
 ### 退出登录、停用与令牌续期
@@ -175,10 +176,10 @@ sequenceDiagram
   participant SB as Spring Boot 后端
   participant IM as 7link-IM
   U->>SB: 退出登录（或平台停用账号）
-  SB->>IM: POST /v1/tenants/{slug}/requester-sessions/revoke {kind, subject, shop}
+  SB->>IM: POST /v1/platform/revocations {assertion}<br/>act revoke、target requester、sub、org
   IM->>IM: 结束会话，通过 outbox 通知所有副本断开连接
   IM-->>U: WebSocket 关闭
-  Note over U,SB: 续期：在 expires_at 之前客户端再次向 SB 申请；<br/>相同的租户 + kind + subject + shop → 同一个访客和历史记录。
+  Note over U,SB: 续期：在 expires_at 之前客户端再次向 SB 申请；<br/>相同的组织 + subject + org → 同一个访客和历史记录。
 ```
 
 ### 匿名访客
@@ -224,13 +225,13 @@ flowchart TB
 - **先跑迁移。** 存在未执行的迁移时副本不会启动。
 - **入口。** 在入口终止 HTTPS，并为 WebSocket 保留 `Host` 和 `Origin`。把 `IM_TRUSTED_PROXY_CIDRS` 设为网关网段，让限流看到真实的客户端地址。
 - **副本本地状态。** 每个副本有自己的 GeoIP 目录，其余全部共享。
-- **Spring Boot 访问 IM。** 平台可以通过公网 HTTPS 域名访问 IM，也可以通过 VPC 对等连接加内网 DNS 访问同一个网关。两种方式都在 TLS 上携带租户密钥。
+- **Spring Boot 访问 IM。** 平台可以通过公网 HTTPS 域名访问 IM，也可以通过 VPC 对等连接加内网 DNS 访问同一个网关。两种方式都在 TLS 上携带签名断言；IM 从 `IM_PLATFORM_JWKS_URL` 获取公钥，因此需要能访问平台的 JWKS 地址。
 
 ## 安全
 
 | 方面 | 措施 |
 |---|---|
-| 租户密钥 | 每个租户至少 32 个随机字符，配置在每个副本的 `IM_REQUESTER_CONFIG` 中。只用于服务端到服务端调用。存放在平台的密钥管理中，绝不下发给客户端，也不写入日志。每个租户只有一个密钥，在启动时读取。轮换时先更新所有副本并滚动重启，再更新平台；两步之间会话交换会返回 401，请在低峰期轮换。 |
+| 平台密钥 | 平台用私钥（RS256、ES256 或 EdDSA）签署每次调用；IM 只保存从 `IM_PLATFORM_JWKS_URL` 取得的公钥，IM 侧存储的任何内容都不能用来签名。断言最多有效 5 分钟，`aud` 为 `7link-im`，`jti` 只被接受一次。轮换时把新公钥与旧公钥一起发布、改用新密钥签名、5 分钟后移除旧公钥，不需要重启。仍在使用 `IM_REQUESTER_CONFIG` 的部署照旧每个租户一个密钥。 |
 | 访客身份 | IM 信任平台选择的租户、kind、subject 和 shop，因此平台必须先认证用户并校验店铺成员关系。attributes 会以「已验证」的形式展示给坐席，所以只发送平台确知的事实。 |
 | 会话令牌 | 有效期 1 小时，通过向平台申请来续期。退出登录或停用账号时撤销，撤销会同时断开所有副本上的连接。 |
 | 队列绑定 | 绑定了 `queue_id` 的令牌不能在其他队列创建会话（403）。`require_routed_requesters` 强制所有会话经过平台，并禁用匿名访客。 |
@@ -270,4 +271,5 @@ flowchart TB
 | Redis 宕机 | 没有实时、在线状态和控制台趋势；HTTP API 继续工作，客户端轮询 | 恢复 Redis；连接自动重连 |
 | MySQL 宕机 | `/readyz` 失败，API 返回 503 | RDS 主备切换 |
 | Spring Boot 宕机 | 无法签发新会话；已有令牌在过期前仍可用 | 恢复平台 |
-| 租户密钥错误 | 会话交换返回 401 | 修正配置；对 401 设置告警 |
+| 密钥、时钟错误或断言重放 | 会话交换返回 401 | 检查密钥 ID 和时钟；对 401 设置告警 |
+| JWKS 地址不可达 | 已缓存的公钥继续可用；没有缓存时返回 503 | 恢复平台的 JWKS 接口 |

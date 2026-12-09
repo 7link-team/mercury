@@ -76,7 +76,7 @@ func (s *Service) protectPublicEndpoints(api huma.API) {
 			limit = 30
 		case "loginStaff":
 			limit = 12
-		case "acceptStaffInvite":
+		case "acceptStaffInvite", "setupFirstAdmin":
 			limit = 12
 		default:
 			next(ctx)

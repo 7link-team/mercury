@@ -39,7 +39,7 @@ const content: HelpContent = {
               ["Ahli peniaga", "Ahli sesebuah kedai yang menghubungi platform bagi pihak kedai tersebut", "Aplikasi sokongan dengan sesi peminta peniaga, atau \"Hubungi sokongan platform\" dalam meja kerja peniaga"],
               ["Ejen", "Kakitangan penyewa yang menjawab perbualan", "Meja kerja ejen dalam aplikasi sokongan"],
               ["Pentadbir penyewa", "Pentadbir sesebuah penyewa", "Meja kerja (staf, giliran, syif, kapasiti) dan Konsol operasi untuk penyewa mereka sendiri"],
-              ["Pengendali platform", ["Pentadbir penyewa yang dinamakan oleh ", c("IM_OPERATOR_TENANT")], "Konsol operasi untuk setiap penyewa, gambaran keseluruhan platform dan tetapan masa jalan"],
+              ["Pengendali platform", ["Pentadbir organisasi teratas yang dicipta platform anda (atau penyewa yang dinamakan oleh ", c("IM_OPERATOR_TENANT"), ")"], "Konsol operasi untuk setiap penyewa, gambaran keseluruhan platform dan tetapan masa jalan"],
             ] },
           ],
         },
@@ -52,7 +52,7 @@ const content: HelpContent = {
               [b("Penyewa platform"), " — dikendalikan oleh pasukan platform itu sendiri. Pelanggan dan peniaga bertanya kepada platform di sini."],
               [b("Penyewa sokongan kedai (Peniaga)"), " — satu bagi setiap peniaga. Pelanggan yang bertanya kepada kedai bercakap dengan ejen kedai itu sendiri di sini."],
             ] },
-            { type: "note", tone: "note", text: ["Setiap penyewa mempunyai rahsia integrasinya sendiri dalam ", c("IM_REQUESTER_CONFIG"), ". Penyewa peniaga boleh dipautkan kepada satu penyewa platform supaya Ejennya boleh menghubungi sokongan platform dari meja kerja mereka."] },
+            { type: "note", tone: "note", text: "Organisasi membentuk pokok sebarang kedalaman: platform, peniaga, ejensi, pejabat pengurusan hartanah atau apa-apa jenis yang anda namakan. Ia dicipta kali pertama penegasan bertandatangan platform anda menyebutnya, dan Ejen mana-mana organisasi yang mempunyai induk boleh menghubunginya dari meja kerja." },
           ],
         },
       ],
@@ -122,7 +122,7 @@ const content: HelpContent = {
         { type: "flow", label: "Aliran sesi peminta", steps: [
           { title: "Pengguna platform", detail: "Log masuk ke platform anda" },
           { title: "Backend Spring Boot", detail: "Mengesahkan identiti dan membenarkan destinasi" },
-          { title: "POST requester-sessions", detail: "Dengan rahsia penyewa" },
+          { title: "POST platform/sessions", detail: "Dengan penegasan bertandatangan" },
           { title: "Token", detail: "Sah selama satu jam" },
           { title: "Klien", detail: "#requester=<token> atau SDK" },
           { title: "Perbualan", detail: "Dalam penyewa kedai atau penyewa platform" },
@@ -284,7 +284,7 @@ const content: HelpContent = {
           id: "admin-bootstrap",
           title: "Pentadbir pertama",
           blocks: [
-            { type: "p", text: ["Tetapkan ", c("IM_BOOTSTRAP_PASSWORD"), " kepada kata laluan awal sekurang-kurangnya 12 bait dan cipta pentadbir pertama penyewa. Setiap penyewa boleh memulakan pentadbirnya sekali sahaja."] },
+            { type: "p", text: ["Dengan platform, pentadbir datang daripadanya: penegasan staf dengan role admin. Tanpa platform, buka konsol selepas permulaan pertama: ia menawarkan borang sekali guna untuk organisasi dan pentadbir pertamanya, yang meminta kod persediaan yang dicetak dalam log pelayan. Untuk pemasangan berskrip, tetapkan ", c("IM_BOOTSTRAP_PASSWORD"), " kepada kata laluan awal sekurang-kurangnya 12 bait dan jalankan arahan di bawah."] },
             { type: "code", sample: s.bootstrapAdmin },
           ],
         },
@@ -327,7 +327,7 @@ const content: HelpContent = {
           blocks: [
             { type: "table", head: ["Peranan", "Akses"], rows: [
               ["Pentadbir penyewa", "Papan pemuka langsung dan Tetapan giliran bagi penyewa mereka sendiri"],
-              [["Pengendali platform (pentadbir ", c("IM_OPERATOR_TENANT"), ")"], "Mana-mana penyewa atau Semua penyewa, gambaran keseluruhan platform, tetapan masa jalan dan sejarah perubahan"],
+              [["Pengendali platform (pentadbir organisasi teratas, atau ", c("IM_OPERATOR_TENANT"), ")"], "Mana-mana penyewa atau Semua penyewa, gambaran keseluruhan platform, tetapan masa jalan dan sejarah perubahan"],
               ["Staf lain dan peminta", "Tiada akses"],
             ] },
           ],
@@ -404,35 +404,37 @@ const content: HelpContent = {
       id: "spring-boot",
       title: "Panduan integrasi Spring Boot",
       intro: [
-        { type: "p", text: ["Panduan ini menyambungkan backend Spring Boot 3 (Java 17+) kepada Mercury dengan ", c("RestClient"), ". Hanya titik akhir integrasi dipanggil dari pelayan anda; pelayar dan aplikasi menggunakan token. Kontrak penuh terdapat dalam ", a("Rujukan API", "/docs"), "."] },
+        { type: "p", text: ["Panduan ini menyambungkan backend Spring Boot 3 (Java 17+) kepada Mercury. Backend anda menandatangani penegasan ringkas untuk setiap panggilan dengan kunci peribadinya; Mercury menyemaknya dengan kunci awam anda. Tiada apa yang didaftarkan bagi setiap kedai, baris gilir atau staf: semuanya dicipta kali pertama penegasan menyebutnya. Kontrak penuh ada dalam ", a("rujukan API", "/docs"), "."] },
       ],
       sections: [
         {
           id: "spring-prerequisites",
-          title: "Prasyarat",
+          title: "Keperluan",
           blocks: [
             { type: "list", items: [
-              "Slug bagi setiap penyewa yang ditandatangani oleh backend anda (Penyewa platform dan setiap penyewa kedai).",
-              ["Rahsia rawak sekurang-kurangnya 32 aksara (tanpa ruang putih) bagi setiap penyewa dalam fail ", c("IM_REQUESTER_CONFIG"), ", dipasang secara serupa pada setiap replika Go."],
-              "ID mana-mana giliran bernama yang anda ikat kepada sesi (daripada \"Urus giliran\").",
-              "Simpan rahsia dalam pengurus rahsia anda dan suntiknya sebagai pemboleh ubah persekitaran. Jangan sekali-kali menghantarnya ke pelayar atau aplikasi.",
+              "Sepasang kunci RSA (2048 bit atau lebih) dalam pengurus rahsia anda. Hanya backend anda memegang kunci peribadi.",
+              ["URL awam pada backend anda yang menyiarkan kunci awam sebagai dokumen JWKS, dan ", c("IM_PLATFORM_JWKS_URL"), " ditetapkan kepadanya pada setiap replika Mercury. Itu sahaja tetapan di sisi pelayan."],
+              "ID organisasi anda: ID snowflake sebagai teks boleh digunakan terus. Kedai, ejensi, pejabat pengurusan hartanah dan baris gilir tidak perlu didaftarkan.",
             ] },
-            { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
+            { type: "code", sample: s.platformEnv, caption: "Mercury" },
           ],
         },
         {
           id: "spring-config",
-          title: "Konfigurasi",
+          title: "Konfigurasi dan kunci",
           blocks: [
+            { type: "p", text: ["Kebergantungan di bawah membawa Nimbus JOSE + JWT, pustaka yang sudah digunakan Spring Security untuk OAuth2. ", c("SupportKeys"), " memuatkan kunci peribadi dan menyiarkan separuh awamnya."] },
+            { type: "code", sample: s.pomDependency, caption: "pom.xml" },
             { type: "code", sample: s.applicationYml, caption: "application.yml" },
             { type: "code", sample: s.supportProperties },
+            { type: "code", sample: s.supportKeys },
           ],
         },
         {
           id: "spring-client",
-          title: "Klien sesi",
+          title: "Klien penegasan",
           blocks: [
-            { type: "p", text: ["Badan permintaan ialah identiti peminta; respons ialah sesi dengan ", c("token"), ", ", c("actor_id"), " dan ", c("expires_at"), " (satu jam)."] },
+            { type: "p", text: ["Setiap panggilan menandatangani penegasan baharu: ", c("aud"), " ", c("7link-im"), ", jangka hayat paling lama 5 minit dan ", c("jti"), " unik yang diterima sekali sahaja. ", c("tenant"), " menamakan organisasi bersama induknya hingga sebarang kedalaman; ", c("type"), " ialah label anda sendiri."] },
             { type: "code", sample: s.supportModels },
             { type: "code", sample: s.supportClient },
           ],
@@ -442,10 +444,11 @@ const content: HelpContent = {
           title: "Titik akhir sesi",
           blocks: [
             { type: "steps", items: [
-              "Sahkan identiti pengguna semasa dengan Spring Security.",
-              "Tentukan destinasi: penyewa sokongan kedai, atau penyewa platform.",
-              "Bagi ahli peniaga, semak hak ahli tersebut untuk mewakili kedai.",
-              "Panggil klien sesi dan kembalikan hanya token, masa tamat dan URL sokongan.",
+              "Sahkan pengguna semasa dengan Spring Security.",
+              "Tentukan organisasi: kedai, atau platform itu sendiri. Bina bersama rantaian induknya.",
+              ["Bagi ahli peniaga yang bertanya kepada platform, semak hak mewakili kedai, kemudian hantarnya sebagai ", c("org"), "."],
+              ["Bagi staf kedai, hantar penegasan staf dengan nama, ", c("role"), " (", c("agent"), " atau ", c("admin"), "), ", c("position"), " dan ", c("queues"), ". Akaun, baris gilir dan keahlian menyusul."],
+              "Kembalikan token, masa tamat dan URL sokongan sahaja.",
             ] },
             { type: "code", sample: s.supportController },
           ],
@@ -455,7 +458,7 @@ const content: HelpContent = {
           title: "Batalkan semasa log keluar",
           blocks: [
             { type: "code", sample: s.logoutHandler },
-            { type: "note", tone: "note", text: ["Badan pembatalan hanya menerima ", c("kind"), ", ", c("subject"), " dan ", c("shop"), ". Menghantar ", c("queue_id"), " mengembalikan 400. Panggil juga pembatalan apabila anda menggantung akaun atau ahli kehilangan akses kepada kedai."] },
+            { type: "note", tone: "note", text: ["Penegasan ", c("revoke"), " mengambil ", c("target"), " (", c("requester"), " atau ", c("staff"), "), ", c("sub"), " dan, bagi ahli yang mewakili kedai, ", c("org"), ". Ia menamatkan sesi dan sambungan pada setiap replika. Staf yang dibatalkan kekal dinyahdayakan hingga penegasan ", c("staff"), " seterusnya. Untuk menutup kedai, hantar ", c("tenant"), " dengan ", c("disabled"), " true; semua di bawahnya turut berhenti, dan data disimpan."] },
           ],
         },
         {
@@ -463,24 +466,24 @@ const content: HelpContent = {
           title: "Ralat dan cubaan semula",
           blocks: [
             { type: "table", head: ["Status", "Maksud", "Tindakan"], rows: [
-              ["400", "Badan tidak sah: panjang medan, kind, shop untuk pelanggan, terlalu banyak atribut, atau queue_id tiada untuk penyewa berhala", "Betulkan permintaan; jangan cuba semula"],
-              ["401", "Rahsia salah atau tiada", "Beri amaran; semak rahsia dan penggiliran rahsia"],
-              ["404", "Slug penyewa atau giliran tidak diketahui", "Betulkan konfigurasi"],
-              ["429", "Kadar dihadkan", ["Cuba semula dengan backoff, mematuhi ", c("Retry-After")]],
-              ["5xx", "Perkhidmatan tidak tersedia", "Cuba semula sehingga 3 kali dengan backoff"],
+              ["400", "Tuntutan tidak sah: ID, label atau nama di luar julat, terlalu banyak baris gilir, atau rantaian induk yang berpusing", "Betulkan tuntutan; jangan cuba semula"],
+              ["401", "Tandatangan salah, kunci tidak dikenali, audiens salah, tamat tempoh, atau jti yang sudah digunakan", "Semak jam dan ID kunci; tandatangani penegasan baharu"],
+              ["403", "Organisasi atau salah satu induknya dinyahdayakan", "Jangan cuba semula sehingga dipulihkan"],
+              ["503", "Mercury tidak dapat memuatkan JWKS anda dan tiada kunci dalam cache", "Cuba semula dengan tangguhan; pastikan URL JWKS boleh dicapai"],
+              ["5xx", "Perkhidmatan tidak tersedia", "Cuba semula hingga 3 kali dengan penegasan baharu setiap kali"],
             ] },
-            { type: "p", text: "Membuka sesi semula untuk identiti yang sama adalah selamat: identiti dan sejarahnya kekal sama." },
+            { type: "p", text: "Membuka sesi semula untuk orang yang sama adalah selamat: identiti dan sejarahnya kekal sama." },
           ],
         },
         {
           id: "spring-rotation",
-          title: "Penggiliran rahsia",
+          title: "Putaran kunci",
           blocks: [
-            { type: "p", text: "Setiap penyewa mempunyai tepat satu rahsia; dua rahsia serentak tidak disokong." },
+            { type: "p", text: "Putaran tidak memerlukan mula semula di mana-mana pihak." },
             { type: "steps", items: [
-              ["Jana rahsia baharu dan kemas kini entri penyewa dalam ", c("IM_REQUESTER_CONFIG"), " pada setiap replika Go, kemudian mulakan semula replika tersebut."],
-              "Kemas kini rahsia dalam pengurus rahsia anda dan lancarkan backend anda.",
-              "Di antara kedua-dua langkah, backend anda menerima 401. Lakukan penggiliran pada waktu lengang; token yang dikeluarkan lebih awal terus berfungsi sehingga tamat tempoh.",
+              ["Jana kunci baharu dengan ", c("kid"), " baharu dan siarkan kedua-dua kunci dalam dokumen JWKS."],
+              ["Tukar tandatangan kepada kunci baharu. Mercury mengambil JWKS semula apabila menemui ", c("kid"), " yang tidak dikenali."],
+              "Selepas 5 minit tiada penegasan bertandatangan kunci lama yang sah; buang kunci itu daripada dokumen JWKS.",
             ] },
           ],
         },
@@ -488,11 +491,11 @@ const content: HelpContent = {
           id: "spring-client-side",
           title: "Buka sokongan dari klien",
           blocks: [
-            { type: "p", text: ["Klien paling mudah membuka aplikasi sokongan dengan token dalam fragmen. Fragmen tidak dihantar ke pelayan, dan aplikasi membuangnya daripada bar alamat."] },
+            { type: "p", text: ["Klien paling mudah membuka aplikasi sokongan dengan token dalam fragmen. Fragmen tidak dihantar ke pelayan, dan aplikasi membuangnya dari bar alamat. Staf membuka meja kerja dengan ", c("#staff="), ", dan pentadbir membuka konsol dengan ", c("/console.html#staff="), "."] },
             { type: "code", sample: s.frontendOpen },
-            { type: "p", text: ["Atau benamkan Web SDK dan kendalikan perbualan sendiri. Sajikan ", c("/v1"), " dan ", c("/connection"), " dari asal sokongan melalui gerbang anda."] },
+            { type: "p", text: ["Atau benamkan Web SDK dan kendalikan perbualan sendiri. Sediakan ", c("/v1"), " dan ", c("/connection"), " dari asal sokongan melalui get laluan anda."] },
             { type: "code", sample: s.sdkOpen },
-            { type: "p", text: "Klien Android dan iOS menghantar sesi kepada kaedah disahkan SDK atau mengesahkan token dengan resumeRequester." },
+            { type: "p", text: "Klien Android dan iOS menghantar sesi kepada kaedah pengesahan SDK atau mengesahkan token dengan resumeRequester." },
           ],
         },
         {
@@ -501,6 +504,13 @@ const content: HelpContent = {
           blocks: [
             { type: "code", sample: s.curlOpen },
             { type: "code", sample: s.sessionResponse, caption: "Respons" },
+          ],
+        },
+        {
+          id: "spring-legacy",
+          title: "Rahsia penyewa terdahulu",
+          blocks: [
+            { type: "p", text: ["Penggunaan yang memakai ", c("IM_REQUESTER_CONFIG"), " dan ", c("POST /v1/tenants/{slug}/requester-sessions"), " terus berfungsi tanpa perubahan; kedua-dua laluan boleh melayani penyewa yang sama. Integrasi baharu patut menggunakan penegasan: tiada rahsia, fail atau mula semula bagi setiap kedai."] },
           ],
         },
       ],
@@ -523,7 +533,7 @@ const content: HelpContent = {
               ["Android", "Pelanggan, peniaga, ejen", ["SDK Kotlin (AAR)"], "WebSocket (Protobuf)", "FCM"],
               ["iOS", "Pelanggan, peniaga, ejen", ["Swift Package ", c("SevenLinkSupport")], "WebSocket (Protobuf)", "APNs, panggilan PushKit"],
               ["Desktop (Windows, macOS, Linux)", "Ejen", ["Cangkerang Electron bagi meja kerja Web"], "Sama seperti Web", "—"],
-              ["Backend anda", "—", ["REST dengan rahsia penyewa; lihat panduan Spring Boot"], "—", "—"],
+              ["Backend anda", "—", ["REST dengan penegasan bertandatangan; lihat panduan Spring Boot"], "—", "—"],
             ] },
           ],
         },
@@ -615,7 +625,7 @@ const content: HelpContent = {
           id: "channels-calls",
           title: "Panggilan suara",
           blocks: [
-            { type: "p", text: ["Tetapkan ", c("IM_RTC_CONFIG"), " kepada laluan konfigurasi RTC untuk mendayakan suara bagi setiap penyewa. Agora ialah pembekal media yang tersedia. Gunakan fail yang sama pada setiap replika dan kekalkan versi pembekal sebelumnya sehingga panggilannya selesai."] },
+            { type: "p", text: ["Tetapkan ", c("IM_AGORA_APP_ID"), " dan ", c("IM_AGORA_APP_CERTIFICATE"), " untuk mendayakan suara bagi setiap penyewa. Untuk beberapa pembekal atau versi, tetapkan ", c("IM_RTC_CONFIG"), " kepada laluan konfigurasi RTC; gunakan fail yang sama pada setiap replika dan kekalkan versi pembekal sebelumnya sehingga panggilannya selesai."] },
             { type: "code", sample: s.rtcConfig },
             { type: "p", text: "Panggilan berdering sehingga 45 saat, panggilan yang diterima boleh berlangsung sehingga dua jam, dan kelayakan sertai bertahan paling lama dua minit. Sembang teks dan tiket berfungsi tanpa suara." },
           ],
@@ -668,8 +678,8 @@ const content: HelpContent = {
           title: "Masalah biasa",
           blocks: [
             { type: "table", head: ["Gejala", "Punca dan pembetulan"], rows: [
-              ["\"MySQL migration N is pending, run 7link-im migrate\" semasa permulaan", "Pangkalan data ketinggalan daripada keluaran. Jalankan migrasi, kemudian mulakan replika."],
-              [["401 daripada ", c("requester-sessions")], ["Rahsia bearer tidak sepadan dengan entri penyewa dalam ", c("IM_REQUESTER_CONFIG"), ", atau penyewa tiada di situ. Semak setiap replika dan pengurus rahsia anda."]],
+              ["\"migrate database\" gagal semasa permulaan", ["Setiap replika menjalankan migrasi tertunda semasa bermula. Jika akaun pangkalan data tidak boleh mengubah skema, tetapkan ", c("IM_AUTO_MIGRATE=off"), " dan jalankan ", c("7link-im migrate"), " dengan akaun yang boleh."]],
+              [["401 daripada ", c("platform/sessions")], ["Tandatangan, ID kunci, audiens atau tempoh tamat salah, atau jti sudah digunakan. Semak jam pelayan dan pastikan ", c("IM_PLATFORM_JWKS_URL"), " menyiarkan kunci yang digunakan backend anda."]],
               ["403 semasa mencipta perbualan", ["Sesi diikat kepada giliran dan permintaan menamakan ", c("queue_id"), " lain. Abaikannya atau gunakan giliran yang diikat."]],
               ["Tiada kemas kini langsung, \"Masa nyata tidak tersedia\" dalam konsol", ["Redis tidak dikonfigurasikan atau tidak dapat dicapai (", c("IM_REDIS_URL"), "). Tanpanya tiada masa nyata, kehadiran, pengabaian atau angka pengguna dalam talian."]],
               [[c("/docs"), " mengembalikan 404"], ["Dokumen API dimatikan dengan ", c("IM_API_DOCS=off"), "."]],

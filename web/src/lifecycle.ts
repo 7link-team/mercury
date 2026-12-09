@@ -1,4 +1,4 @@
-import type { Conversation, SupportClient } from "./sdk";
+import { type Conversation, type SupportClient, staffName } from "./sdk";
 
 type Screen = { client?: SupportClient; current?: Conversation; agent: boolean; actorID: string };
 const labels = {
@@ -40,7 +40,7 @@ export function initLifecycle(screen: () => Screen, refresh: () => void, update:
     try {
       const rows = await request.client.transferTargets(cursor, request.roomID);
       if (request !== pending) return;
-      for (const row of rows) target.add(new Option(row.login, row.id));
+      for (const row of rows) target.add(new Option(staffName(row), row.id));
       cursor = rows.at(-1)?.login ?? cursor;
       more.hidden = rows.length < 100;
       status.textContent = target.options.length ? "" : t()[9];

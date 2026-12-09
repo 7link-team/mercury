@@ -52,7 +52,16 @@ go run ./cmd/7link-im provision demo "Demo Support"
 
 坐席可以在工作台开启或暂停自动接待。保持页面在线时，每 15 秒续租接待状态，最后一次成功续租的 45 秒后过期。显式暂停只关闭当前登录会话的自动接待状态。管理员可设置坐席的在办会话容量，默认 10，可配置为 1 到 100。自动派单挑选具有队列资格和剩余容量的在线坐席，并优先处理该坐席可接待的最早等待会话。手动领取和转接也检查接收坐席容量。
 
-## 客户与商家身份
+## 平台接入（零配置）
+
+把 `IM_PLATFORM_JWKS_URL` 设为接入平台发布公钥的 HTTPS 地址，这是唯一的接入配置。平台后端每次调用都签一个短时断言（JWT；RS256、ES256 或 EdDSA，`aud` 为 `7link-im`，最多 5 分钟，`jti` 只能用一次），以 `{"assertion": "..."}` 提交：
+
+- `POST /v1/platform/sessions`：`act` 为 `requester` 或 `staff`，返回会话。`tenant` 声明 `{id, name, type, parent}` 写明组织及其上级，层级不限；缺少的组织、命名队列、访客和员工账号在第一次使用时自动创建。员工不需要 IM 密码，用 `/#staff=<令牌>` 打开工作台。
+- `POST /v1/platform/revocations` 结束访客或员工的会话；`POST /v1/platform/tenant-states` 停用或恢复组织及其所有下级。
+
+有上级的组织，其坐席可以在工作台联系上级。上级管理员在控制台能看到直属下级的统计，看不到会话内容。启动时自动迁移（`IM_AUTO_MIGRATE=off` 可关闭），设置 `IM_AGORA_APP_ID` 和 `IM_AGORA_APP_CERTIFICATE` 后所有租户都能语音，独立部署在控制台用日志里打印的初始化码创建第一位管理员。详见 [docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md) 和帮助中心的 Spring Boot 指南 `/help.html#spring-boot`。
+
+## 客户与商家身份（旧方式：租户密钥）
 
 在 `IM_REQUESTER_CONFIG` 配置每个租户的集成密钥（至少 32 个字符）。集成后端验证用户后调用 `POST /v1/tenants/{slug}/requester-sessions`。客户发送 `{"kind":"customer","subject":"account-14"}`，商家成员发送 `{"kind":"merchant","subject":"member-23","shop":"shop-7"}`。商家租户接待客户咨询，平台租户接待平台客服请求。可选 `queue_id` 将会话绑定到指定队列，可选 `display_name`（最多 160 个字符）向坐席展示身份。之后未传 `display_name` 时保留已存名称。
 

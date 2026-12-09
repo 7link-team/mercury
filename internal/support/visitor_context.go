@@ -247,7 +247,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	var result ConversationContext
 	var ip, country, region, city, userAgent, channel, appName, appVersion, appPlatform sql.NullString
 	var pageURL, pageTitle, referrer, locale, timeZone, itemType, itemID, itemTitle, itemURL, itemPrice sql.NullString
-	var kind, shop, name, sources sql.NullString
+	var kind, shop, name, label, sources sql.NullString
 	var attributes []byte
 	var createdAt, lastSeen sql.NullTime
 	var checked int
@@ -255,7 +255,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	err := s.db.QueryRowContext(ctx, `SELECT cc.client_ip, cc.country_code, cc.region, cc.city, cc.user_agent, cc.channel,
 		cc.app_name, cc.app_version, cc.app_platform, cc.page_url, cc.page_title, cc.referrer, cc.locale, cc.time_zone,
 		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.created_at,
-		ri.kind, ri.shop, ri.display_name, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at
+		ri.kind, ri.shop, ri.display_name, ri.kind_label, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at
 		FROM conversations AS c
 		JOIN actors AS a ON a.tenant_id = c.tenant_id AND a.id = c.requester_id
 		LEFT JOIN conversation_contexts AS cc ON cc.tenant_id = c.tenant_id AND cc.conversation_id = c.id
@@ -266,7 +266,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 			SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`,
 		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
 		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
-		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &attributes,
+		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &label, &attributes,
 		&sources, &checked, &requesterID, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConversationContext{}, ErrNotFound
@@ -304,7 +304,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		return ConversationContext{}, err
 	}
 	if kind.Valid {
-		result.Requester.RequesterProfile = RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String}
+		result.Requester.RequesterProfile = RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String, Label: label.String}
 		if len(attributes) > 0 {
 			if err := json.Unmarshal(attributes, &result.Requester.Attributes); err != nil {
 				return ConversationContext{}, err

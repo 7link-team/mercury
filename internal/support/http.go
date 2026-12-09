@@ -24,6 +24,8 @@ func Register(api huma.API, s *Service) {
 		"requesterKey": {Type: "http", Scheme: "bearer", Description: "Server-side tenant integration credential"},
 	}
 	s.registerRequesterSessions(api)
+	s.registerPlatform(api)
+	s.registerSetup(api)
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/v1/tenants/{slug}/guest-sessions",
 		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 403, 404, 429, 503}}, func(ctx context.Context, in *struct {
 		Slug string `path:"slug" maxLength:"63"`
@@ -36,8 +38,11 @@ func Register(api huma.API, s *Service) {
 			info.QueueID = a.requesterQueueID.String()
 		}
 		err := s.db.QueryRowContext(ctx, "SELECT slug, display_name FROM tenants WHERE id = ?", a.tenantID).Scan(&info.Tenant.Slug, &info.Tenant.Name)
-		info.Operator = err == nil && s.operatorSlug(a, info.Tenant.Slug)
-		return info, lookupError(err)
+		if err != nil {
+			return info, lookupError(err)
+		}
+		info.Operator, err = s.isOperator(ctx, a)
+		return info, err
 	})
 	secured(api, "GET", "/v1/conversations/{id}/context", "getConversationContext", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
@@ -259,7 +264,7 @@ func httpError(err error) huma.StatusError {
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
 		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable),
-		errors.Is(err, ErrArchiveUnavailable):
+		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())

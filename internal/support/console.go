@@ -2,6 +2,7 @@ package support
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -52,21 +53,23 @@ type consoleState struct {
 // ConfigureConsole enables operator features and the console data sources.
 func (s *Service) ConfigureConsole(config ConsoleConfig) { s.console.config = config }
 
-func (s *Service) operatorSlug(caller actor, slug string) bool {
-	operator := s.console.config.OperatorTenant
-	return operator != "" && caller.admin && caller.role == "agent" && slug == operator
-}
-
+// isOperator reports whether the caller administers the platform: the tenant
+// named by IM_OPERATOR_TENANT or, without it, a top organization that the
+// platform created.
 func (s *Service) isOperator(ctx context.Context, caller actor) (bool, error) {
-	if s.console.config.OperatorTenant == "" || !caller.admin || caller.role != "agent" {
+	if !caller.admin || caller.role != "agent" {
 		return false, nil
 	}
-	var slug string
-	err := s.db.QueryRowContext(ctx, "SELECT slug FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug)
+	var slug, origin string
+	var parent sql.NullInt64
+	err := s.db.QueryRowContext(ctx, "SELECT slug, origin, parent_id FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug, &origin, &parent)
 	if err != nil {
 		return false, lookupError(err)
 	}
-	return s.operatorSlug(caller, slug), nil
+	if operator := s.console.config.OperatorTenant; operator != "" {
+		return slug == operator, nil
+	}
+	return origin == "platform" && !parent.Valid, nil
 }
 
 func (s *Service) requireOperator(ctx context.Context, caller actor) error {
@@ -147,12 +150,15 @@ type LiveAgents struct {
 
 // LiveAgent is one enabled agent.
 type LiveAgent struct {
-	ID        guid.ID `json:"id"`
-	Login     string  `json:"login"`
-	Connected bool    `json:"connected"`
-	Accepting bool    `json:"accepting"`
-	Active    int64   `json:"active"`
-	Capacity  int64   `json:"capacity"`
+	ID    guid.ID `json:"id"`
+	Login string  `json:"login"`
+	// Name is the display name, or the login when none is set.
+	Name      string `json:"name"`
+	Position  string `json:"position,omitempty"`
+	Connected bool   `json:"connected"`
+	Accepting bool   `json:"accepting"`
+	Active    int64  `json:"active"`
+	Capacity  int64  `json:"capacity"`
 }
 
 // LiveUsers count realtime connections by role.
@@ -240,9 +246,49 @@ func (s *Service) consoleScope(ctx context.Context, caller actor, slug string) (
 		return scope{}, ConsoleTenant{}, lookupError(err)
 	}
 	if id != caller.tenantID && !operator {
-		return scope{}, ConsoleTenant{}, ErrForbidden
+		// Parent administrators see their direct children's statistics.
+		var parent sql.NullInt64
+		if err := s.db.QueryRowContext(ctx, "SELECT parent_id FROM tenants WHERE id = ?", id).Scan(&parent); err != nil {
+			return scope{}, ConsoleTenant{}, lookupError(err)
+		}
+		if guid.ID(parent.Int64) != caller.tenantID {
+			return scope{}, ConsoleTenant{}, ErrForbidden
+		}
 	}
 	return scope{tenant: id}, tenant, nil
+}
+
+// ChildTenant is an organization directly under the caller's tenant.
+type ChildTenant struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// consoleChildren lists the direct children of the administrator's tenant,
+// by slug prefix, for the console picker.
+func (s *Service) consoleChildren(ctx context.Context, caller actor, query string) ([]ChildTenant, error) {
+	if !caller.admin || caller.role != "agent" {
+		return nil, ErrForbidden
+	}
+	if strings.ContainsAny(query, "%_\\") {
+		return nil, ErrInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT slug, display_name, COALESCE(kind, '') FROM tenants
+		WHERE parent_id = ? AND slug LIKE ? ORDER BY slug LIMIT 100`, caller.tenantID, strings.ToLower(query)+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	children := []ChildTenant{}
+	for rows.Next() {
+		var child ChildTenant
+		if err := rows.Scan(&child.Slug, &child.Name, &child.Kind); err != nil {
+			return nil, err
+		}
+		children = append(children, child)
+	}
+	return children, rows.Err()
 }
 
 func (s *Service) liveDashboard(ctx context.Context, caller actor, slug string) (LiveDashboard, error) {
@@ -391,7 +437,8 @@ func (s *Service) liveAgents(ctx context.Context, target scope, result *LiveAgen
 			FROM actors AS a WHERE `+where+`a.role = 'agent' AND a.enabled`, args...).
 			Scan(&result.Enabled, &result.Capacity, &result.Accepting, &result.ActiveConversations)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, COALESCE(sa.login_name, ''), a.capacity,
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, COALESCE(sa.login_name, ''), COALESCE(sa.display_name, sa.login_name, ''),
+		COALESCE(a.position, ''), a.capacity,
 		(SELECT COUNT(*) FROM conversations AS c WHERE c.tenant_id = a.tenant_id AND c.agent_id = a.id AND c.closed_at IS NULL),
 		`+acceptingSQL+`
 		FROM actors AS a LEFT JOIN staff_accounts AS sa ON sa.tenant_id = a.tenant_id AND sa.actor_id = a.id
@@ -402,7 +449,7 @@ func (s *Service) liveAgents(ctx context.Context, target scope, result *LiveAgen
 	defer rows.Close()
 	for rows.Next() {
 		var agent LiveAgent
-		if err := rows.Scan(&agent.ID, &agent.Login, &agent.Capacity, &agent.Active, &agent.Accepting); err != nil {
+		if err := rows.Scan(&agent.ID, &agent.Login, &agent.Name, &agent.Position, &agent.Capacity, &agent.Active, &agent.Accepting); err != nil {
 			return err
 		}
 		result.Enabled++
@@ -758,7 +805,7 @@ func (s *Service) settingsStore(ctx context.Context, caller actor) (*settings.St
 
 func (s *Service) editor(ctx context.Context, caller actor) settings.Editor {
 	editor := settings.Editor{ID: caller.id.Int64()}
-	_ = s.db.QueryRowContext(ctx, "SELECT login_name FROM staff_accounts WHERE tenant_id = ? AND actor_id = ?",
+	_ = s.db.QueryRowContext(ctx, "SELECT COALESCE(display_name, login_name) FROM staff_accounts WHERE tenant_id = ? AND actor_id = ?",
 		caller.tenantID, caller.id).Scan(&editor.Login)
 	return editor
 }

@@ -32,6 +32,7 @@ const labels = {
   requesterCustomer: ["用户","Customer","Pelanggan"],
   requesterMerchant: ["商家","Merchant","Peniaga"],
   platformContact: ["联系平台客服","Contact platform support","Hubungi sokongan platform"],
+  contactParent: ["联系{name}","Contact {name}","Hubungi {name}"],
   platformContactBlocked: ["浏览器拦截了新窗口，请允许弹出窗口后重试。","The browser blocked the new window. Allow pop-ups and try again.","Pelayar menyekat tetingkap baharu. Benarkan tetingkap timbul dan cuba lagi."],
   requesterToken: ["客户会话令牌","Customer session token","Token sesi pelanggan"],
   requesterLogin: ["进入客服会话","Open support conversations","Buka perbualan khidmat pelanggan"],

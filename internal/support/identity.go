@@ -37,6 +37,7 @@ type Service struct {
 	clientAddresses   ClientAddresses
 	requesterPolicies map[string]requesterPolicy
 	platformLinks     map[string]platformLink
+	platform          PlatformVerifier
 	geo               GeoLocator
 	visitorIPOff      atomic.Bool
 	queue             queueState
@@ -179,7 +180,8 @@ func (s *Service) authenticate(ctx context.Context, authorization string) (actor
 	err := s.db.QueryRowContext(ctx, `SELECT a.tenant_id, a.id, a.role, a.is_admin, t.expires_at,
 		t.requester_queue_id FROM chat_sessions AS t
 		JOIN actors AS a ON a.tenant_id = t.tenant_id AND a.id = t.actor_id
-		WHERE t.token_hash = ? AND a.enabled AND t.expires_at > CURRENT_TIMESTAMP`, hash[:]).
+		JOIN tenants AS o ON o.id = t.tenant_id
+		WHERE t.token_hash = ? AND a.enabled AND o.disabled_at IS NULL AND t.expires_at > CURRENT_TIMESTAMP`, hash[:]).
 		Scan(&caller.tenantID, &caller.id, &caller.role, &caller.admin, &caller.expiresAt, &caller.requesterQueueID)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnauthorized
