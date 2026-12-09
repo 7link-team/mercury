@@ -38,6 +38,7 @@ type Service struct {
 	platformLinks     map[string]platformLink
 	geo               GeoLocator
 	visitorIPOff      bool
+	status            RealtimeStatus
 	ids               interface{ Next() (int64, error) }
 }
 

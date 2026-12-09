@@ -85,7 +85,31 @@ go run ./cmd/7link-im bootstrap-admin demo "Demo support" owner
 
 ### 访客信息
 
-坐席在聊天会话消息上方看到访客面板（`GET /v1/conversations/{id}/context`，仅限能看到该会话的坐席）。服务端在创建会话时记录客户端 IP、User-Agent 和 Accept-Language。Web SDK 上报渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区和咨询对象。Web 客户端支持 `?tenant=<slug>` 预填访客租户，`?item_type=product&item_id=...&item_title=...&item_url=...&item_price=...` 描述咨询对象。集成后端可在 `requester-sessions` 中附加最多 12 项已核实 `attributes`（名称最多 32、值最多 200 字符），坐席显示为已核实信息。`IM_GEOIP_DB` 配置逗号分隔的 MaxMind 格式 `.mmdb` 文件（GeoLite2 City 或 ip-location-db）以显示国家、省份和城市。`IM_VISITOR_IP=off` 停止记录 IP，同时停用定位。迁移 41 新增 `conversation_contexts` 表。设计见 [docs/visitor-context.zh-CN.md](docs/visitor-context.zh-CN.md)。
+坐席在聊天会话消息上方看到访客面板（`GET /v1/conversations/{id}/context`，仅限能看到该会话的坐席）。服务端在创建会话时记录客户端 IP、User-Agent 和 Accept-Language。Web SDK 上报渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区和咨询对象。Web 客户端支持 `?tenant=<slug>` 预填访客租户，`?item_type=product&item_id=...&item_title=...&item_url=...&item_price=...` 描述咨询对象。集成后端可在 `requester-sessions` 中附加最多 12 项已核实 `attributes`（名称最多 32、值最多 200 字符），坐席显示为已核实信息。定位同时使用所有已配置的 GeoIP 库：MaxMind GeoLite2、IP2Location LITE、DB-IP Lite、ip2region。
+
+- **选择规则**：各库按国家可信度投票决定国家，省份和城市取多数库一致的结果。面板显示几个库一致，并附各库要求的署名。
+- **静态文件**：`IM_GEOIP_DB` 配置 `.mmdb`、`.bin`、`.xdb` 文件。
+- **自动下载**：设置 `IM_GEOIP_DIR` 和 `IM_GEOIP_SOURCES`（如 `ip2region,dbip`），服务按 `IM_GEOIP_UPDATE_INTERVAL`（默认 24h）自动更新，无需发版。
+  - GeoLite2：在来源中加 `geolite2`，并配置 `IM_GEOIP_MAXMIND_ACCOUNT_ID`、`IM_GEOIP_MAXMIND_LICENSE_KEY`。
+  - IP2Location：在来源中加 `ip2location`，并配置 `IM_GEOIP_IP2LOCATION_TOKEN`。
+  - `IM_GEOIP_URL_<NAME>` 可改用镜像地址。
+  - 每个副本使用独立目录。
+- **关闭**：`IM_VISITOR_IP=off` 停止记录 IP，同时停用定位。
+
+迁移 41、42 新增上下文表和字段。设计见 [docs/visitor-context.zh-CN.md](docs/visitor-context.zh-CN.md)、[docs/geoip.zh-CN.md](docs/geoip.zh-CN.md)。
+
+### 实时连接管控
+
+- **立即断开**：退出登录、停用坐席、吊销请求方时，所有副本上相关的 WebSocket 连接立即断开。
+- **在线状态**：坐席可以看到请求方是否在线及最后在线时间。
+- **在线用户**：管理员可在工作台查看本租户跨副本的在线用户（`GET /v1/realtime/users`）。
+- **连接限流**：
+  - 每用户连接数：`IM_REALTIME_MAX_USER_CONNECTIONS`，默认 20。
+  - 每连接命令速率：`IM_REALTIME_COMMAND_RATE` 每秒 10 条，突发上限 `IM_REALTIME_COMMAND_BURST` 40。
+  - 每地址握手：`IM_REALTIME_HANDSHAKES_PER_MINUTE`，默认每副本每分钟 60 次。
+- **监控**：`IM_METRICS_TENANT_LABELS=on` 时增加按租户统计的连接数。
+
+迁移 43 新增 `actors.last_seen_at`。设计见 [docs/realtime-controls.zh-CN.md](docs/realtime-controls.zh-CN.md)。
 
 Web 工作台支持具名登录、邀请兑换和管理员成员操作。访客进线按来源每分钟允许 30 次，登录和邀请兑换各允许 12 次，超过限额返回 HTTP 429 和 Retry-After。所有副本使用 MySQL 共享限额。默认使用 TCP 对端地址，只有 IM_TRUSTED_PROXY_CIDRS 明确列出的代理可以提供 X-Forwarded-For。生产反向代理应按部署拓扑配置可信网段，并统一维护该头。
 

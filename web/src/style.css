@@ -96,6 +96,11 @@ small, .chat-head p { color: #53667e; font-size: 13px; }
 #visitor-panel dt { color: #5b6b7f; }
 #visitor-panel dd { margin: 0; overflow-wrap: anywhere; }
 #visitor-panel dt.visitor-note { grid-column: 1 / -1; margin-top: 6px; font-size: .82rem; color: #7a5b16; }
+#visitor-panel .presence::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #9aa8b8; vertical-align: middle; }
+#visitor-panel .presence.is-online::before { background: #1f9d55; }
+#visitor-panel .visitor-agreement { color: #5b6b7f; }
+#visitor-panel dt.visitor-attribution { grid-column: 1 / -1; margin-top: 6px; font-size: .75rem; color: #5b6b7f; }
+#visitor-panel dt.visitor-attribution span { display: block; }
 #messages { grid-row: 4; height: clamp(260px,54vh,540px); padding: 22px 26px; overflow: auto; }
 .bubble { width: fit-content; max-width: min(80%,620px); background: white; border: 1px solid #dce5ef; border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; }
 .bubble.own { background: #e7efff; border-color: #cbdcff; margin-left: auto; }

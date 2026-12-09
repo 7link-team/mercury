@@ -19,6 +19,8 @@ FROM debian:bookworm-slim AS api
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY --from=service /out/7link-im /usr/local/bin/7link-im
 COPY LICENSE /usr/share/doc/mercury/LICENSE
+# Downloaded GeoIP databases; mount a volume here to keep them across restarts.
+RUN install -d -o 65534 -g 65534 /var/lib/mercury/geoip
 USER 65534:65534
 ENTRYPOINT ["/usr/local/bin/7link-im"]
 

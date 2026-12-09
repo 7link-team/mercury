@@ -46,6 +46,9 @@ func Register(api huma.API, s *Service) {
 		}
 		return s.conversationContext(ctx, a, id)
 	})
+	secured(api, "GET", "/v1/realtime/users", "listRealtimeUsers", func(ctx context.Context, a actor, _ *struct{}) (RealtimeUsers, error) {
+		return s.realtimeUsers(ctx, a)
+	})
 	secured(api, "POST", "/v1/platform-support/sessions", "openPlatformSupportSession", func(ctx context.Context, a actor, _ *struct{}) (Session, error) {
 		return s.openPlatformSupport(ctx, a)
 	})
@@ -244,7 +247,8 @@ func httpError(err error) huma.StatusError {
 		return huma.Error403Forbidden(err.Error())
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable):
+	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
+		errors.Is(err, ErrRealtimeUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())

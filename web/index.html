@@ -46,6 +46,12 @@
         <label id="issued-label" for="staff-issued" data-account-label="issued" hidden>一次性邀请码</label><input id="staff-issued" readonly hidden>
         <ul id="staff-list" aria-label="坐席成员" data-account-aria="members"></ul>
         <button id="staff-more" type="button" class="outline" data-account-label="more" hidden>更多坐席</button>
+        <details id="online-users">
+          <summary data-account-label="online">在线用户</summary>
+          <button id="online-refresh" type="button" class="outline" data-account-label="refresh">刷新</button>
+          <p id="online-summary" role="status"></p>
+          <ul id="online-list" aria-label="在线用户" data-account-aria="online"></ul>
+        </details>
       </details>
       <p id="staff-status" role="status"></p>
       <label for="staff-language" data-account-label="language">账号界面语言</label>

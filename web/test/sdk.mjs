@@ -25,6 +25,7 @@ const cases = [
   ["identity", [], "GET", "/v1/session"],
   ["openPlatformSupport", [], "POST", "/v1/platform-support/sessions"],
   ["conversationContext", ["A/B"], "GET", "/v1/conversations/A%2FB/context"],
+  ["realtimeUsers", [], "GET", "/v1/realtime/users"],
   ["staffLogin", ["shop", "operator", "example"], "POST", "/v1/staff/login", { tenant: "shop", login: "operator", password: "example" }],
   ["acceptInvitation", ["invite", "example"], "POST", "/v1/staff/invitations/accept", { token: "invite", password: "example" }],
   ["inviteStaff", ["operator"], "POST", "/v1/staff/invitations", { login: "operator" }],

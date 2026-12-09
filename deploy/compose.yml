@@ -8,6 +8,8 @@ x-im-api: &im-api
   environment:
     IM_HTTP_ADDR: 0.0.0.0:8080
     IM_TRUSTED_PROXY_CIDRS: 172.30.98.10/32
+    # Each replica keeps its own GeoIP copies; set IM_GEOIP_SOURCES or credentials in im.env.
+    IM_GEOIP_DIR: /var/lib/mercury/geoip
   stop_grace_period: 30s
   healthcheck:
     test: [CMD, curl, --fail, --silent, http://127.0.0.1:8080/readyz]
@@ -25,9 +27,13 @@ services:
   im-a:
     <<: *im-api
     restart: unless-stopped
+    volumes:
+      - geoip-a:/var/lib/mercury/geoip
   im-b:
     <<: *im-api
     restart: unless-stopped
+    volumes:
+      - geoip-b:/var/lib/mercury/geoip
   gateway:
     image: ${IM_GATEWAY_IMAGE:-sevenlink-im-gateway:local}
     restart: unless-stopped
@@ -49,6 +55,10 @@ services:
     networks:
       default:
         ipv4_address: 172.30.98.10
+
+volumes:
+  geoip-a:
+  geoip-b:
 
 networks:
   default:

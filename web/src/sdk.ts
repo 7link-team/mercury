@@ -53,9 +53,15 @@ export interface ClientContext {
   channel?: ContextChannel; page_url?: string; page_title?: string; referrer?: string; locale?: string; time_zone?: string;
   app_name?: string; app_version?: string; app_platform?: string; item?: ContextItem;
 }
+/** Location chosen from the GeoIP databases; `sources` agree on the country out of `checked` that answered. */
+export interface VisitorLocation { country_code?: string; region?: string; city?: string; sources?: string[]; checked?: number }
+export interface OnlineUser { id: string; role: string; name?: string; requester?: RequesterProfile; connections: number }
+export interface RealtimeUsers { connections: number; nodes: { node: string; connections: number; users: number }[]; users: OnlineUser[]; truncated?: boolean }
 export interface ConversationContext extends ClientContext {
-  client_ip?: string; location?: { country_code?: string; region?: string; city?: string }; user_agent?: string; created_at?: string;
+  client_ip?: string; location?: VisitorLocation; user_agent?: string; created_at?: string;
   requester: RequesterProfile & { attributes?: Record<string, string> };
+  /** Absent when nothing is known; `online` is absent without realtime delivery. */
+  presence?: { online?: boolean; last_seen_at?: string };
 }
 
 const webAddress = (value: string | undefined) => {
@@ -304,6 +310,8 @@ export class SupportClient {
 
   /** Returns what agents may see about the requester of a chat conversation. */
   conversationContext(id: string) { return this.request<ConversationContext>("GET", this.room(id) + "/context"); }
+  /** Connected users of the tenant across replicas. Admins only. */
+  realtimeUsers() { return this.request<RealtimeUsers>("GET", "/v1/realtime/users"); }
 
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
 

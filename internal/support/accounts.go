@@ -255,6 +255,9 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) er
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?`, caller.tenantID, id); err != nil {
 		return err
 	}
+	if err := s.disconnect(ctx, tx, caller.tenantID, id, nil); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE calls SET state = 'ended', deadline = CURRENT_TIMESTAMP(6)
 		WHERE tenant_id = ? AND (caller_id = ? OR callee_id = ?) AND state IN ('ringing','accepted')`, caller.tenantID, id, id); err != nil {
 		return err
@@ -289,6 +292,16 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) er
 }
 
 func (s *Service) logout(ctx context.Context, caller actor) error {
-	_, err := s.db.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", caller.tokenHash[:])
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", caller.tokenHash[:]); err != nil {
+		return err
+	}
+	if err := s.disconnect(ctx, tx, caller.tenantID, caller.id, caller.tokenHash[:]); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

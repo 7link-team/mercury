@@ -63,7 +63,7 @@ func TestVisitorContextMySQL(t *testing.T) {
 	}
 	service.ConfigureClientAddresses(proxies)
 	visitor := netip.MustParseAddr("203.0.113.7")
-	service.ConfigureGeoIP(fixedLocations{visitor: {CountryCode: "MY", Region: "Kuala Lumpur", City: "Kuala Lumpur"}})
+	service.ConfigureGeoIP(fixedLocations{visitor: {CountryCode: "MY", Region: "Kuala Lumpur", City: "Kuala Lumpur", Sources: []string{"geolite2", "dbip"}, Checked: 3}})
 	var ready atomic.Bool
 	api := handler(&ready, service)
 	send := func(method, path, token, body string, headers map[string]string, remote string, status int, out any) {
@@ -140,7 +140,8 @@ func TestVisitorContextMySQL(t *testing.T) {
 			t.Fatalf("context %s = %v, want %v: %+v", key, got[key], value, got)
 		}
 	}
-	if location, _ := got["location"].(map[string]any); location["country_code"] != "MY" || location["city"] != "Kuala Lumpur" {
+	if location, _ := got["location"].(map[string]any); location["country_code"] != "MY" || location["city"] != "Kuala Lumpur" ||
+		location["checked"] != float64(3) || len(location["sources"].([]any)) != 2 || location["sources"].([]any)[1] != "dbip" {
 		t.Fatalf("location: %+v", got["location"])
 	}
 	if item, _ := got["item"].(map[string]any); item["type"] != "product" || item["id"] != "sku-77" || item["price"] != "RM 199.00" {

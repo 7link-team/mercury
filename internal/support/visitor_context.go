@@ -13,8 +13,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/oschwald/maxminddb-golang/v2"
-
 	"sevenlink.im/pkg/guid"
 )
 
@@ -23,6 +21,10 @@ type Location struct {
 	CountryCode string `json:"country_code,omitempty"`
 	Region      string `json:"region,omitempty"`
 	City        string `json:"city,omitempty"`
+	// Sources are the database families that agree on the country.
+	Sources []string `json:"sources,omitempty"`
+	// Checked is how many databases located the address.
+	Checked int `json:"checked,omitempty"`
 }
 
 // GeoLocator resolves client IP addresses to locations.
@@ -35,69 +37,6 @@ func (s *Service) ConfigureGeoIP(locator GeoLocator) { s.geo = locator }
 
 // ConfigureVisitorIP controls whether client IP addresses and locations are stored.
 func (s *Service) ConfigureVisitorIP(enabled bool) { s.visitorIPOff = !enabled }
-
-type mmdbLocator struct{ reader *maxminddb.Reader }
-
-// GeoLocators tries each locator in order, for example separate IPv4 and IPv6 databases.
-type GeoLocators []GeoLocator
-
-func (list GeoLocators) Locate(ip netip.Addr) (Location, bool) {
-	for _, locator := range list {
-		if location, found := locator.Locate(ip); found {
-			return location, true
-		}
-	}
-	return Location{}, false
-}
-
-// OpenGeoIP loads a MaxMind DB format city database such as GeoLite2 City or DB-IP Lite City.
-func OpenGeoIP(path string) (GeoLocator, func() error, error) {
-	reader, err := maxminddb.Open(path)
-	if err != nil {
-		return nil, nil, err
-	}
-	return mmdbLocator{reader}, reader.Close, nil
-}
-
-// Locate reads the MaxMind GeoIP2 layout and the flat layout used by the
-// ip-location-db packages of DB-IP Lite (country_code, state1, city).
-func (m mmdbLocator) Locate(ip netip.Addr) (Location, bool) {
-	var record struct {
-		Country struct {
-			ISOCode string `maxminddb:"iso_code"`
-		} `maxminddb:"country"`
-		Subdivisions []struct {
-			Names map[string]string `maxminddb:"names"`
-		} `maxminddb:"subdivisions"`
-		City        any    `maxminddb:"city"`
-		CountryCode string `maxminddb:"country_code"`
-		State       string `maxminddb:"state1"`
-	}
-	result := m.reader.Lookup(ip)
-	if !result.Found() || result.Decode(&record) != nil {
-		return Location{}, false
-	}
-	location := Location{CountryCode: record.Country.ISOCode, Region: record.State}
-	if location.CountryCode == "" {
-		location.CountryCode = record.CountryCode
-	}
-	switch city := record.City.(type) {
-	case string:
-		location.City = city
-	case map[string]any:
-		if names, ok := city["names"].(map[string]any); ok {
-			location.City, _ = names["en"].(string)
-		}
-	}
-	if len(record.Subdivisions) > 0 && location.Region == "" {
-		location.Region = record.Subdivisions[0].Names["en"]
-	}
-	if len(location.CountryCode) != 2 {
-		location.CountryCode = ""
-	}
-	location.Region, location.City = clip(location.Region, 128), clip(location.City, 128)
-	return location, location != Location{}
-}
 
 // ContextItem is the product, order, or service a requester asks about.
 type ContextItem struct {
@@ -140,6 +79,14 @@ type ConversationContext struct {
 	Item        *ContextItem     `json:"item,omitempty"`
 	Requester   RequesterDetails `json:"requester"`
 	CreatedAt   *time.Time       `json:"created_at,omitempty"`
+	Presence    *Presence        `json:"presence,omitempty"`
+}
+
+// Presence tells whether the requester is connected now and when they were last seen.
+type Presence struct {
+	// Online is absent when realtime delivery is not configured.
+	Online     *bool      `json:"online,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
 }
 
 // RequesterDetails adds backend-verified attributes to the requester profile.
@@ -243,13 +190,15 @@ func clip(value string, max int) string {
 // recordContext stores the observed and reported context of a new conversation.
 func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, conversation guid.ID, reported *ClientContext) error {
 	meta, _ := ctx.Value(requestMetaKey{}).(requestMeta)
-	var ip, country, region, city string
+	var ip, country, region, city, sources string
+	checked := 0
 	if !s.visitorIPOff {
 		if address, err := netip.ParseAddr(s.clientAddresses.source(meta.remote, meta.forwarded)); err == nil {
 			ip = address.String()
 			if s.geo != nil {
 				if location, found := s.geo.Locate(address); found {
 					country, region, city = location.CountryCode, location.Region, location.City
+					sources, checked = clip(strings.Join(location.Sources, ","), 64), min(location.Checked, 255)
 				}
 			}
 		}
@@ -271,13 +220,13 @@ func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, c
 	if c.Item != nil {
 		item = *c.Item
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO conversation_contexts (tenant_id, conversation_id, client_ip, country_code, region, city,
+	_, err := tx.ExecContext(ctx, `INSERT INTO conversation_contexts (tenant_id, conversation_id, client_ip, country_code, region, city, geo_sources, geo_checked,
 		user_agent, channel, app_name, app_version, app_platform, page_url, page_title, referrer, locale, time_zone,
 		item_type, item_id, item_title, item_url, item_price, created_by)
-		VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
+		VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
 		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
 		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)`,
-		caller.tenantID, conversation, ip, country, region, city, userAgent, c.Channel, c.AppName, c.AppVersion, c.AppPlatform,
+		caller.tenantID, conversation, ip, country, region, city, sources, checked, userAgent, c.Channel, c.AppName, c.AppVersion, c.AppPlatform,
 		c.PageURL, c.PageTitle, c.Referrer, c.Locale, c.TimeZone, item.Type, item.ID, item.Title, item.URL, item.Price, caller.id)
 	return err
 }
@@ -290,14 +239,17 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	var result ConversationContext
 	var ip, country, region, city, userAgent, channel, appName, appVersion, appPlatform sql.NullString
 	var pageURL, pageTitle, referrer, locale, timeZone, itemType, itemID, itemTitle, itemURL, itemPrice sql.NullString
-	var kind, shop, name sql.NullString
+	var kind, shop, name, sources sql.NullString
 	var attributes []byte
-	var createdAt sql.NullTime
+	var createdAt, lastSeen sql.NullTime
+	var checked int
+	var requesterID guid.ID
 	err := s.db.QueryRowContext(ctx, `SELECT cc.client_ip, cc.country_code, cc.region, cc.city, cc.user_agent, cc.channel,
 		cc.app_name, cc.app_version, cc.app_platform, cc.page_url, cc.page_title, cc.referrer, cc.locale, cc.time_zone,
 		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.created_at,
-		ri.kind, ri.shop, ri.display_name, ri.attributes
+		ri.kind, ri.shop, ri.display_name, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at
 		FROM conversations AS c
+		JOIN actors AS a ON a.tenant_id = c.tenant_id AND a.id = c.requester_id
 		LEFT JOIN conversation_contexts AS cc ON cc.tenant_id = c.tenant_id AND cc.conversation_id = c.id
 		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
 		LEFT JOIN email_conversations AS em ON em.tenant_id = c.tenant_id AND em.conversation_id = c.id
@@ -306,7 +258,8 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 			SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`,
 		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
 		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
-		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &attributes)
+		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &attributes,
+		&sources, &checked, &requesterID, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConversationContext{}, ErrNotFound
 	}
@@ -320,7 +273,10 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		Requester: RequesterDetails{RequesterProfile: RequesterProfile{Kind: "guest"}},
 	}
 	if country.Valid || region.Valid || city.Valid {
-		result.Location = &Location{CountryCode: country.String, Region: region.String, City: city.String}
+		result.Location = &Location{CountryCode: country.String, Region: region.String, City: city.String, Checked: checked}
+		if sources.String != "" {
+			result.Location.Sources = strings.Split(sources.String, ",")
+		}
 	}
 	if itemType.Valid || itemID.Valid || itemTitle.Valid || itemURL.Valid || itemPrice.Valid {
 		result.Item = &ContextItem{Type: itemType.String, ID: itemID.String, Title: itemTitle.String, URL: itemURL.String, Price: itemPrice.String}
@@ -328,6 +284,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	if createdAt.Valid {
 		result.CreatedAt = &createdAt.Time
 	}
+	result.Presence = s.presenceOf(caller.tenantID, requesterID, lastSeen)
 	if kind.Valid {
 		result.Requester.RequesterProfile = RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String}
 		if len(attributes) > 0 {

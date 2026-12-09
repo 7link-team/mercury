@@ -157,6 +157,14 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   for (const fact of ["已登录", "127.0.0.1", "网页", "商品 · Rain Jacket", "ID sku-77", "RM 199", site]) {
     assert.ok(details.includes(fact), "visitor panel must show " + fact + ": " + details);
   }
+  // The customer's open page keeps a realtime connection, so the agent sees them online.
+  await visitor.locator(".presence.is-online").waitFor();
+  // Admins list who is connected across replicas.
+  await platformAgent.locator("#staff-management > summary").click();
+  await platformAgent.locator("#online-users > summary").click();
+  await platformAgent.locator("#online-list").getByText(/用户 · Ana Lim — \d+ 个连接/).waitFor();
+  assert.match(await platformAgent.locator("#online-summary").innerText(), /人在线 · \d+ 个连接 · 1 个节点/);
+  await platformAgent.locator("#staff-management > summary").click();
 
   // B. Merchant agent -> platform agent from the workbench.
   const contact = shopAgent.locator("#platform-contact");

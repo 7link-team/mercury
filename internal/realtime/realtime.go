@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/centrifugal/centrifuge"
@@ -26,11 +27,23 @@ func recheckAt(expiry time.Time) int64 {
 }
 
 type Broker struct {
-	node  *centrifuge.Node
-	shard *centrifuge.RedisShard
+	node     *centrifuge.Node
+	shard    *centrifuge.RedisShard
+	options  Options
+	limiter  *handshakeLimiter
+	counters counters
+	buckets  sync.Map // client ID to *tokenBucket
 }
 
+// Open connects a broker with default limits.
 func Open(address, prefix string, authenticate Authenticate) (*Broker, error) {
+	return OpenWith(address, prefix, authenticate, Options{})
+}
+
+// OpenWith connects a broker. Connections join presence on their user channel
+// so that other replicas can tell whether a user is online.
+func OpenWith(address, prefix string, authenticate Authenticate, options Options) (*Broker, error) {
+	options = options.withDefaults()
 	node, err := centrifuge.New(centrifuge.Config{})
 	if err != nil {
 		return nil, err
@@ -48,7 +61,16 @@ func Open(address, prefix string, authenticate Authenticate) (*Broker, error) {
 		shard.Close()
 		return nil, err
 	}
+	presence, err := centrifuge.NewRedisPresenceManager(node, centrifuge.RedisPresenceManagerConfig{
+		Prefix: prefix, Shards: []*centrifuge.RedisShard{shard}, PresenceTTL: options.PresenceTTL,
+	})
+	if err != nil {
+		shard.Close()
+		return nil, err
+	}
 	node.SetBroker(broker)
+	node.SetPresenceManager(presence)
+	b := &Broker{node: node, shard: shard, options: options, limiter: newHandshakeLimiter(options.HandshakesPerMinute)}
 	node.OnConnecting(func(ctx context.Context, event centrifuge.ConnectEvent) (centrifuge.ConnectReply, error) {
 		authCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -56,9 +78,12 @@ func Open(address, prefix string, authenticate Authenticate) (*Broker, error) {
 		if err != nil {
 			return centrifuge.ConnectReply{}, err
 		}
+		if err := b.admit(who.UserID); err != nil {
+			return centrifuge.ConnectReply{}, err
+		}
 		subscriptions := make(map[string]centrifuge.SubscribeOptions, len(who.Channels))
 		for _, channel := range who.Channels {
-			subscriptions[channel] = centrifuge.SubscribeOptions{}
+			subscriptions[channel] = centrifuge.SubscribeOptions{EmitPresence: channel == who.UserID}
 		}
 		return centrifuge.ConnectReply{
 			Context:       context.WithValue(ctx, connectionTokenKey{}, event.Token),
@@ -67,6 +92,13 @@ func Open(address, prefix string, authenticate Authenticate) (*Broker, error) {
 		}, nil
 	})
 	node.OnConnect(func(client *centrifuge.Client) {
+		b.seen(client.UserID())
+		b.buckets.Store(client.ID(), newBucket(options.CommandRate, options.CommandBurst))
+		client.OnDisconnect(func(event centrifuge.DisconnectEvent) {
+			b.buckets.Delete(client.ID())
+			b.counters.disconnect(event.Disconnect.Code)
+			b.seen(client.UserID())
+		})
 		client.OnRefresh(func(_ centrifuge.RefreshEvent, callback centrifuge.RefreshCallback) {
 			ctx, cancel := context.WithTimeout(client.Context(), 3*time.Second)
 			defer cancel()
@@ -78,12 +110,25 @@ func Open(address, prefix string, authenticate Authenticate) (*Broker, error) {
 			}
 			callback(centrifuge.RefreshReply{ExpireAt: recheckAt(who.ExpiresAt)}, nil)
 		})
+		client.OnRPC(func(_ centrifuge.RPCEvent, callback centrifuge.RPCCallback) {
+			callback(centrifuge.RPCReply{}, centrifuge.ErrorMethodNotFound)
+		})
 	})
+	node.OnCommandRead(func(client *centrifuge.Client, _ centrifuge.CommandReadEvent) error {
+		bucket, found := b.buckets.Load(client.ID())
+		if found && !bucket.(*tokenBucket).take(time.Now()) {
+			b.counters.limited()
+			return centrifuge.DisconnectTooManyRequests
+		}
+		return nil
+	})
+	node.OnNotification(b.handleNotification)
+	node.OnSurvey(b.handleSurvey)
 	if err := node.Run(); err != nil {
 		shard.Close()
 		return nil, err
 	}
-	return &Broker{node: node, shard: shard}, nil
+	return b, nil
 }
 
 func (b *Broker) Connections() int { return b.node.Hub().NumClients() }
@@ -96,8 +141,19 @@ func (b *Broker) Probe(ctx context.Context) error {
 	return err
 }
 
+// Handler serves WebSocket connections. Each client address may open a bounded
+// number of handshakes per minute on this replica.
 func (b *Broker) Handler() http.Handler {
-	return centrifuge.NewWebsocketHandler(b.node, centrifuge.WebsocketConfig{})
+	websocket := centrifuge.NewWebsocketHandler(b.node, centrifuge.WebsocketConfig{})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !b.limiter.allow(b.options.ClientIP(r), time.Now()) {
+			b.counters.limited()
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "too many connection attempts", http.StatusTooManyRequests)
+			return
+		}
+		websocket.ServeHTTP(w, r)
+	})
 }
 
 func (b *Broker) Close(ctx context.Context) error {
@@ -161,6 +217,12 @@ func (b *Broker) dispatchBatch(ctx context.Context, db *sql.DB) (bool, error) {
 	for _, channel := range channels {
 		if err := ctx.Err(); err != nil {
 			return true, err
+		}
+		if strings.HasPrefix(channel, disconnectPrefix) {
+			if err := b.disconnect(channel); err != nil {
+				return true, err
+			}
+			continue
 		}
 		if _, err := b.node.Publish(channel, []byte("{\"type\":\"sync\"}")); err != nil {
 			return true, err

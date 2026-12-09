@@ -264,5 +264,8 @@ func (s *Service) revokeRequesterSessions(ctx context.Context, slug, authorizati
 	if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?", tenantID, actorID); err != nil {
 		return err
 	}
+	if err := s.disconnect(ctx, tx, tenantID, actorID, nil); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

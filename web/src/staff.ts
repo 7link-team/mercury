@@ -1,4 +1,4 @@
-import { APIError, SupportClient, type StaffMember } from "./sdk";
+import { APIError, SupportClient, type RealtimeUsers, type StaffMember } from "./sdk";
 
 const strings = {
   "zh-CN": {
@@ -8,6 +8,9 @@ const strings = {
     members: "坐席成员", more: "更多坐席", language: "账号界面语言", disabled: "已停用", admin: "管理员",
     disable: "停用", confirm: "停用该坐席并撤销其会话？", ready: "账号已激活，请登录。", invalid: "租户、账号或密码不正确。",
     expired: "邀请不存在或已失效。", throttled: "请求过多，请稍后重试。", failure: "操作失败，请重试。",
+    online: "在线用户", refresh: "刷新", onlineSummary: "{users} 人在线 · {connections} 个连接 · {nodes} 个节点", onlineNone: "当前没有在线用户。",
+    agent: "坐席", guest: "访客", customer: "用户", merchant: "商家", connectionCount: "{count} 个连接", truncated: "仅显示连接最多的 500 人。",
+    unavailable: "未启用实时连接，无法查询在线用户。", loadingOnline: "正在查询所有节点…",
   },
   "en-US": {
     tenant: "Tenant", username: "Staff username", password: "Password", signIn: "Staff sign-in", signOut: "Sign out",
@@ -17,6 +20,9 @@ const strings = {
     disable: "Disable", confirm: "Disable this staff member and revoke their sessions?", ready: "Account activated. Sign in to continue.",
     invalid: "The tenant, username, or password is incorrect.", expired: "The invitation is missing or expired.",
     throttled: "Too many requests. Try again shortly.", failure: "The action failed. Try again.",
+    online: "Online users", refresh: "Refresh", onlineSummary: "{users} online · {connections} connections · {nodes} nodes", onlineNone: "Nobody is online.",
+    agent: "Agent", guest: "Guest", customer: "Customer", merchant: "Merchant", connectionCount: "{count} connections", truncated: "Showing the 500 users with the most connections.",
+    unavailable: "Realtime delivery is not enabled, so online users cannot be listed.", loadingOnline: "Asking every node…",
   },
   "ms-MY": {
     tenant: "Penyewa", username: "Nama pengguna staf", password: "Kata laluan", signIn: "Log masuk staf", signOut: "Log keluar",
@@ -26,6 +32,9 @@ const strings = {
     disable: "Nyahaktifkan", confirm: "Nyahaktifkan ahli staf ini dan batalkan sesi mereka?", ready: "Akaun diaktifkan. Sila log masuk.",
     invalid: "Penyewa, nama pengguna atau kata laluan tidak betul.", expired: "Jemputan tiada atau telah tamat tempoh.",
     throttled: "Terlalu banyak permintaan. Cuba lagi sebentar.", failure: "Tindakan gagal. Cuba lagi.",
+    online: "Pengguna dalam talian", refresh: "Muat semula", onlineSummary: "{users} dalam talian · {connections} sambungan · {nodes} nod", onlineNone: "Tiada pengguna dalam talian.",
+    agent: "Ejen", guest: "Pelawat", customer: "Pelanggan", merchant: "Peniaga", connectionCount: "{count} sambungan", truncated: "Memaparkan 500 pengguna dengan sambungan terbanyak.",
+    unavailable: "Penghantaran masa nyata tidak didayakan, jadi pengguna dalam talian tidak dapat disenaraikan.", loadingOnline: "Sedang bertanya kepada semua nod…",
   },
 };
 
@@ -42,6 +51,12 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
   const list = byID("staff-list");
   const more = byID<HTMLButtonElement>("staff-more");
   const language = byID<HTMLSelectElement>("staff-language");
+  const online = byID<HTMLDetailsElement>("online-users");
+  const onlineSummary = byID("online-summary");
+  const onlineList = byID("online-list");
+  const onlineRefresh = byID<HTMLButtonElement>("online-refresh");
+  let snapshot: RealtimeUsers | undefined;
+  let onlineError = "";
 
   let client: SupportClient | undefined;
   let people: StaffMember[] = [];
@@ -78,6 +93,40 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       return line;
     }));
     more.hidden = !hasMore;
+  }
+
+  function renderOnline() {
+    const t = locale();
+    if (onlineError) { onlineSummary.textContent = onlineError; onlineList.replaceChildren(); return; }
+    if (!snapshot) { onlineSummary.textContent = onlineRefresh.disabled ? t.loadingOnline : ""; onlineList.replaceChildren(); return; }
+    onlineSummary.textContent = snapshot.users.length ? t.onlineSummary.replace("{users}", String(snapshot.users.length))
+      .replace("{connections}", String(snapshot.connections)).replace("{nodes}", String(snapshot.nodes.length))
+      + (snapshot.truncated ? " " + t.truncated : "") : t.onlineNone;
+    onlineList.replaceChildren(...snapshot.users.map((user) => {
+      const line = document.createElement("li");
+      const role = user.role === "agent" ? t.agent : !user.requester ? t.guest : user.requester.kind === "merchant" ? t.merchant : t.customer;
+      const label = user.requester ? [user.requester.shop, user.requester.name].filter(Boolean).join(" · ") : user.name;
+      line.textContent = [role, label || user.id].join(" · ") + " — " + t.connectionCount.replace("{count}", String(user.connections));
+      return line;
+    }));
+  }
+
+  async function loadOnline() {
+    const active = client;
+    if (!active || onlineRefresh.disabled) return;
+    onlineRefresh.disabled = true;
+    onlineError = "";
+    snapshot = undefined;
+    renderOnline();
+    try {
+      const result = await active.realtimeUsers();
+      if (active === client) snapshot = result;
+    } catch (cause) {
+      if (active === client) onlineError = cause instanceof APIError && cause.status === 503 ? locale().unavailable : locale().failure;
+    } finally {
+      onlineRefresh.disabled = false;
+      if (active === client) renderOnline();
+    }
   }
 
   async function load() {
@@ -141,6 +190,8 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
     render(); void load();
   };
   more.onclick = () => void load();
+  online.ontoggle = () => { if (online.open) void loadOnline(); };
+  onlineRefresh.onclick = () => void loadOnline();
 
   language.onchange = () => {
     const t = locale();
@@ -148,7 +199,9 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       element.textContent = t[element.dataset.accountLabel as keyof typeof t];
     });
     list.setAttribute("aria-label", t.members);
+    onlineList.setAttribute("aria-label", t.online);
     render();
+    renderOnline();
   };
 
   return {
@@ -163,7 +216,11 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       code.hidden = byID("issued-label").hidden = true;
       manager.open = false;
       manager.hidden = !client;
+      online.open = false;
+      snapshot = undefined;
+      onlineError = "";
       render();
+      renderOnline();
     },
   };
 }

@@ -9,7 +9,7 @@ Agents see where a chat conversation came from: the network address and approxim
 Included:
 
 - Server-observed values recorded when a chat conversation is created: client IP address, User-Agent, and Accept-Language. The IP address honors `IM_TRUSTED_PROXY_CIDRS`. The first Accept-Language tag is the locale when the client reports none; a malformed tag is dropped.
-- Optional location from a local MaxMind DB format file (`IM_GEOIP_DB`), such as GeoLite2 City or DB-IP Lite City. Without the file, only the IP address is shown.
+- Optional location from one or more GeoIP databases, static (`IM_GEOIP_DB`) or downloaded and kept current (`IM_GEOIP_DIR`, `IM_GEOIP_SOURCES`); see [GeoIP from several databases](geoip.md). Without the file, only the IP address is shown.
 - Client-reported values in `POST /v1/conversations` under `context`: channel, page URL and title, referrer, locale, time zone, app name, version and platform, and the item being discussed (type, ID, title, URL, price text).
 - Backend-verified `attributes` on requester sessions, such as membership level. A later exchange that includes `attributes` replaces them; an exchange without them keeps the stored values.
 - `GET /v1/conversations/{id}/context` for agents, and a visitor information panel in the Web workbench.

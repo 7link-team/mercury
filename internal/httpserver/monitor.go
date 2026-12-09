@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"sevenlink.im/internal/realtime"
 )
 
 type Monitor struct {
@@ -111,4 +114,71 @@ func (m *Monitor) sampleOutbox(ctx context.Context, db *sql.DB) {
 	m.pending.Set(float64(pending))
 	m.oldest.Set(oldestMicroseconds / 1e6)
 	m.outboxSample.Set(1)
+}
+
+// RealtimeSource exposes broker counters for metrics.
+type RealtimeSource interface {
+	ConnectionsBy() map[string]int
+	Stats() realtime.Stats
+}
+
+// maxTenantSeries bounds per-tenant series; smaller tenants share "other".
+const maxTenantSeries = 100
+
+// WatchRealtime registers rate-limit and disconnect counters and, when
+// tenantLabels is on, connections per tenant on this replica.
+func (m *Monitor) WatchRealtime(source RealtimeSource, tenantLabels bool) {
+	m.registry.MustRegister(realtimeCollector{source: source, tenantLabels: tenantLabels})
+}
+
+type realtimeCollector struct {
+	source       RealtimeSource
+	tenantLabels bool
+}
+
+var (
+	limitedDesc = prometheus.NewDesc("im_websocket_limited_total",
+		"Realtime handshakes, connections, and commands refused by limits on this replica.", nil, nil)
+	disconnectDesc = prometheus.NewDesc("im_websocket_disconnects_total",
+		"Realtime disconnects on this replica by protocol code.", []string{"code"}, nil)
+	tenantDesc = prometheus.NewDesc("im_websocket_tenant_connections",
+		"Realtime connections on this replica by tenant ID; tenants beyond the largest 100 are summed as other.", []string{"tenant"}, nil)
+)
+
+func (c realtimeCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- limitedDesc
+	ch <- disconnectDesc
+	if c.tenantLabels {
+		ch <- tenantDesc
+	}
+}
+
+func (c realtimeCollector) Collect(ch chan<- prometheus.Metric) {
+	stats := c.source.Stats()
+	ch <- prometheus.MustNewConstMetric(limitedDesc, prometheus.CounterValue, float64(stats.Limited))
+	for code, count := range stats.Disconnects {
+		ch <- prometheus.MustNewConstMetric(disconnectDesc, prometheus.CounterValue, float64(count), strconv.FormatUint(uint64(code), 10))
+	}
+	if !c.tenantLabels {
+		return
+	}
+	groups := c.source.ConnectionsBy()
+	tenants := make([]string, 0, len(groups))
+	for tenant := range groups {
+		tenants = append(tenants, tenant)
+	}
+	sort.Slice(tenants, func(i, j int) bool {
+		return groups[tenants[i]] > groups[tenants[j]] || groups[tenants[i]] == groups[tenants[j]] && tenants[i] < tenants[j]
+	})
+	other := 0
+	for i, tenant := range tenants {
+		if i >= maxTenantSeries {
+			other += groups[tenant]
+			continue
+		}
+		ch <- prometheus.MustNewConstMetric(tenantDesc, prometheus.GaugeValue, float64(groups[tenant]), tenant)
+	}
+	if other > 0 {
+		ch <- prometheus.MustNewConstMetric(tenantDesc, prometheus.GaugeValue, float64(other), "other")
+	}
 }

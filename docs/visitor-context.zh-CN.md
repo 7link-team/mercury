@@ -9,7 +9,7 @@
 包含：
 
 - 创建会话时服务端记录客户端 IP、User-Agent 和 Accept-Language。IP 遵循 `IM_TRUSTED_PROXY_CIDRS`。客户端未上报语言时取 Accept-Language 的首个语言标签，格式不合法则忽略。
-- 可选位置：在 `IM_GEOIP_DB` 配置本地 MaxMind DB 格式文件（如 GeoLite2 City 或 DB-IP Lite City）。未配置时只显示 IP。
+- 可选位置：使用一个或多个 GeoIP 库，可以是静态文件（`IM_GEOIP_DB`），也可以自动下载并保持更新（`IM_GEOIP_DIR`、`IM_GEOIP_SOURCES`），见[多定位库 GeoIP](geoip.zh-CN.md)。未配置时只显示 IP。
 - 客户端在 `POST /v1/conversations` 的 `context` 中上报：渠道、页面地址与标题、来源页、语言、时区、应用名称/版本/平台，以及咨询对象（类型、ID、标题、链接、价格文本）。
 - 请求方会话的 `attributes` 由集成后端核实，例如会员等级。再次签发时传入则整体替换，不传则保留。
 - 坐席接口 `GET /v1/conversations/{id}/context` 和 Web 工作台的访客信息面板。

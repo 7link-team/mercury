@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -102,6 +101,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	var settings httpserver.ServerOptions
 	var database, outbox *sql.DB
 	var connections func() int
+	var realtimeBroker *realtime.Broker
 	probes := make(map[string]func(context.Context) error)
 	objectEndpoint := os.Getenv("IM_S3_ENDPOINT")
 	if objectEndpoint != "" && os.Getenv("IM_MYSQL_DSN") == "" {
@@ -159,10 +159,17 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			if prefix == "" {
 				prefix = "7link-im"
 			}
-			broker, err := realtime.Open(redisURL, prefix, chat.RealtimeIdentity)
+			limits, err := realtimeOptions()
+			if err != nil {
+				return err
+			}
+			limits.ClientIP, limits.Seen = chat.ClientIP, chat.MarkSeen
+			broker, err := realtime.OpenWith(redisURL, prefix, chat.RealtimeIdentity, limits)
 			if err != nil {
 				return fmt.Errorf("connect realtime broker: %w", err)
 			}
+			chat.ConfigureRealtimeStatus(broker)
+			realtimeBroker = broker
 			dispatchCtx, cancelDispatch := context.WithCancel(ctx)
 			dispatchDone := make(chan struct{})
 			go func() {
@@ -237,17 +244,15 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		default:
 			return fmt.Errorf("IM_VISITOR_IP must be on or off")
 		}
-		if paths := os.Getenv("IM_GEOIP_DB"); paths != "" && os.Getenv("IM_VISITOR_IP") != "off" {
-			var locators support.GeoLocators
-			for _, path := range strings.Split(paths, ",") {
-				locator, closeGeo, err := support.OpenGeoIP(strings.TrimSpace(path))
-				if err != nil {
-					return fmt.Errorf("open GeoIP database %s: %w", path, err)
-				}
-				defer closeGeo()
-				locators = append(locators, locator)
+		if os.Getenv("IM_VISITOR_IP") != "off" {
+			locator, stopGeo, err := startGeoIP(ctx, logger)
+			if err != nil {
+				return err
 			}
-			chat.ConfigureGeoIP(locators)
+			defer stopGeo()
+			if locator != nil {
+				chat.ConfigureGeoIP(locator)
+			}
 		}
 		if rtcConfig != "" {
 			file, err := os.Open(rtcConfig)
@@ -315,6 +320,17 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		}
 		defer monitorListener.Close()
 		monitor := httpserver.NewMonitor(database, connections)
+		if realtimeBroker != nil {
+			tenantLabels := false
+			switch os.Getenv("IM_METRICS_TENANT_LABELS") {
+			case "", "off":
+			case "on":
+				tenantLabels = true
+			default:
+				return fmt.Errorf("IM_METRICS_TENANT_LABELS must be on or off")
+			}
+			monitor.WatchRealtime(realtimeBroker, tenantLabels)
+		}
 		settings.Monitor = monitor
 		monitorCtx, stop := context.WithCancel(ctx)
 		samplingDone := make(chan struct{})
