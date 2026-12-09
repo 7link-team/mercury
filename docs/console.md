@@ -109,6 +109,23 @@ All endpoints need a staff bearer token. Times are UTC RFC 3339. Durations are s
 - `?q=` filters tenants by a slug prefix.
 - The tenant list is sorted by waiting + active, then by messages in the last hour, and has at most 100 rows.
 
+### `GET /v1/console/trends?tenant=<slug>&range=1h|6h|24h`
+
+History for the monitoring charts, with the same tenant rules as `live`.
+
+```json
+{
+  "range": "1h", "step_seconds": 60,
+  "points": [{"at": "…", "sampled": true, "waiting": 3, "active": 12, "online": 240, "agents": 9, "messages": 118}]
+}
+```
+
+- Every replica runs a sampler once a minute. A Redis lock (`SET NX`, 90 seconds) per minute picks one replica. The sampler reads open conversations per tenant with one grouped query, plus the cross-replica survey, and writes one Redis hash per minute: the field is the tenant ID or `*`, and the value is `waiting,active,online,agents`. The hash expires after 25 hours. Tenants with all four at 0 are left out; the `*` field is always written, so a missing hash means the minute was not sampled.
+- Message counts per minute now expire after 25 hours (were 2 hours), so `messages` covers the whole range.
+- `1h` returns 60 one-minute points, `6h` returns 72 five-minute points, and `24h` returns 96 fifteen-minute points, oldest first. A bucket averages its sampled minutes (gauges, rounded to one decimal) and sums its messages. `sampled` is false when no minute in the bucket was sampled; the chart then shows a gap.
+- The page refreshes trends every 30 seconds and appends the latest live reading to the end of each series, so the charts move with the 5-second poll.
+- Alarms are derived in the browser from `live` and `overview`: waiting conversations with no accepting agent (critical), oldest wait over 5 minutes (warning), first-response breaches in 24 hours (warning), agent load at 90% or more (warning), realtime unavailable or a partial survey (warning), a dependency down (critical), outbox older than 60 seconds (warning), and a GeoIP feed not loaded (info).
+
 ### Settings (operators)
 
 - `GET /v1/console/settings` returns, for each setting in the catalog:
@@ -164,7 +181,7 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 | Workflow | Per setting: unset → console value (PUT) → changed (PUT) → unset (DELETE). A stale revision gives 409, and the page reloads the setting and keeps the operator's input. Invalid input gives 422 with the field message. |
 | Exceptions | Without Redis, `users` and the message figures are absent and the page shows "Realtime unavailable". When a survey replica times out, it is omitted and the page shows "partial". When a dependency probe fails, it shows as down. When polling fails, the last data stays with a "stale since" time. |
 | Audit | Every PUT and DELETE writes a `runtime_setting_changes` row in the same transaction: name, old and new value (secrets masked), reason, time, operator ID and login. Rows are never edited. |
-| Deletion and retention | Settings rows are physically deleted on reset. Change rows are kept indefinitely. Redis message counters expire after 2 minutes (per second), 2 hours (per minute), and 26 hours (per hour). |
+| Deletion and retention | Settings rows are physically deleted on reset. Change rows are kept indefinitely. Redis message counters expire after 2 minutes (per second), 25 hours (per minute), and 26 hours (per hour). Per-minute gauge hashes expire after 25 hours. |
 | Access control | See Roles. Tenant admins are limited to their own tenant on the server; any other `tenant` parameter returns 403. Survey results are filtered by tenant prefix. |
 | Calculations | Wait time = now − `created_at` for unassigned open conversations. Active age = now − `first_assigned_at` (or `created_at` when null) for assigned open conversations. 24-hour duration = `closed_at` − `created_at` for conversations closed in the window. First response = `first_response_at` − `created_at` for conversations created in the window that were answered. A breach is `first_response_due_at` < (`first_response_at`, else `closed_at`, else now) for conversations created in the window. Messages per second = sum of the last 10 complete seconds ÷ 10. The minute and hour series end with the current, incomplete period. Load = active ÷ capacity of enabled agents. Averages are rounded to whole seconds. |
 | Modes | Dashboard: view only. Settings: list, edit inline per row (Save and Reset with a required reason of 1–200 characters), view the change history. |
