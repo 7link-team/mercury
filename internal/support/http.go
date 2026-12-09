@@ -132,6 +132,7 @@ func Register(api huma.API, s *Service) {
 	registerInboundEmail(api, s)
 	registerKnowledge(api, s)
 	registerConsole(api, s)
+	registerQueueExperience(api, s)
 	secured(api, "GET", "/v1/routing", "getAgentRouting", func(ctx context.Context, caller actor, _ *struct{}) (AgentRouting, error) {
 		return s.agentRouting(ctx, caller)
 	})
@@ -262,6 +263,8 @@ func httpError(err error) huma.StatusError {
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrConflict):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, ErrNotWaiting):
 		return huma.Error409Conflict(err.Error())
 	default:
 		slog.Error("support request failed", "error", err)

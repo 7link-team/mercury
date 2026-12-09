@@ -119,6 +119,10 @@ go run ./cmd/7link-im bootstrap-admin demo "Demo support" owner
 
 迁移 44 新增设置表。设计见 [docs/console.zh-CN.md](docs/console.zh-CN.md)。
 
+### 排队体验
+
+访客排队时，带“机器人”标识的自动回复会发送欢迎语，告知排队位置、排队人数和预计等待时长，并推荐已发布的知识库文章。访客可以留下邮箱或电话改为留言。定时任务会结束访客已离线的排队会话，并在排队过久时提示留言。平台默认值是运行时设置（`queue.abandon_minutes`、`queue.message_minutes`、`queue.bot`），租户管理员可在控制台“排队设置”页按队列覆盖。迁移 45 新增相关表。设计见 [docs/queue-experience.zh-CN.md](docs/queue-experience.zh-CN.md)。
+
 Web 工作台支持具名登录、邀请兑换和管理员成员操作。访客进线按来源每分钟允许 30 次，登录和邀请兑换各允许 12 次，超过限额返回 HTTP 429 和 Retry-After。所有副本使用 MySQL 共享限额。默认使用 TCP 对端地址，只有 IM_TRUSTED_PROXY_CIDRS 明确列出的代理可以提供 X-Forwarded-For。生产反向代理应按部署拓扑配置可信网段，并统一维护该头。
 
 ## 实时推送与 Web demo

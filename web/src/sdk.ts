@@ -39,12 +39,42 @@ export interface TicketEvent {
 export interface Conversation {
   id: string; subject: string; requester_id: string; agent_id: string;
   last_sequence: number; created_at: string; closed_at?: string; closed_by?: string; queue_id?: string;
+  /** "abandoned" when the requester left the queue. */
+  close_reason?: "closed" | "abandoned";
+  /** Set when the requester left a message instead of waiting. */
+  left_message_at?: string;
 }
 export interface RequesterProfile { kind: "guest" | "customer" | "merchant"; shop?: string; name?: string }
 export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA; requester?: RequesterProfile }
 export interface InboxPage { items: InboxItem[]; next_cursor?: string }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
-export interface Message { id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
+/** What a bot message says; `body` always carries the same as readable text. */
+export interface BotContent {
+  type: "welcome" | "suggestions" | "joined" | "offer" | "message_left" | "abandoned";
+  articles?: { id: string; title: string }[];
+  actions?: "leave_message"[];
+  queue?: { position: number; agents_available: boolean; estimated_wait_seconds?: number };
+}
+export interface Message {
+  id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed";
+  /** "bot" for messages written by the tenant's bot; older servers omit it. */
+  kind?: "chat" | "bot"; bot?: BotContent;
+}
+/** Where a waiting requester stands. `estimated_wait_seconds` is absent when no agent is available. */
+export interface QueueStatus {
+  state: "waiting" | "message" | "assigned" | "closed"; position: number; waiting: number; agents_available: boolean;
+  estimated_wait_seconds?: number; left_message: boolean; leave_message_offered: boolean; close_reason?: "closed" | "abandoned";
+}
+/** Contact details left instead of waiting; an email or a phone is required. */
+export interface LeftContact { name?: string; email?: string; phone?: string; note?: string }
+export interface SuggestedArticle { id: string; title: string; body: string }
+export interface QueuePolicyValues { abandon_minutes: number; message_minutes: number; bot: boolean }
+/** A queue's overrides (null inherits the platform default) and the values in force. Queue "default" has no queue. */
+export interface QueuePolicy {
+  queue: string; name: string; abandon_minutes: number | null; message_minutes: number | null; bot: boolean | null; welcome: string | null;
+  effective: QueuePolicyValues;
+}
+export type QueuePolicyChange = Partial<Pick<QueuePolicy, "abandon_minutes" | "message_minutes" | "bot" | "welcome">>;
 export const maxAttachmentBytes = 10 * 1024 * 1024;
 export type ContextChannel = "web" | "h5" | "app" | "desktop" | "mini_program";
 export interface ContextItem { type?: "product" | "order" | "service" | "other"; id?: string; title?: string; url?: string; price?: string }
@@ -67,7 +97,13 @@ export interface ConsoleLive {
   generated_at: string;
   conversations: {
     waiting: number; active: number; oldest_wait_seconds: number; average_wait_seconds: number; average_active_seconds: number;
-    last_24h: { opened: number; closed: number; average_duration_seconds: number; average_first_response_seconds: number; first_response_breaches: number };
+    /** Waiting conversations whose requester left a message; included in `waiting`. */
+    left_messages?: number;
+    last_24h: {
+      opened: number; closed: number; average_duration_seconds: number; average_first_response_seconds: number; first_response_breaches: number;
+      /** Closed because the requester left the queue. */
+      abandoned?: number;
+    };
     queues: { id: string; name: string; waiting: number; active: number }[];
   };
   agents: {
@@ -111,6 +147,8 @@ export interface ConversationContext extends ClientContext {
   requester: RequesterProfile & { attributes?: Record<string, string> };
   /** Absent when nothing is known; `online` is absent without realtime delivery. */
   presence?: { online?: boolean; last_seen_at?: string };
+  /** Contact details the requester left instead of waiting. */
+  contact?: LeftContact & { created_at: string };
 }
 
 const webAddress = (value: string | undefined) => {
@@ -359,6 +397,14 @@ export class SupportClient {
 
   /** Returns what agents may see about the requester of a chat conversation. */
   conversationContext(id: string) { return this.request<ConversationContext>("GET", this.room(id) + "/context"); }
+  /** The requester's place in the queue. */
+  queueStatus(id: string) { return this.request<QueueStatus>("GET", this.room(id) + "/queue"); }
+  /** Leaves contact details instead of waiting; the conversation stays in its queue. */
+  leaveMessage(id: string, contact: LeftContact) { return this.request<QueueStatus>("POST", this.room(id) + "/leave-message", contact); }
+  /** Reads an article that the bot suggested in this conversation. */
+  suggestedArticle(id: string, article: string) {
+    return this.request<SuggestedArticle>("GET", this.room(id) + "/articles/" + encodeURIComponent(article));
+  }
   /** Connected users of the tenant across replicas. Admins only. */
   realtimeUsers() { return this.request<RealtimeUsers>("GET", "/v1/realtime/users"); }
 
@@ -373,6 +419,13 @@ export class SupportClient {
   }
 
   consoleSettings() { return this.request<ConsoleSetting[]>("GET", "/v1/console/settings"); }
+
+  /** Queue policies of the caller's tenant, default queue first. Tenant admins only. */
+  queuePolicies() { return this.request<QueuePolicy[]>("GET", "/v1/console/queue-policies"); }
+  /** Replaces a queue's overrides; omitted or null fields inherit the platform default. */
+  updateQueuePolicy(queue: string, change: QueuePolicyChange) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/console/queue-policies/" + encodeURIComponent(queue), change);
+  }
 
   updateConsoleSetting(name: string, value: ConsoleSettingValue, revision: string, reason: string) {
     return this.request<ConsoleSetting>("PUT", this.setting(name), { value, revision, reason });

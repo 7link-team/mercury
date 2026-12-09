@@ -21,6 +21,10 @@ type Conversation struct {
 	ClosedAt     *time.Time `json:"closed_at,omitempty"`
 	ClosedBy     guid.ID    `json:"closed_by,omitempty"`
 	QueueID      guid.ID    `json:"queue_id,omitempty"`
+	// CloseReason is "abandoned" when the requester left the queue; otherwise empty or "closed".
+	CloseReason string `json:"close_reason,omitempty" enum:"closed,abandoned"`
+	// LeftMessageAt is set when the requester left a message instead of waiting.
+	LeftMessageAt *time.Time `json:"left_message_at,omitempty"`
 }
 
 type conversationJSON Conversation
@@ -48,6 +52,10 @@ type Message struct {
 	CreatedAt     time.Time   `json:"created_at"`
 	Attachment    *Attachment `json:"attachment,omitempty"`
 	EmailDelivery string      `json:"email_delivery,omitempty" enum:"queued,accepted,failed"`
+	// Kind is "bot" for messages the server wrote on behalf of the tenant's bot.
+	Kind string `json:"kind" enum:"chat,bot"`
+	// Bot describes a bot message; absent on chat messages.
+	Bot *BotContent `json:"bot,omitempty"`
 	// created is set when this request inserted the message rather than replaying it.
 	created bool
 }
@@ -57,13 +65,13 @@ func (c Conversation) readableBy(caller actor) bool {
 		caller.role == "agent" && c.AgentID == caller.id
 }
 
-const conversationColumns = `id, subject, requester_id, agent_id, last_seq, created_at, closed_at, closed_by, queue_id`
+const conversationColumns = `id, subject, requester_id, agent_id, last_seq, created_at, closed_at, closed_by, queue_id, COALESCE(close_reason, ''), left_message_at`
 
 type scanner interface{ Scan(...any) error }
 
 func scanConversation(row scanner) (Conversation, error) {
 	var c Conversation
-	err := row.Scan(&c.ID, &c.Subject, &c.RequesterID, &c.AgentID, &c.LastSequence, &c.CreatedAt, &c.ClosedAt, &c.ClosedBy, &c.QueueID)
+	err := row.Scan(&c.ID, &c.Subject, &c.RequesterID, &c.AgentID, &c.LastSequence, &c.CreatedAt, &c.ClosedAt, &c.ClosedBy, &c.QueueID, &c.CloseReason, &c.LeftMessageAt)
 	return c, lookupError(err)
 }
 
@@ -110,6 +118,9 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queueK
 	}
 	if inserted {
 		if err := s.recordContext(ctx, tx, caller, conversation.ID, reported); err != nil {
+			return Conversation{}, err
+		}
+		if err := s.welcome(ctx, tx, caller.tenantID, &conversation); err != nil {
 			return Conversation{}, err
 		}
 		if err := s.notify(ctx, tx, queueChannel(caller.tenantID), actorChannel(caller.tenantID, caller.id)); err != nil {
@@ -210,6 +221,10 @@ func (s *Service) claim(ctx context.Context, caller actor, id guid.ID) (Conversa
 	if err != nil {
 		return Conversation{}, err
 	}
+	conversation.AgentID = caller.id
+	if err := s.joined(ctx, tx, caller.tenantID, &conversation); err != nil {
+		return Conversation{}, err
+	}
 	if err := s.notify(ctx, tx, queueChannel(caller.tenantID), actorChannel(caller.tenantID, conversation.RequesterID)); err != nil {
 		return Conversation{}, err
 	}
@@ -237,10 +252,13 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 		return Message{}, err
 	}
 	s.counted(caller.tenantID, message)
+	if caller.role == "guest" && message.created {
+		go s.suggest(caller.tenantID, id, text, nil)
+	}
 	return message, nil
 }
 
-const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, '')`
+const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, ''), m.kind, m.bot`
 
 const messagesWithAttachments = ` FROM messages m LEFT JOIN conversation_attachments a
     ON a.tenant_id = m.tenant_id AND a.conversation_id = m.conversation_id AND a.message_seq = m.seq
@@ -250,9 +268,15 @@ func scanMessage(row scanner) (Message, []byte, error) {
 	var message Message
 	var name, kind, mediaType sql.NullString
 	var size sql.NullInt64
-	var digest []byte
+	var digest, bot []byte
 	err := row.Scan(&message.ID, &message.Sequence, &message.AuthorID, &message.Body, &message.CreatedAt,
-		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery)
+		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery, &message.Kind, &bot)
+	if err == nil && len(bot) != 0 {
+		message.Bot = &BotContent{}
+		if json.Unmarshal(bot, message.Bot) != nil {
+			message.Bot = nil
+		}
+	}
 	if err == nil && name.Valid {
 		message.Attachment = &Attachment{Name: name.String, Kind: kind.String, MediaType: mediaType.String, Size: int(size.Int64)}
 	}
@@ -305,7 +329,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	if err != nil {
 		return Message{}, err
 	}
-	message.created = true
+	message.created, message.Kind = true, "chat"
 	if attachment != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE conversation_attachments SET message_seq = ? WHERE object_id = ?`, seq, attachment.objectID)
 		if err != nil {

@@ -360,3 +360,19 @@ p.notice:empty { display: none; }
   .entry { grid-template-columns: minmax(0, 1fr); padding: 14px; }
   .entry-time { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--muted); }
 }
+
+/* Queue settings */
+.queue-head { grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) auto; align-items: start; }
+.queue-values { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 14px; }
+.queue-values dt { color: var(--muted); }
+.queue-values dd { margin: 0; min-width: 0; }
+.queue-values strong { font-weight: 600; }
+.inherited { color: var(--muted); }
+.queue-welcome { white-space: pre-wrap; }
+.editor textarea { width: 100%; resize: vertical; }
+.editor-fields .field:last-child { grid-column: 1 / -1; }
+@media (max-width: 767px) {
+  .queue-head { grid-template-columns: minmax(0, 1fr); }
+  .queue-values { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .queue-values dd { margin-bottom: 6px; }
+}

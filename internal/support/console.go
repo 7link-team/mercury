@@ -102,13 +102,15 @@ type ConsoleTenant struct {
 
 // LiveConversations are a tenant's open conversations and the last 24 hours.
 type LiveConversations struct {
-	Waiting              int64       `json:"waiting"`
-	Active               int64       `json:"active"`
-	OldestWaitSeconds    int64       `json:"oldest_wait_seconds"`
-	AverageWaitSeconds   int64       `json:"average_wait_seconds"`
-	AverageActiveSeconds int64       `json:"average_active_seconds"`
-	Last24h              LiveWindow  `json:"last_24h"`
-	Queues               []LiveQueue `json:"queues"`
+	Waiting              int64 `json:"waiting"`
+	Active               int64 `json:"active"`
+	OldestWaitSeconds    int64 `json:"oldest_wait_seconds"`
+	AverageWaitSeconds   int64 `json:"average_wait_seconds"`
+	AverageActiveSeconds int64 `json:"average_active_seconds"`
+	// LeftMessages counts waiting conversations whose requester left a message; they are included in Waiting.
+	LeftMessages int64       `json:"left_messages"`
+	Last24h      LiveWindow  `json:"last_24h"`
+	Queues       []LiveQueue `json:"queues"`
 }
 
 // LiveWindow covers conversations of the last 24 hours.
@@ -118,6 +120,8 @@ type LiveWindow struct {
 	AverageDurationSeconds      int64 `json:"average_duration_seconds"`
 	AverageFirstResponseSeconds int64 `json:"average_first_response_seconds"`
 	FirstResponseBreaches       int64 `json:"first_response_breaches"`
+	// Abandoned counts conversations closed in the window because the requester left the queue.
+	Abandoned int64 `json:"abandoned"`
 }
 
 // LiveQueue counts open conversations of one queue. The default queue has an empty ID.
@@ -298,9 +302,10 @@ func (s *Service) liveConversations(ctx context.Context, target scope, result *L
 		COALESCE(MAX(CASE WHEN agent_id IS NULL THEN TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP(6)) END), 0),
 		COALESCE(ROUND(AVG(CASE WHEN agent_id IS NULL THEN TIMESTAMPDIFF(SECOND, created_at, UTC_TIMESTAMP(6)) END)), 0),
 		COALESCE(ROUND(AVG(CASE WHEN agent_id IS NOT NULL THEN
-			TIMESTAMPDIFF(SECOND, COALESCE(first_assigned_at, created_at), UTC_TIMESTAMP(6)) END)), 0)
+			TIMESTAMPDIFF(SECOND, COALESCE(first_assigned_at, created_at), UTC_TIMESTAMP(6)) END)), 0),
+		COUNT(CASE WHEN agent_id IS NULL AND left_message_at IS NOT NULL THEN 1 END)
 		FROM conversations WHERE `+where+`closed_at IS NULL`, args...).Scan(&result.Waiting, &result.Active,
-		&result.OldestWaitSeconds, &result.AverageWaitSeconds, &result.AverageActiveSeconds)
+		&result.OldestWaitSeconds, &result.AverageWaitSeconds, &result.AverageActiveSeconds, &result.LeftMessages)
 	if err != nil {
 		return err
 	}
@@ -313,9 +318,10 @@ func (s *Service) liveConversations(ctx context.Context, target scope, result *L
 	if err != nil {
 		return err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(ROUND(AVG(TIMESTAMPDIFF(SECOND, created_at, closed_at))), 0)
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(ROUND(AVG(TIMESTAMPDIFF(SECOND, created_at, closed_at))), 0),
+		COUNT(CASE WHEN close_reason = 'abandoned' THEN 1 END)
 		FROM conversations WHERE `+where+`closed_at >= ?`, append(args, since)...).Scan(
-		&result.Last24h.Closed, &result.Last24h.AverageDurationSeconds)
+		&result.Last24h.Closed, &result.Last24h.AverageDurationSeconds, &result.Last24h.Abandoned)
 	if err != nil {
 		return err
 	}

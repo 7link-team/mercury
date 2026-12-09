@@ -46,6 +46,7 @@ type baseline struct {
 	geo          geoip.Config
 	geoInterval  time.Duration
 	tenantLabels bool
+	queue        support.QueueDefaults
 }
 
 // runtimeTargets are the components that take runtime settings.
@@ -67,6 +68,11 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 		})
 	}
 	t.chat.ConfigureVisitorIP(values.Bool("visitor.ip_capture", base.visitorIP))
+	t.chat.ConfigureQueueDefaults(support.QueueDefaults{
+		AbandonMinutes: values.Int("queue.abandon_minutes", base.queue.AbandonMinutes),
+		MessageMinutes: values.Int("queue.message_minutes", base.queue.MessageMinutes),
+		Bot:            values.Bool("queue.bot", base.queue.Bot),
+	})
 	if t.tenantLabels != nil {
 		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
 	}
@@ -114,4 +120,30 @@ func geoSettings(base baseline, values runtimesettings.Values) (geoip.Config, ti
 		}
 	}
 	return config, interval
+}
+
+// queueDefaultsEnv reads IM_QUEUE_ABANDON_MINUTES, IM_QUEUE_MESSAGE_MINUTES
+// and IM_QUEUE_BOT with the same limits as the console.
+func queueDefaultsEnv() (support.QueueDefaults, error) {
+	defaults := support.QueueDefaults{AbandonMinutes: 10, MessageMinutes: 15, Bot: true}
+	for _, name := range []string{"queue.abandon_minutes", "queue.message_minutes", "queue.bot"} {
+		definition, _ := runtimesettings.Lookup(name)
+		raw := os.Getenv(definition.Env)
+		if raw == "" {
+			continue
+		}
+		value, err := definition.ParseEnv(raw)
+		if err != nil {
+			return defaults, fmt.Errorf("%s: %w", definition.Env, err)
+		}
+		switch name {
+		case "queue.abandon_minutes":
+			defaults.AbandonMinutes = int(value.(int64))
+		case "queue.message_minutes":
+			defaults.MessageMinutes = int(value.(int64))
+		case "queue.bot":
+			defaults.Bot = value.(bool)
+		}
+	}
+	return defaults, nil
 }

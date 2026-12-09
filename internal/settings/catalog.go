@@ -88,6 +88,13 @@ func Catalog() []Definition {
 		definitions = append(definitions, Definition{Name: "geoip.url." + feed, Group: "geoip", Type: URL,
 			Env: "IM_GEOIP_URL_" + strings.ToUpper(feed), Default: "", Limits: Limits{MaxLength: 2048}, Applies: "updater_restart"})
 	}
+	definitions = append(definitions,
+		Definition{Name: "queue.abandon_minutes", Group: "queue", Type: Integer, Env: "IM_QUEUE_ABANDON_MINUTES",
+			Default: int64(10), Limits: Limits{Min: bound(0), Max: bound(1440)}, Applies: "next_check"},
+		Definition{Name: "queue.message_minutes", Group: "queue", Type: Integer, Env: "IM_QUEUE_MESSAGE_MINUTES",
+			Default: int64(15), Limits: Limits{Min: bound(0), Max: bound(1440)}, Applies: "next_check"},
+		Definition{Name: "queue.bot", Group: "queue", Type: Boolean, Env: "IM_QUEUE_BOT",
+			Default: true, Applies: "new_messages", parseEnv: onOff})
 	return append(definitions, Definition{Name: "metrics.tenant_labels", Group: "metrics", Type: Boolean,
 		Env: "IM_METRICS_TENANT_LABELS", Default: false, Applies: "next_scrape", parseEnv: onOff})
 }

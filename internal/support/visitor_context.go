@@ -80,6 +80,14 @@ type ConversationContext struct {
 	Requester   RequesterDetails `json:"requester"`
 	CreatedAt   *time.Time       `json:"created_at,omitempty"`
 	Presence    *Presence        `json:"presence,omitempty"`
+	// Contact is what the requester left instead of waiting.
+	Contact *LeftContact `json:"contact,omitempty"`
+}
+
+// LeftContact is a contact left by the requester, with when it was left.
+type LeftContact struct {
+	Contact
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // Presence tells whether the requester is connected now and when they were last seen.
@@ -285,6 +293,16 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		result.CreatedAt = &createdAt.Time
 	}
 	result.Presence = s.presenceOf(caller.tenantID, requesterID, lastSeen)
+	var contact LeftContact
+	var email, phone sql.NullString
+	err = s.db.QueryRowContext(ctx, `SELECT name, email, phone, note, created_at FROM conversation_contacts WHERE tenant_id = ? AND conversation_id = ?`,
+		caller.tenantID, id).Scan(&contact.Name, &email, &phone, &contact.Note, &contact.CreatedAt)
+	if err == nil {
+		contact.Email, contact.Phone = email.String, phone.String
+		result.Contact = &contact
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return ConversationContext{}, err
+	}
 	if kind.Valid {
 		result.Requester.RequesterProfile = RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String}
 		if len(attributes) > 0 {

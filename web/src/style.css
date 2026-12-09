@@ -138,3 +138,31 @@ textarea { resize: vertical; }
   .chat-head, #messages, #visitor-panel { padding-left: 15px; padding-right: 15px; }
   #composer { padding: 12px; }
 }
+
+/* Queue banner and bot messages (requester view) */
+.queue-banner { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid #c7d7f5; border-radius: 12px; background: #f2f6ff; color: #1e3a6b; }
+.queue-banner.is-message { border-color: #bfe3cc; background: #effaf3; color: #14532d; }
+.queue-banner.is-closed { border-color: #e2e8f0; background: #f8fafc; color: #475569; }
+.queue-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.queue-line span { color: #334e7a; }
+.queue-line span + span::before { content: "·"; margin-right: 12px; color: #94a3b8; }
+.queue-banner button.link, .bot-articles button.link { justify-self: start; min-height: 44px; padding: 0; border: 0; background: none; color: #1d4ed8; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.leave-form { display: grid; gap: 10px; padding-top: 4px; }
+.leave-form .hint { color: #475569; font-size: 14px; }
+.leave-field { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.leave-field input, .leave-field textarea { font: inherit; font-weight: 400; min-height: 44px; padding: 9px 11px; border: 1px solid #c3cfdd; border-radius: 8px; background: #fff; }
+.leave-error { color: #b91c1c; font-weight: 600; }
+.leave-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bubble.bot { background: #f6f3ff; border-color: #ddd4fb; }
+.bot-tag { display: inline-block; padding: 0 7px; border-radius: 6px; background: #6d28d9; color: #fff; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; }
+.bot-articles { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.bot-article { margin: 0 0 8px; padding: 10px 12px; border-radius: 8px; background: #fff; border: 1px solid #e4dcfb; white-space: pre-wrap; line-height: 1.55; }
+.bubble.bot > button.outline.small { margin-top: 8px; min-height: 40px; }
+@media (max-width: 767px) {
+  .queue-line { display: grid; gap: 2px; }
+  .queue-line span + span::before { content: none; }
+  .leave-actions button { flex: 1 1 auto; }
+}
+.left-contact { display: grid; gap: 2px; }
+.left-contact q { color: #475569; }
+.message-tag { display: inline-block; padding: 0 6px; border-radius: 6px; background: #fef3c7; color: #92400e; font-weight: 700; font-size: 11.5px; }

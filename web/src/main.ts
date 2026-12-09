@@ -11,6 +11,7 @@ import { initTickets } from "./tickets";
 import { SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
 import { VisitorPanel, visitorCopy } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
+import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
 
 function element<T extends HTMLElement>(id: string) {
   const value = document.getElementById(id);
@@ -97,6 +98,7 @@ function renderInboxLabels() {
   inboxMore.textContent = more;
 }
 const log = element("messages");
+const queueBanner = createQueueBanner(element("queue-banner"), () => language.value);
 const composer = element<HTMLFormElement>("composer");
 const claim = element<HTMLButtonElement>("claim");
 const createForm = element<HTMLFormElement>("create");
@@ -158,16 +160,32 @@ function renderRoom() {
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+  queueBanner.render(client, current, agent);
   log.replaceChildren(...messages.map((message) => {
     const bubble = document.createElement("article");
-    bubble.className = message.author_id === actorID ? "bubble own" : "bubble";
+    const bot = message.kind === "bot";
+    bubble.className = bot ? "bubble bot" : message.author_id === actorID ? "bubble own" : "bubble";
     const label = document.createElement("small");
-    label.textContent = labelFor(message.author_id === actorID ? "own" : "peer") + " · " +
-      new Date(message.created_at).toLocaleTimeString(language.value, { hour: "2-digit", minute: "2-digit" });
+    const time = new Date(message.created_at).toLocaleTimeString(language.value, { hour: "2-digit", minute: "2-digit" });
+    if (bot) {
+      const tag = document.createElement("span");
+      tag.className = "bot-tag";
+      tag.textContent = queueCopy(language.value).bot;
+      label.append(tag, " · " + time);
+    } else label.textContent = labelFor(message.author_id === actorID ? "own" : "peer") + " · " + time;
     const text = document.createElement("p");
     text.textContent = message.body;
     bubble.append(label);
     if (message.body) bubble.append(text);
+    if (bot && message.bot && current && !agent) {
+      const room = current.id;
+      bubble.append(...botExtras(message.bot, language.value, (article, target) => {
+        target.textContent = "…";
+        client?.suggestedArticle(room, article.id).then(
+          (full) => { target.textContent = full.body; },
+          () => { target.textContent = queueCopy(language.value).failed; });
+      }, () => queueBanner.openForm()));
+    }
     if (message.email_delivery) {
       const states = {
         "zh-CN": { queued: "待投递", accepted: "网关已接收", failed: "投递失败" },
@@ -232,6 +250,13 @@ async function sync() {
         if (room.channel === "email") {
           const email = { "zh-CN": "邮件", "ms-MY": "E-mel", "en-US": "Email" };
           progress.textContent += " · " + (email[language.value as keyof typeof email] ?? email["zh-CN"]);
+        }
+        if (room.closed_at && room.close_reason === "abandoned") progress.textContent += " · " + queueCopy(language.value).abandonedTag;
+        if (!room.closed_at && !room.agent_id && room.left_message_at) {
+          const tag = document.createElement("span");
+          tag.className = "message-tag";
+          tag.textContent = queueCopy(language.value).messageTag;
+          progress.append(" ", tag);
         }
         button.append(subject, progress);
         const who = requesterLabel(room);

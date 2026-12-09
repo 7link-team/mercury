@@ -39,6 +39,7 @@ type Service struct {
 	platformLinks     map[string]platformLink
 	geo               GeoLocator
 	visitorIPOff      atomic.Bool
+	queue             queueState
 	console           consoleState
 	status            RealtimeStatus
 	ids               interface{ Next() (int64, error) }

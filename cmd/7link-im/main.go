@@ -338,7 +338,12 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		if geo != nil {
 			targets.geo = geo
 		}
-		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels}
+		queueDefaults, err := queueDefaultsEnv()
+		if err != nil {
+			return err
+		}
+		chat.ConfigureQueueDefaults(queueDefaults)
+		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels, queue: queueDefaults}
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		watchDone := make(chan struct{})
 		go func() {
@@ -367,6 +372,17 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		defer func() {
 			stopRouting()
 			<-routingDone
+		}()
+
+		queueCtx, stopQueue := context.WithCancel(ctx)
+		queueDone := make(chan struct{})
+		go func() {
+			defer close(queueDone)
+			chat.RunQueueJobs(queueCtx, logger)
+		}()
+		defer func() {
+			stopQueue()
+			<-queueDone
 		}()
 	}
 	listener, err := net.Listen("tcp", address)

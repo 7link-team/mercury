@@ -182,6 +182,13 @@ func (s *Service) assignOne(ctx context.Context) (bool, error) {
 	if err != nil || changed == 0 {
 		return false, err
 	}
+	assigned, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM conversations WHERE tenant_id = ? AND id = ?`, tenant, id))
+	if err != nil {
+		return false, err
+	}
+	if err := s.joined(ctx, tx, tenant, &assigned); err != nil {
+		return false, err
+	}
 	if err := s.notify(ctx, tx, queueChannel(tenant), actorChannel(tenant, requester), actorChannel(tenant, agent)); err != nil {
 		return false, err
 	}

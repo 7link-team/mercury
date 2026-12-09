@@ -2,6 +2,7 @@ import "./console.css";
 import { APIError, type SessionInfo, SupportClient } from "./sdk";
 import { liveView } from "./console/live";
 import { overviewView } from "./console/overview";
+import { queuesView } from "./console/queues";
 import { historyView, settingsView } from "./console/settings";
 import { type Key, type Locale, type View, errorText, h, initialLocale, locales, onLocale, setLocale, t, timeZone } from "./console/ui";
 
@@ -16,8 +17,8 @@ const who = byID<HTMLElement>("who");
 const signOutButton = byID<HTMLButtonElement>("sign-out");
 const tokenKey = "console.session";
 
-type Route = "live" | "overview" | "settings" | "history";
-const routeLabels: Record<Route, Key> = { live: "navLive", overview: "navOverview", settings: "navSettings", history: "navHistory" };
+type Route = "live" | "queues" | "overview" | "settings" | "history";
+const routeLabels: Record<Route, Key> = { live: "navLive", queues: "navQueues", overview: "navOverview", settings: "navSettings", history: "navHistory" };
 
 let client: SupportClient | undefined;
 let session: SessionInfo | undefined;
@@ -65,6 +66,7 @@ function chrome() {
 // Lucide outlines (ISC licence), drawn inline so the console needs no icon font.
 const navIcons: Record<Route, string> = {
   live: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  queues: '<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>',
   overview: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   settings: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
@@ -157,7 +159,7 @@ async function start(token: string) {
     if (client !== next) return;
     session = info;
     if (info.role !== "agent" || !info.admin) { screen = "denied"; chrome(); show(); signOutButton.hidden = false; return; }
-    views = { live: liveView(next, !!info.operator, info.tenant, deny) };
+    views = { live: liveView(next, !!info.operator, info.tenant, deny), queues: queuesView(next, deny) };
     if (info.operator) {
       views.overview = overviewView(next, deny);
       views.settings = settingsView(next, deny);

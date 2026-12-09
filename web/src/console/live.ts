@@ -74,7 +74,9 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     const empty = c.waiting + c.active + c.last_24h.opened + c.last_24h.closed === 0;
     nodes.push(h("section", { class: "pulse", "aria-label": t("liveNow") },
       h("div", { class: "pulse-figures" },
-        figure(t("waiting"), num(c.waiting), c.waiting ? t("oldestWait") + " " + duration(c.oldest_wait_seconds) : undefined, c.waiting > 0 && c.oldest_wait_seconds > 300 ? "warn" : undefined),
+        figure(t("waiting"), num(c.waiting), [c.waiting ? t("oldestWait") + " " + duration(c.oldest_wait_seconds) : "",
+          c.left_messages ? t("leftMessages", { count: num(c.left_messages) }) : ""].filter(Boolean).join(" · ") || undefined,
+          c.waiting > 0 && c.oldest_wait_seconds > 300 ? "warn" : undefined),
         figure(t("active"), num(c.active)),
         figure(t("agentsOnline"), num(a.accepting), t("connectedCount", { count: num(a.connected) })),
         figure(t("online"), u ? num(u.online) : "—", u ? t("connectedCount", { count: num(u.connections) }) : undefined),
@@ -91,7 +93,9 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
         figure(t("opened"), num(day.opened)), figure(t("closed"), num(day.closed)),
         figure(t("averageDuration"), duration(day.average_duration_seconds)),
         figure(t("averageFirstResponse"), duration(day.average_first_response_seconds)),
-        figure(t("breaches"), num(day.first_response_breaches), undefined, day.first_response_breaches > 0 ? "bad" : undefined)))));
+        figure(t("breaches"), num(day.first_response_breaches), undefined, day.first_response_breaches > 0 ? "bad" : undefined),
+        figure(t("abandoned"), num(day.abandoned ?? 0), day.closed ? t("abandonRate", { rate: percent((day.abandoned ?? 0) / day.closed) }) : undefined,
+          (day.abandoned ?? 0) > 0 && day.closed && (day.abandoned ?? 0) / day.closed >= 0.2 ? "warn" : undefined)))));
     const queues = [...c.queues].sort((x, y) => y.waiting + y.active - x.waiting - x.active);
     const agents = [...a.list].sort((x, y) => y.active - x.active || y.active / Math.max(1, y.capacity) - x.active / Math.max(1, x.capacity));
     const ratio = a.capacity ? a.active_conversations / a.capacity : 0;

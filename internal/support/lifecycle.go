@@ -93,7 +93,7 @@ func (s *Service) closeConversation(ctx context.Context, caller actor, room guid
 		return conversation, nil
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	_, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at = ?, closed_by = ? WHERE tenant_id = ? AND id = ?`,
+	_, err = tx.ExecContext(ctx, `UPDATE conversations SET closed_at = ?, closed_by = ?, close_reason = 'closed' WHERE tenant_id = ? AND id = ?`,
 		now, caller.id, caller.tenantID, room)
 	if err != nil {
 		return Conversation{}, err
@@ -108,7 +108,7 @@ func (s *Service) closeConversation(ctx context.Context, caller actor, room guid
 	if err := s.notify(ctx, tx, actorChannel(caller.tenantID, conversation.RequesterID), channel); err != nil {
 		return Conversation{}, err
 	}
-	conversation.ClosedAt, conversation.ClosedBy = &now, caller.id
+	conversation.ClosedAt, conversation.ClosedBy, conversation.CloseReason = &now, caller.id, "closed"
 	return conversation, tx.Commit()
 }
 

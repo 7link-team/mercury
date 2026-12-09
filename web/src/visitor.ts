@@ -8,7 +8,7 @@ const translations = {
     started: "发起时间", reported: "以下渠道、页面与咨询对象由客户端上报，未经核实。", tenant: "当前租户",
     channels: { web: "网页", h5: "移动网页（H5）", app: "App", desktop: "桌面客户端", mini_program: "小程序" },
     items: { product: "商品", order: "订单", service: "服务", other: "其他" }, mobile: "移动设备", desktop: "电脑",
-    presence: "在线状态", online: "在线", offline: "离线", lastSeen: "最后在线 {time}", agreement: "{agree}/{checked} 个定位库一致", sources: "定位库",
+    contact: "留言联系方式", presence: "在线状态", online: "在线", offline: "离线", lastSeen: "最后在线 {time}", agreement: "{agree}/{checked} 个定位库一致", sources: "定位库",
   },
   "en-US": {
     title: "Visitor details", loading: "Loading", failed: "Could not load visitor details", none: "Not recorded", identity: "Identity", signedIn: "Signed in (verified by the integration)",
@@ -17,7 +17,7 @@ const translations = {
     started: "Started", reported: "The channel, page, and item below are reported by the client and not verified.", tenant: "Tenant",
     channels: { web: "Website", h5: "Mobile web (H5)", app: "App", desktop: "Desktop app", mini_program: "Mini program" },
     items: { product: "Product", order: "Order", service: "Service", other: "Other" }, mobile: "Mobile", desktop: "Computer",
-    presence: "Status", online: "Online", offline: "Offline", lastSeen: "last seen {time}", agreement: "{agree} of {checked} databases agree", sources: "Databases",
+    contact: "Left message", presence: "Status", online: "Online", offline: "Offline", lastSeen: "last seen {time}", agreement: "{agree} of {checked} databases agree", sources: "Databases",
   },
   "ms-MY": {
     title: "Butiran pelawat", loading: "Sedang memuatkan", failed: "Butiran pelawat tidak dapat dimuatkan", none: "Tidak direkodkan", identity: "Identiti", signedIn: "Log masuk (disahkan oleh integrasi)",
@@ -26,7 +26,7 @@ const translations = {
     started: "Dimulakan", reported: "Saluran, halaman dan item di bawah dilaporkan oleh klien dan belum disahkan.", tenant: "Penyewa",
     channels: { web: "Laman web", h5: "Web mudah alih (H5)", app: "Aplikasi", desktop: "Aplikasi desktop", mini_program: "Program mini" },
     items: { product: "Produk", order: "Pesanan", service: "Perkhidmatan", other: "Lain-lain" }, mobile: "Mudah alih", desktop: "Komputer",
-    presence: "Status", online: "Dalam talian", offline: "Luar talian", lastSeen: "kali terakhir dilihat {time}", agreement: "{agree} daripada {checked} pangkalan data sepadan", sources: "Pangkalan data",
+    contact: "Mesej ditinggalkan", presence: "Status", online: "Dalam talian", offline: "Luar talian", lastSeen: "kali terakhir dilihat {time}", agreement: "{agree} daripada {checked} pangkalan data sepadan", sources: "Pangkalan data",
   },
 };
 
@@ -145,6 +145,23 @@ export class VisitorPanel {
     const requester = context.requester;
     const kind = requester.kind === "guest" ? copy.guest : requester.kind === "merchant" ? copy.merchant : copy.customer;
     row(copy.identity, [kind, requester.shop, requester.name].filter(Boolean).join(" · ") + (requester.kind === "guest" ? "" : " — " + copy.signedIn));
+    if (context.contact) {
+      const { name, email, phone, note } = context.contact;
+      const box = document.createElement("span");
+      box.className = "left-contact";
+      for (const part of [name, email, phone].filter(Boolean)) {
+        const line = document.createElement(part === email ? "a" : "span");
+        line.textContent = part!;
+        if (line instanceof HTMLAnchorElement) line.href = "mailto:" + email;
+        box.append(line);
+      }
+      if (note) {
+        const text = document.createElement("q");
+        text.textContent = note;
+        box.append(text);
+      }
+      row(copy.contact, box);
+    }
     const presence = context.presence;
     if (presence) {
       const status = document.createElement("span");
