@@ -27,7 +27,7 @@ const en = {
   noConversations: "No conversations yet.", allTenantsLists: "Queue and agent lists are shown for a single tenant.",
   users: "Users", connections: "Connections", online: "Online users", roleAgents: "Agents", roleCustomers: "Customers",
   roleMerchants: "Merchants", roleGuests: "Guests",
-  messages: "Messages", perSecond: "Messages per second", perSecondDetail: "Average of the last 10 seconds",
+  messages: "Messages", liveNow: "Live", agentsOnline: "Agents accepting", connectedCount: "{count} connected", rolesTitle: "Online users by role", conversationTimes: "Waiting and handling", perSecond: "Messages per second", perSecondDetail: "Average of the last 10 seconds",
   last60m: "Per minute, last 60 minutes", last24hSeries: "Per hour, last 24 hours",
   chartSummary: "{total} messages in total; peak {peak} at {time}.", chartEmpty: "No messages in this period.",
   showData: "Show data table", time: "Time", count: "Messages",
@@ -81,7 +81,7 @@ const zh: Record<Key, string> = {
   noConversations: "暂无会话。", allTenantsLists: "队列和坐席列表仅在选择单个租户时显示。",
   users: "用户", connections: "连接数", online: "在线用户", roleAgents: "坐席", roleCustomers: "客户",
   roleMerchants: "商家", roleGuests: "访客",
-  messages: "消息", perSecond: "每秒消息数", perSecondDetail: "最近 10 秒的平均值",
+  messages: "消息", liveNow: "实时", agentsOnline: "接待中坐席", connectedCount: "已连接 {count}", rolesTitle: "在线用户角色分布", conversationTimes: "等待与处理", perSecond: "每秒消息数", perSecondDetail: "最近 10 秒的平均值",
   last60m: "每分钟，最近 60 分钟", last24hSeries: "每小时，最近 24 小时",
   chartSummary: "共 {total} 条消息；峰值 {peak} 条，出现在 {time}。", chartEmpty: "此期间没有消息。",
   showData: "显示数据表", time: "时间", count: "消息数",
@@ -134,7 +134,7 @@ const ms: Record<Key, string> = {
   noConversations: "Belum ada perbualan.", allTenantsLists: "Senarai giliran dan ejen dipaparkan untuk satu penyewa sahaja.",
   users: "Pengguna", connections: "Sambungan", online: "Pengguna dalam talian", roleAgents: "Ejen", roleCustomers: "Pelanggan",
   roleMerchants: "Peniaga", roleGuests: "Tetamu",
-  messages: "Mesej", perSecond: "Mesej sesaat", perSecondDetail: "Purata 10 saat terakhir",
+  messages: "Mesej", liveNow: "Langsung", agentsOnline: "Ejen menerima", connectedCount: "{count} bersambung", rolesTitle: "Pengguna dalam talian mengikut peranan", conversationTimes: "Menunggu dan pengendalian", perSecond: "Mesej sesaat", perSecondDetail: "Purata 10 saat terakhir",
   last60m: "Seminit, 60 minit terakhir", last24hSeries: "Sejam, 24 jam terakhir",
   chartSummary: "Jumlah {total} mesej; puncak {peak} pada {time}.", chartEmpty: "Tiada mesej dalam tempoh ini.",
   showData: "Papar jadual data", time: "Masa", count: "Mesej",
@@ -246,8 +246,40 @@ export function section(title: string, ...children: Child[]) {
   return h("section", { class: "panel", "aria-labelledby": id }, h("h2", { id }, title), ...children);
 }
 
-export function figure(label: string, value: string, detail?: string, tone?: "warn" | "bad") {
-  return h("div", { class: "figure" + (tone ? " " + tone : "") }, h("span", { class: "figure-label" }, label), h("strong", {}, value), detail && h("small", {}, detail));
+/** Splits "15 hr 8 min" or "45%" into digit runs and unit text so units can be set smaller. */
+export function amount(value: string) {
+  // Each number keeps its unit on the same line ("1 min" never splits); wrapping happens between pairs.
+  const pairs = value.match(/[^\d]*\d[\d,.]*[^\d]*|[^\d]+/g) ?? [value];
+  return h("strong", {}, ...pairs.map(pair => h("span", { class: "pair" },
+    ...pair.split(/(\d[\d,.]*)/).filter(Boolean).map(part => h("span", { class: /\d/.test(part) ? "n" : "u" }, part.trim() || part)))));
+}
+
+export function figure(label: string, value: string, detail?: string, tone?: "warn" | "bad", ...extra: Child[]) {
+  return h("div", { class: "figure" + (tone ? " " + tone : "") }, h("span", { class: "figure-label" }, label), amount(value), detail && h("small", {}, detail), ...extra);
+}
+
+/** A horizontal fill bar for a 0–1 ratio. */
+export function meter(ratio: number, label: string) {
+  const clamped = Math.max(0, Math.min(1, ratio));
+  const tone = clamped >= 1 ? " bad" : clamped >= .8 ? " warn" : "";
+  const fill = h("span", { class: "meter-fill" + tone });
+  fill.style.width = (clamped * 100).toFixed(1) + "%";
+  return h("span", { class: "meter", role: "meter", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(clamped * 100) }, fill);
+}
+
+/** A single stacked bar with a legend, for parts of a whole such as users by role. */
+export function breakdown(label: string, parts: { label: string; value: number }[]) {
+  const total = parts.reduce((sum, part) => sum + part.value, 0);
+  const bar = h("div", { class: "breakdown-bar", "aria-hidden": "true" }, ...parts.map((part, index) => {
+    const piece = h("span", { class: "seg seg-" + index });
+    piece.style.flexGrow = String(part.value);
+    return part.value > 0 ? piece : null;
+  }));
+  if (!total) bar.classList.add("empty");
+  return h("div", { class: "breakdown", role: "group", "aria-label": label }, bar,
+    h("ul", { class: "legend" }, ...parts.map((part, index) => h("li", {},
+      h("span", { class: "swatch seg-" + index, "aria-hidden": "true" }), h("span", {}, part.label),
+      h("strong", {}, num(part.value)), h("small", {}, total ? percent(part.value / total) : "—")))));
 }
 
 export interface Column<T> { label: string; value: (row: T) => Node | string; numeric?: boolean; primary?: boolean }

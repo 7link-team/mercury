@@ -35,7 +35,7 @@ export function overviewView(client: SupportClient, deny: (cause: unknown) => bo
     if (!data) nodes.push(freshness.failed ? retry() : skeleton(6));
     else {
       const o = data;
-      nodes.push(section(t("totals"), h("div", { class: "grid" },
+      nodes.push(h("section", { class: "pulse solo", "aria-label": t("totals") }, h("div", { class: "pulse-figures six" },
         figure(t("tenants"), num(o.totals.tenants)), figure(t("waiting"), num(o.totals.waiting)), figure(t("active"), num(o.totals.active)),
         figure(t("connections"), num(o.totals.connections)), figure(t("online"), num(o.totals.online)),
         figure(t("perSecond"), num(o.totals.messages_per_second, 1)))));
