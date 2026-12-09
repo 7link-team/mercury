@@ -41,6 +41,21 @@ func randBytes(size int) []byte {
 	return result
 }
 
+// mysqlErrorNumber returns the server error number, or 0 for other errors.
+func mysqlErrorNumber(err error) uint16 {
+	var mysqlError *mysql.MySQLError
+	if errors.As(err, &mysqlError) {
+		return mysqlError.Number
+	}
+	return 0
+}
+
+// isDuplicateKey reports ER_DUP_ENTRY (1062).
+func isDuplicateKey(err error) bool { return mysqlErrorNumber(err) == 1062 }
+
+// isQueryTimeout reports ER_QUERY_TIMEOUT (3024) from a MAX_EXECUTION_TIME hint.
+func isQueryTimeout(err error) bool { return mysqlErrorNumber(err) == 3024 }
+
 func dbConflict(err error) error {
 	var mysqlError *mysql.MySQLError
 	if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {

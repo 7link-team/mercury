@@ -1166,6 +1166,9 @@
           },
           "next_cursor": {
             "type": "string"
+          },
+          "partial": {
+            "type": "boolean"
           }
         },
         "required": [

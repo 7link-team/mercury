@@ -305,13 +305,17 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	if !conversation.readableBy(caller) {
 		return Message{}, ErrNotFound
 	}
-	message, err := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
-	if !errors.Is(err, sql.ErrNoRows) {
+	// A closed conversation takes no new messages, but a retry of a stored one
+	// still returns it. Open conversations insert first and look the request
+	// up only on a duplicate key, saving a query on every send.
+	if conversation.ClosedAt != nil {
+		message, err := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
+		if errors.Is(err, sql.ErrNoRows) {
+			return Message{}, ErrConflict
+		}
 		return message, err
 	}
-	if conversation.ClosedAt != nil {
-		return Message{}, ErrConflict
-	}
+	var message Message
 	var mailbox Mailbox
 	if caller.role == "agent" {
 		mailbox, err = s.outboundMailbox(ctx, tx, caller.tenantID, id, attachment != nil)
@@ -324,8 +328,17 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 		return Message{}, err
 	}
 	seq := conversation.LastSequence + 1
-	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, message.ID, caller.id, key, text)
+	message.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, message.ID, caller.id, key, text, message.CreatedAt)
+	if isDuplicateKey(err) {
+		// The same request was stored before; the failed statement changed nothing.
+		stored, lookupErr := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
+		if errors.Is(lookupErr, sql.ErrNoRows) {
+			return Message{}, err
+		}
+		return stored, lookupErr
+	}
 	if err != nil {
 		return Message{}, err
 	}
@@ -336,11 +349,6 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 			return Message{}, err
 		}
 		message.Attachment = &attachment.Attachment
-	}
-	err = tx.QueryRowContext(ctx, `SELECT created_at FROM messages WHERE tenant_id = ? AND conversation_id = ? AND seq = ?`,
-		caller.tenantID, id, seq).Scan(&message.CreatedAt)
-	if err != nil {
-		return Message{}, err
 	}
 	if mailbox.Outbound != nil {
 		if err := queueEmailReply(ctx, tx, caller.tenantID, id, seq, mailbox); err != nil {
@@ -400,7 +408,19 @@ func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after i
 		}
 		messages = append(messages, message)
 	}
-	return messages, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// A closed conversation without rows past the cursor may be archived;
+	// hot conversations never pay for this lookup.
+	if len(messages) == 0 && conversation.ClosedAt != nil && after < conversation.LastSequence {
+		object, err := s.archived(ctx, caller.tenantID, id)
+		if err != nil || object == nil {
+			return messages, err
+		}
+		return object.history(after, limit), nil
+	}
+	return messages, nil
 }
 
 func (s *Service) resolveConversationID(ctx context.Context, tenant guid.ID, key string) (guid.ID, error) {

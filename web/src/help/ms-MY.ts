@@ -380,6 +380,24 @@ const content: HelpContent = {
             ] },
           ],
         },
+        {
+          id: "console-storage",
+          title: "Storan mesej dan tempoh simpanan",
+          blocks: [
+            { type: "p", text: "Mesej perbualan terkini disimpan dalam pangkalan data. Perbualan yang telah lama ditutup dipindahkan secara automatik ke storan objek (baldi lampiran), satu fail termampat bagi setiap perbualan, jadi saiz pangkalan data kekal stabil walau berapa lama platform berjalan. Ejen dan peminta tidak perasan apa-apa: sejarah, hasil carian dan muat turun lampiran membaca arkib secara telus." },
+            { type: "table", head: ["Tetapan masa jalan", "Lalai", "Maksud"], rows: [
+              [[c("archive.hot_days")], "90", "Pindahkan perbualan ke arkib selepas sekian hari ia ditutup (7–3650)"],
+              [[c("archive.retention_months")], "0", "Padam perbualan, mesej, lampiran dan arkibnya selepas sekian bulan ia ditutup; 0 menyimpan semuanya (0–600)"],
+            ] },
+            { type: "list", items: [
+              "Pengarkiban berjalan setiap minit pada satu replika, bermula dengan yang paling lama. Salinan ditulis, dibaca semula dan disemak sebelum sebarang baris dipadam.",
+              "Perbualan diarkibkan hanya selepas tolakannya tamat tempoh dan panggilannya berakhir. Perbualan dengan tiket yang belum diselesaikan tidak akan dipadam.",
+              "Carian merangkumi subjek semua perbualan dan teks mesej dalam tempoh panas. Carian yang mengambil masa lebih 3 saat memulangkan padanan subjek dan memaklumkannya.",
+              ["Pengarkiban memerlukan storan objek (", c("IM_S3_ENDPOINT"), "). Tanpanya, semua mesej kekal dalam pangkalan data."],
+            ] },
+            { type: "note", tone: "warning", text: "Pemadaman selepas tempoh simpanan tidak boleh dibuat asal. Persetujui tempoh dengan keperluan perlindungan data setiap penyewa sebelum menetapkannya." },
+          ],
+        },
       ],
     },
     {

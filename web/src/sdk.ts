@@ -46,7 +46,8 @@ export interface Conversation {
 }
 export interface RequesterProfile { kind: "guest" | "customer" | "merchant"; shop?: string; name?: string }
 export interface InboxItem extends Conversation { channel: "chat" | "email"; email_reply_enabled?: boolean; unread: number; read_sequence: number; peer_read_sequence: number; first_response_sla?: FirstResponseSLA; requester?: RequesterProfile }
-export interface InboxPage { items: InboxItem[]; next_cursor?: string }
+/** partial is true when a body search ran out of time and only subjects were matched. */
+export interface InboxPage { items: InboxItem[]; next_cursor?: string; partial?: boolean }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
 /** What a bot message says; `body` always carries the same as readable text. */
 export interface BotContent {

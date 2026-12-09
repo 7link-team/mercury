@@ -252,7 +252,7 @@ flowchart TB
 | Sending a message | One transaction: message row, conversation `last_seq`, outbox row | The idempotency key (`request_key`) makes retries safe. |
 | Realtime | Outbox → Redis → sockets on every replica, content-free | Clients then read only the new messages (`after=seq`). |
 | Reading a conversation | Primary-key range on `(tenant_id, conversation_id, seq)` | Does not slow down as the table grows. |
-| Inbox search | Currently scans message text of visible conversations | The known bottleneck at scale; see [message-storage.md](message-storage.md). |
+| Inbox search | Index-ordered page per branch; message text only in the hot window, under a 3-second budget | 1–2 ms with matches on a year of data; closed conversations move to object storage after 90 days. See [message-storage.md](message-storage.md). |
 | Console | Live figures from grouped queries and a once-a-minute sampler | Trends read Redis only. |
 
 Scaling and limits:

@@ -39,3 +39,10 @@ groups:
           severity: warning
         annotations:
           summary: More than five percent of API requests are failing
+      - alert: IMArchiveBacklog
+        expr: max(im_archive_backlog{job="7link-im"}) > 10000
+        for: 6h
+        labels:
+          severity: warning
+        annotations:
+          summary: Closed conversations are not being archived

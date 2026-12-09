@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"sevenlink.im/internal/realtime"
+	"sevenlink.im/internal/support"
 )
 
 type Monitor struct {
@@ -222,5 +223,47 @@ func (c realtimeCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	if other > 0 {
 		ch <- prometheus.MustNewConstMetric(tenantDesc, prometheus.GaugeValue, float64(other), "other")
+	}
+}
+
+// WatchArchive registers the archive and retention counters of this replica.
+func (m *Monitor) WatchArchive(stats func() support.ArchiveStats) {
+	m.registry.MustRegister(archiveCollector{stats: stats})
+}
+
+type archiveCollector struct{ stats func() support.ArchiveStats }
+
+var (
+	archiveDesc = prometheus.NewDesc("im_archive_conversations_total",
+		"Conversations this replica moved to the archive, by result.", []string{"result"}, nil)
+	archiveBacklogDesc = prometheus.NewDesc("im_archive_backlog",
+		"Closed conversations past the hot window that are not archived yet, capped at 100000; sampled by the replica holding the archive lock.", nil, nil)
+	archiveReadDesc = prometheus.NewDesc("im_archive_reads_total",
+		"Reads of archived conversations on this replica, by cache result.", []string{"result"}, nil)
+	retentionDesc = prometheus.NewDesc("im_retention_deleted_total",
+		"Conversations and stored objects this replica deleted after the retention period.", []string{"kind"}, nil)
+)
+
+func (c archiveCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- archiveDesc
+	ch <- archiveBacklogDesc
+	ch <- archiveReadDesc
+	ch <- retentionDesc
+}
+
+func (c archiveCollector) Collect(ch chan<- prometheus.Metric) {
+	stats := c.stats()
+	counter := func(desc *prometheus.Desc, value int64, label string) {
+		ch <- prometheus.MustNewConstMetric(desc, prometheus.CounterValue, float64(value), label)
+	}
+	counter(archiveDesc, stats.Archived, "archived")
+	counter(archiveDesc, stats.Failed, "failed")
+	counter(archiveReadDesc, stats.ReadHits, "hit")
+	counter(archiveReadDesc, stats.ReadMisses, "miss")
+	counter(archiveReadDesc, stats.ReadErrors, "error")
+	counter(retentionDesc, stats.PurgedConversations, "conversation")
+	counter(retentionDesc, stats.PurgedObjects, "object")
+	if stats.Backlog >= 0 {
+		ch <- prometheus.MustNewConstMetric(archiveBacklogDesc, prometheus.GaugeValue, float64(stats.Backlog))
 	}
 }

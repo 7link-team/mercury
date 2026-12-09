@@ -184,6 +184,9 @@ func (s *Service) attachment(ctx context.Context, caller actor, id guid.ID, sequ
         AND ((? = 'guest' AND c.requester_id = ?) OR (? = 'agent' AND c.agent_id = ?))`,
 		caller.tenantID, id, sequence, caller.role, caller.id, caller.role, caller.id).
 		Scan(&objectID, &legacyKey, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
+	if errors.Is(err, sql.ErrNoRows) {
+		objectID, legacyKey, meta, err = s.archivedAttachment(ctx, caller, id, sequence)
+	}
 	if err != nil {
 		return Attachment{}, nil, lookupError(err)
 	}
@@ -241,6 +244,34 @@ func (s *Service) cleanAttachment(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	return true, tx.Commit()
+}
+
+// archivedAttachment finds an attachment of an archived conversation, with the
+// same access rule as the live lookup.
+func (s *Service) archivedAttachment(ctx context.Context, caller actor, id guid.ID, sequence int64) (guid.ID, sql.NullString, Attachment, error) {
+	var allowed bool
+	err := s.db.QueryRowContext(ctx, `SELECT (? = 'guest' AND requester_id = ?) OR (? = 'agent' AND agent_id <=> ?)
+		FROM conversations WHERE tenant_id = ? AND id = ? AND closed_at IS NOT NULL`,
+		caller.role, caller.id, caller.role, caller.id, caller.tenantID, id).Scan(&allowed)
+	if err != nil {
+		return 0, sql.NullString{}, Attachment{}, err
+	}
+	if !allowed {
+		return 0, sql.NullString{}, Attachment{}, sql.ErrNoRows
+	}
+	object, err := s.archived(ctx, caller.tenantID, id)
+	if err != nil {
+		return 0, sql.NullString{}, Attachment{}, err
+	}
+	if object != nil {
+		for _, item := range object.Attachments {
+			if item.MessageSeq == sequence {
+				return item.ObjectID, sql.NullString{String: item.LegacyKey, Valid: item.LegacyKey != ""},
+					Attachment{Name: item.FileName, Kind: item.Kind, MediaType: item.MediaType, Size: item.Size}, nil
+			}
+		}
+	}
+	return 0, sql.NullString{}, Attachment{}, sql.ErrNoRows
 }
 
 // attachmentObjectKey resolves the original storage name for migrated objects.

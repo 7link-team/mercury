@@ -258,7 +258,8 @@ func httpError(err error) huma.StatusError {
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
-		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable):
+		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable),
+		errors.Is(err, ErrArchiveUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())

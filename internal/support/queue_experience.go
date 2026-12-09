@@ -391,12 +391,9 @@ func (s *Service) postBot(ctx context.Context, tx *sql.Tx, tenant guid.ID, c *Co
 		return Message{}, err
 	}
 	message.Sequence = last + 1
-	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body, kind, bot)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 'bot', ?)`, tenant, c.ID, message.Sequence, message.ID, author, randomKey(), message.Body, payload); err != nil {
-		return Message{}, err
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT created_at FROM messages WHERE tenant_id = ? AND conversation_id = ? AND seq = ?`,
-		tenant, c.ID, message.Sequence).Scan(&message.CreatedAt); err != nil {
+	message.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body, kind, bot, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 'bot', ?, ?)`, tenant, c.ID, message.Sequence, message.ID, author, randomKey(), message.Body, payload, message.CreatedAt); err != nil {
 		return Message{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET last_seq = ? WHERE tenant_id = ? AND id = ?`, message.Sequence, tenant, c.ID); err != nil {

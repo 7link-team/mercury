@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -309,6 +310,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 				return fmt.Errorf("configure attachment storage: %w", err)
 			}
 			chat.ConfigureAttachments(objects)
+			chat.ConfigureArchive(objects)
 			probes["s3"] = objects.Probe
 			cleanupCtx, stopCleanup := context.WithCancel(ctx)
 			cleanupDone := make(chan struct{})
@@ -319,6 +321,21 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			defer func() {
 				stopCleanup()
 				<-cleanupDone
+			}()
+			archiveCtx, stopArchive := context.WithCancel(ctx)
+			var archiveJobs sync.WaitGroup
+			archiveJobs.Add(2)
+			go func() {
+				defer archiveJobs.Done()
+				chat.RunArchive(archiveCtx, logger)
+			}()
+			go func() {
+				defer archiveJobs.Done()
+				chat.RunRetention(archiveCtx, logger)
+			}()
+			defer func() {
+				stopArchive()
+				archiveJobs.Wait()
 			}()
 		}
 		slaCtx, stopSLA := context.WithCancel(ctx)
@@ -354,7 +371,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return err
 		}
 		chat.ConfigureQueueDefaults(queueDefaults)
-		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels, queue: queueDefaults}
+		archivePolicy, err := archivePolicyEnv()
+		if err != nil {
+			return err
+		}
+		chat.ConfigureArchivePolicy(archivePolicy)
+		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels,
+			queue: queueDefaults, archive: archivePolicy}
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		watchDone := make(chan struct{})
 		go func() {
@@ -422,6 +445,9 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		monitor := httpserver.NewMonitor(database, connections)
 		if realtimeBroker != nil {
 			monitor.WatchRealtime(realtimeBroker, tenantLabels.Load)
+		}
+		if chat != nil {
+			monitor.WatchArchive(chat.ArchiveStats)
 		}
 		settings.Monitor = monitor
 		monitorCtx, stop := context.WithCancel(ctx)

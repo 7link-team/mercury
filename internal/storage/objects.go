@@ -72,3 +72,33 @@ func (s *Objects) Open(ctx context.Context, id string, expectedSize int) (io.Rea
 func (s *Objects) Delete(ctx context.Context, id string) error {
 	return s.client.RemoveObject(ctx, s.bucket, "attachments/"+id, minio.RemoveObjectOptions{})
 }
+
+// PutArchive stores one archived conversation under the archive/ prefix.
+func (s *Objects) PutArchive(ctx context.Context, key string, data []byte) error {
+	_, err := s.client.PutObject(ctx, s.bucket, "archive/"+key, bytes.NewReader(data), int64(len(data)),
+		minio.PutObjectOptions{ContentType: "application/gzip", DisableMultipart: true})
+	return err
+}
+
+// OpenArchive reads an archived conversation and checks its stored size.
+func (s *Objects) OpenArchive(ctx context.Context, key string, size int64) (io.ReadCloser, error) {
+	body, err := s.client.GetObject(ctx, s.bucket, "archive/"+key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	info, err := body.Stat()
+	if err != nil {
+		body.Close()
+		return nil, err
+	}
+	if info.Size != size {
+		body.Close()
+		return nil, errors.New("stored archive has an unexpected size")
+	}
+	return body, nil
+}
+
+// DeleteArchive removes an archived conversation; a missing object is not an error.
+func (s *Objects) DeleteArchive(ctx context.Context, key string) error {
+	return s.client.RemoveObject(ctx, s.bucket, "archive/"+key, minio.RemoveObjectOptions{})
+}

@@ -37,6 +37,10 @@ Label rules (the same as 7link-platform):
 | `im_websocket_limited_total` | counter | — | Handshakes, connections and commands refused by realtime limits. |
 | `im_websocket_disconnects_total` | counter | `code` | Disconnects by protocol code. |
 | `im_websocket_tenant_connections` | gauge | `tenant` | Connections per tenant, only while `IM_METRICS_TENANT_LABELS=on` (or the runtime setting) is enabled. The 100 largest tenants are kept; the rest are summed as `other`. |
+| `im_archive_conversations_total` | counter | `result` (`archived`, `failed`) | Conversations this replica moved to the archive. |
+| `im_archive_backlog` | gauge | — | Closed conversations past `archive.hot_days` that are not archived yet, capped at 100 000. Only the replica holding the archive lock reports it. |
+| `im_archive_reads_total` | counter | `result` (`hit`, `miss`, `error`) | Reads of archived conversations by cache result. `error` means a copy was missing or failed its checksum, and the request returned 503. |
+| `im_retention_deleted_total` | counter | `kind` (`conversation`, `object`) | Conversations and stored objects deleted after `archive.retention_months`. |
 
 The Go runtime (`go_*`), process (`process_*`) and MySQL connection pool (`go_sql_*{db_name="mysql"}`) collectors are also registered.
 
@@ -49,5 +53,6 @@ The Go runtime (`go_*`), process (`process_*`) and MySQL connection pool (`go_sq
 | `IMRealtimeOutboxStalled` | Oldest outbox row older than 60 seconds for 2 minutes | critical |
 | `IMRealtimeOutboxSampleFailed` | Outbox sampling fails for 2 minutes | warning |
 | `IMHighAPIErrorRate` | More than 5% of API requests return 5xx for 5 minutes, with more than 1 request per second | warning |
+| `IMArchiveBacklog` | More than 10 000 conversations wait for archiving for 6 hours: object storage is failing or archiving cannot keep up | warning |
 
 Business figures (waiting conversations, agents, messages per minute, abandon rate) are not Prometheus metrics. The operations console shows them, with trends and alarms, at `/console.html`.

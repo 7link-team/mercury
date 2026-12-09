@@ -37,6 +37,10 @@
 | `im_websocket_limited_total` | counter | — | 被实时限制拒绝的握手、连接和命令数。 |
 | `im_websocket_disconnects_total` | counter | `code` | 按协议码统计的断开次数。 |
 | `im_websocket_tenant_connections` | gauge | `tenant` | 按租户统计的连接数，仅在 `IM_METRICS_TENANT_LABELS=on`（或对应运行时设置）开启时输出。保留连接数最多的 100 个租户，其余合计为 `other`。 |
+| `im_archive_conversations_total` | counter | `result`（`archived`、`failed`） | 本副本移入归档的会话数。 |
+| `im_archive_backlog` | gauge | — | 超过 `archive.hot_days` 但尚未归档的已关闭会话数，上限 100 000。只有持有归档锁的副本输出该值。 |
+| `im_archive_reads_total` | counter | `result`（`hit`、`miss`、`error`） | 按缓存结果统计的归档读取次数。`error` 表示副本缺失或校验失败，请求返回 503。 |
+| `im_retention_deleted_total` | counter | `kind`（`conversation`、`object`） | 超过 `archive.retention_months` 后删除的会话数和存储对象数。 |
 
 同时注册了 Go 运行时（`go_*`）、进程（`process_*`）和 MySQL 连接池（`go_sql_*{db_name="mysql"}`）采集器。
 
@@ -49,5 +53,6 @@
 | `IMRealtimeOutboxStalled` | 最旧 outbox 行超过 60 秒并持续 2 分钟 | critical |
 | `IMRealtimeOutboxSampleFailed` | outbox 采样失败持续 2 分钟 | warning |
 | `IMHighAPIErrorRate` | 超过 5% 的 API 请求返回 5xx 并持续 5 分钟，且请求量大于每秒 1 次 | warning |
+| `IMArchiveBacklog` | 待归档会话超过 10 000 个并持续 6 小时：对象存储故障或归档速度跟不上 | warning |
 
 业务数字（排队会话、坐席、每分钟消息数、放弃率）不是 Prometheus 指标，它们在运营控制台 `/console.html` 中展示，带趋势和告警。

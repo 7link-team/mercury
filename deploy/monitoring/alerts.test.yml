@@ -105,3 +105,21 @@ tests:
       - eval_time: 6m
         alertname: IMHighAPIErrorRate
         exp_alerts: []
+
+  - interval: 10m
+    input_series:
+      - series: 'im_archive_backlog{job="7link-im",instance="node-a"}'
+        values: '20000x40'
+      - series: 'im_archive_backlog{job="7link-im",instance="node-b"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: IMArchiveBacklog
+        exp_alerts: []
+      - eval_time: 6h10m
+        alertname: IMArchiveBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Closed conversations are not being archived

@@ -187,7 +187,7 @@ curl --fail http://127.0.0.1:18080/readyz
 
 ## 会话附件与语音留言
 
-各副本设置相同的 `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY` 和 `IM_S3_SECRET_KEY` 以启用附件。可设置 `IM_S3_REGION` 和 `IM_S3_SESSION_TOKEN`。生产使用 HTTPS 私有桶，服务凭证需要读、写及删除 `attachments/` 对象的权限。升级前执行数据库迁移。
+各副本设置相同的 `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY` 和 `IM_S3_SECRET_KEY` 以启用附件。可设置 `IM_S3_REGION` 和 `IM_S3_SESSION_TOKEN`。生产使用 HTTPS 私有桶，服务凭证需要读、写及删除 `attachments/` 和 `archive/` 对象的权限。配置存储桶后，关闭超过 `IM_ARCHIVE_HOT_DAYS` 天（默认 90）的会话会移入 `archive/` 下每会话一个的压缩对象，读取时透明回退；`IM_ARCHIVE_RETENTION_MONTHS`（默认 0，永久保留）会在会话关闭该月数后将其删除。两者也是运行时设置，详见 [docs/message-storage.zh-CN.md](docs/message-storage.zh-CN.md)。升级前执行数据库迁移。
 
 单个文件上限 10 MiB，Web 语音留言可录至 60 秒。当前参与者可通过消息序号下载附件，接手坐席可访问历史附件。语音留言支持 WebM、Ogg、MP4、MP3、WAV 和 AAC。Web demo 按扩展名预览图片和 PDF，播放音频和视频，其他文件提供下载。所有附件都保留下载入口。服务定期回收超过一小时且未提交为消息的对象。
 

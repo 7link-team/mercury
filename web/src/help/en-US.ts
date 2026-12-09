@@ -380,6 +380,24 @@ const content: HelpContent = {
             ] },
           ],
         },
+        {
+          id: "console-storage",
+          title: "Message storage and retention",
+          blocks: [
+            { type: "p", text: "Messages of recent conversations live in the database. Older closed conversations move automatically to one compressed file each in object storage (the attachment bucket), so the database stays the same size however long the platform runs. Nothing changes for agents or requesters: history, search results and attachment downloads read the archive transparently." },
+            { type: "table", head: ["Runtime setting", "Default", "Meaning"], rows: [
+              [[c("archive.hot_days")], "90", "Move a conversation to the archive this many days after it closed (7–3650)"],
+              [[c("archive.retention_months")], "0", "Delete a conversation, its messages, attachments and archive this many months after it closed; 0 keeps everything (0–600)"],
+            ] },
+            { type: "list", items: [
+              "Archiving runs every minute on one replica, oldest first. A copy is written, read back and checked before any row is deleted.",
+              "A conversation is archived only after its pushes have expired and its calls have ended. A conversation with a ticket that is not resolved is never deleted.",
+              "Search covers conversation subjects everywhere and message text for the hot window. A search that takes more than 3 seconds returns subject matches and says so.",
+              ["Archiving needs object storage (", c("IM_S3_ENDPOINT"), "). Without it, all messages stay in the database."],
+            ] },
+            { type: "note", tone: "warning", text: "Deletion after the retention period cannot be undone. Agree the period with each tenant's data-protection requirements before setting it." },
+          ],
+        },
       ],
     },
     {

@@ -47,6 +47,7 @@ type baseline struct {
 	geoInterval  time.Duration
 	tenantLabels bool
 	queue        support.QueueDefaults
+	archive      support.ArchivePolicy
 }
 
 // runtimeTargets are the components that take runtime settings.
@@ -72,6 +73,10 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 		AbandonMinutes: values.Int("queue.abandon_minutes", base.queue.AbandonMinutes),
 		MessageMinutes: values.Int("queue.message_minutes", base.queue.MessageMinutes),
 		Bot:            values.Bool("queue.bot", base.queue.Bot),
+	})
+	t.chat.ConfigureArchivePolicy(support.ArchivePolicy{
+		HotDays:         values.Int("archive.hot_days", base.archive.HotDays),
+		RetentionMonths: values.Int("archive.retention_months", base.archive.RetentionMonths),
 	})
 	if t.tenantLabels != nil {
 		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
@@ -146,4 +151,27 @@ func queueDefaultsEnv() (support.QueueDefaults, error) {
 		}
 	}
 	return defaults, nil
+}
+
+// archivePolicyEnv reads IM_ARCHIVE_HOT_DAYS and IM_ARCHIVE_RETENTION_MONTHS
+// with the same limits as the console.
+func archivePolicyEnv() (support.ArchivePolicy, error) {
+	policy := support.DefaultArchivePolicy
+	for _, name := range []string{"archive.hot_days", "archive.retention_months"} {
+		definition, _ := runtimesettings.Lookup(name)
+		raw := os.Getenv(definition.Env)
+		if raw == "" {
+			continue
+		}
+		value, err := definition.ParseEnv(raw)
+		if err != nil {
+			return policy, fmt.Errorf("%s: %w", definition.Env, err)
+		}
+		if name == "archive.hot_days" {
+			policy.HotDays = int(value.(int64))
+		} else {
+			policy.RetentionMonths = int(value.(int64))
+		}
+	}
+	return policy, nil
 }

@@ -40,6 +40,7 @@ type Service struct {
 	geo               GeoLocator
 	visitorIPOff      atomic.Bool
 	queue             queueState
+	archive           archiveState
 	console           consoleState
 	status            RealtimeStatus
 	ids               interface{ Next() (int64, error) }

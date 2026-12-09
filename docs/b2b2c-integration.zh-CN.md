@@ -252,7 +252,7 @@ flowchart TB
 | 发送消息 | 一个事务：消息行、会话 `last_seq`、outbox 行 | 幂等键（`request_key`）保证重试安全。 |
 | 实时 | outbox → Redis → 各副本上的连接，不含内容 | 客户端随后只读取新消息（`after=seq`）。 |
 | 读取会话 | `(tenant_id, conversation_id, seq)` 主键范围读 | 不随表变大而变慢。 |
-| 收件箱搜索 | 目前扫描可见会话的消息正文 | 规模变大后的已知瓶颈，见 [message-storage.zh-CN.md](message-storage.zh-CN.md)。 |
+| 收件箱搜索 | 每个分支按索引顺序取一页；只在热数据期内搜消息正文，3 秒预算 | 一年数据量下有结果时 1–2 ms；关闭 90 天后的会话移入对象存储。见 [message-storage.zh-CN.md](message-storage.zh-CN.md)。 |
 | 控制台 | 分组查询得到实时数字，每分钟一次采样 | 趋势只读 Redis。 |
 
 扩容与限制：

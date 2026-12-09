@@ -111,7 +111,7 @@ func Migrate(ctx context.Context, dsn string) error {
 func migrationProvider(db *sql.DB) (*goose.Provider, error) {
 	return goose.NewProvider(goose.DialectMySQL, db, migrations, goose.WithGoMigrations(
 		knowledgeArticleIDMigration(), attachmentIDMigration(), callIDMigration(), ticketIDMigration(),
-		queueIDMigration(), tenantIDMigration(), conversationIDMigration(), actorIDMigration(), messageIDMigration(),
+		queueIDMigration(), tenantIDMigration(), conversationIDMigration(), actorIDMigration(), messageIDMigration(), messageStorageMigration(),
 	))
 }
 
