@@ -29,12 +29,22 @@ func Register(api huma.API, s *Service) {
 	}) (*response[Session], error) {
 		return respond(s.OpenGuest(ctx, in.Slug))
 	})
-	secured(api, "GET", "/v1/session", "getSession", func(_ context.Context, a actor, _ *struct{}) (SessionInfo, error) {
+	secured(api, "GET", "/v1/session", "getSession", func(ctx context.Context, a actor, _ *struct{}) (SessionInfo, error) {
 		info := SessionInfo{ActorID: a.id, Role: a.role, Admin: a.admin, ExpiresAt: a.expiresAt}
 		if !a.requesterQueueID.Zero() {
 			info.QueueID = a.requesterQueueID.String()
 		}
-		return info, nil
+		err := s.db.QueryRowContext(ctx, "SELECT slug, display_name FROM tenants WHERE id = ?", a.tenantID).Scan(&info.Tenant.Slug, &info.Tenant.Name)
+		return info, lookupError(err)
+	})
+	secured(api, "GET", "/v1/conversations/{id}/context", "getConversationContext", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+	}) (ConversationContext, error) {
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return ConversationContext{}, err
+		}
+		return s.conversationContext(ctx, a, id)
 	})
 	secured(api, "POST", "/v1/platform-support/sessions", "openPlatformSupportSession", func(ctx context.Context, a actor, _ *struct{}) (Session, error) {
 		return s.openPlatformSupport(ctx, a)
@@ -67,9 +77,11 @@ func Register(api huma.API, s *Service) {
 			RequestKey string `json:"request_key" maxLength:"36"`
 			Subject    string `json:"subject" maxLength:"160"`
 			QueueID    string `json:"queue_id,omitempty" maxLength:"36"`
+			// Context describes the client and the item being discussed. Agents see it as unverified.
+			Context *ClientContext `json:"context,omitempty"`
 		}
 	}) (Conversation, error) {
-		return s.create(ctx, a, in.Body.RequestKey, in.Body.Subject, in.Body.QueueID)
+		return s.create(ctx, a, in.Body.RequestKey, in.Body.Subject, in.Body.QueueID, in.Body.Context)
 	})
 	secured(api, "POST", "/v1/conversations/{id}/claim", "claimConversation", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
@@ -206,7 +218,12 @@ func authorize(api huma.API, s *Service) {
 			_ = huma.WriteErr(api, ctx, failure.GetStatus(), failure.Error())
 			return
 		}
-		next(huma.WithContext(ctx, context.WithValue(ctx.Context(), callerKey{}, caller)))
+		value := context.WithValue(ctx.Context(), callerKey{}, caller)
+		value = context.WithValue(value, requestMetaKey{}, requestMeta{
+			remote: ctx.RemoteAddr(), forwarded: ctx.Header("X-Forwarded-For"), userAgent: ctx.Header("User-Agent"),
+			acceptLanguage: ctx.Header("Accept-Language"),
+		})
+		next(huma.WithContext(ctx, value))
 	})
 }
 

@@ -24,6 +24,7 @@ const article = { id: "article/01", title: "Help", revision: 5, published: false
 const cases = [
   ["identity", [], "GET", "/v1/session"],
   ["openPlatformSupport", [], "POST", "/v1/platform-support/sessions"],
+  ["conversationContext", ["A/B"], "GET", "/v1/conversations/A%2FB/context"],
   ["staffLogin", ["shop", "operator", "example"], "POST", "/v1/staff/login", { tenant: "shop", login: "operator", password: "example" }],
   ["acceptInvitation", ["invite", "example"], "POST", "/v1/staff/invitations/accept", { token: "invite", password: "example" }],
   ["inviteStaff", ["operator"], "POST", "/v1/staff/invitations", { login: "operator" }],
@@ -161,4 +162,56 @@ test("attachment previews follow verified voice types and file extensions", asyn
   for (const name of ["report.docx", "archive.zip", "noextension", "image.svg", "page.html", ".pdf.exe", "x.pdfx"]) {
     assert.equal(attachmentPreview({ name, kind: "file", media_type: "application/octet-stream" }), undefined, name);
   }
+});
+
+test("page context reports safe browser details and the discussed item", async (t) => {
+  const { pageContext } = await import("../sdk/dist/sdk.js");
+  const restore = {};
+  const define = (name, value) => { restore[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true }); };
+  t.after(() => { for (const [name, descriptor] of Object.entries(restore)) descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]; });
+  define("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) MicroMessenger/8.0", language: "ms-MY" });
+  define("location", { href: "https://m.shop.example/p/77?x=1" });
+  define("document", { title: "  Rain\u0007 Jacket ".padEnd(260, "x"), referrer: "javascript:alert(1)" });
+  const context = pageContext({ item: { type: "product", id: "sku-77", title: "Rain Jacket", url: "data:text/html,x", price: "RM 199" } });
+  assert.equal(context.channel, "h5");
+  assert.equal(context.page_url, "https://m.shop.example/p/77?x=1");
+  assert.equal(Array.from(context.page_title).length, 200);
+  assert.equal(context.page_title.includes("\u0007"), false);
+  assert.equal(context.referrer, undefined);
+  assert.equal(context.locale, "ms-MY");
+  assert.equal(typeof context.time_zone, "string");
+  assert.deepEqual(context.item, { type: "product", id: "sku-77", title: "Rain Jacket", url: undefined, price: "RM 199" });
+  define("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0) Electron/33.0", language: "not a locale!" });
+  define("location", { href: "file:///C:/app/index.html" });
+  define("document", { title: "", referrer: "https://www.example/" });
+  const desktop = pageContext({ item: { title: " " } });
+  assert.equal(desktop.channel, "desktop");
+  assert.equal(desktop.page_url, undefined);
+  assert.equal(desktop.locale, undefined);
+  assert.equal(desktop.referrer, "https://www.example/");
+  assert.equal(desktop.item, undefined);
+  define("navigator", { userAgent: "Mozilla/5.0 miniProgram", language: "zh-CN" });
+  assert.equal(pageContext().channel, "mini_program");
+  define("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130", language: "en-US" });
+  assert.equal(pageContext({ channel: "app", app_name: "Shop" }).channel, "app");
+  assert.equal(pageContext().channel, "web");
+});
+
+test("user agent summaries name the platform, browser, and host app", async () => {
+  const { describeUserAgent } = await import("../sdk/dist/sdk.js");
+  assert.deepEqual(describeUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit Mobile/15E148 MicroMessenger/8.0.50"),
+    { os: "iOS 18.1", browser: "", app: "WeChat", mobile: true });
+  assert.deepEqual(describeUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit Chrome/130.0 Mobile Safari/537.36"),
+    { os: "Android 14", browser: "Chrome", app: "", mobile: true });
+  assert.deepEqual(describeUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36 Edg/130.0"),
+    { os: "Windows", browser: "Edge", app: "", mobile: false });
+  assert.equal(describeUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit Version/18.0 Safari/605.1.15").browser, "Safari");
+  assert.equal(describeUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Gecko Firefox/131.0").os, "macOS");
+  assert.equal(describeUserAgent("Mozilla/5.0 (Linux; Android 13) AlipayClient/10.5").app, "Alipay");
+  assert.equal(describeUserAgent("Mozilla/5.0 (Linux; HarmonyOS 4) DingTalk/7").os, "HarmonyOS");
+  assert.equal(describeUserAgent("Mozilla/5.0 (X11; CrOS x86_64) Chrome/130").os, "ChromeOS");
+  assert.equal(describeUserAgent("Mozilla/5.0 (X11; Linux x86_64) OPR/110 Chrome/130").browser, "Opera");
+  assert.equal(describeUserAgent("Mozilla/5.0 (Linux; Android 14) SamsungBrowser/25 Chrome/121").browser, "Samsung Internet");
+  assert.equal(describeUserAgent("Mozilla/5.0 Electron/33").app, "Desktop app");
+  assert.deepEqual(describeUserAgent(), { os: "", browser: "", app: "", mobile: false });
 });

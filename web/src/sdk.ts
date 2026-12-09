@@ -46,6 +46,68 @@ export interface InboxPage { items: InboxItem[]; next_cursor?: string }
 export interface Attachment { name: string; kind: "file" | "voice"; media_type: string; size: number }
 export interface Message { id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed" }
 export const maxAttachmentBytes = 10 * 1024 * 1024;
+export type ContextChannel = "web" | "h5" | "app" | "desktop" | "mini_program";
+export interface ContextItem { type?: "product" | "order" | "service" | "other"; id?: string; title?: string; url?: string; price?: string }
+/** Client-reported context for a new conversation. Agents see it as unverified. */
+export interface ClientContext {
+  channel?: ContextChannel; page_url?: string; page_title?: string; referrer?: string; locale?: string; time_zone?: string;
+  app_name?: string; app_version?: string; app_platform?: string; item?: ContextItem;
+}
+export interface ConversationContext extends ClientContext {
+  client_ip?: string; location?: { country_code?: string; region?: string; city?: string }; user_agent?: string; created_at?: string;
+  requester: RequesterProfile & { attributes?: Record<string, string> };
+}
+
+const webAddress = (value: string | undefined) => {
+  if (!value || value.length > 2048) return undefined;
+  try { return /^https?:$/.test(new URL(value).protocol) ? value : undefined; } catch { return undefined; }
+};
+const clipText = (value: string | undefined, max: number) => {
+  const text = (value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
+  return text ? Array.from(text).slice(0, max).join("") : undefined;
+};
+
+/**
+ * Collects the page context that a browser can report when it creates a
+ * conversation. Pass `extra` to describe the item or the app. Values that
+ * the server would reject are left out.
+ */
+export function pageContext(extra: ClientContext = {}): ClientContext {
+  const agent = globalThis.navigator?.userAgent ?? "";
+  const channel: ContextChannel = /Electron\//.test(agent) ? "desktop" : /MiniProgram|miniProgram/.test(agent) ? "mini_program"
+    : /Mobi|Android|iPhone|iPad|HarmonyOS/.test(agent) ? "h5" : "web";
+  const locale = globalThis.navigator?.language;
+  let timeZone: string | undefined;
+  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { timeZone = undefined; }
+  const context: ClientContext = {
+    channel,
+    page_url: webAddress(globalThis.location?.href),
+    page_title: clipText(globalThis.document?.title, 200),
+    referrer: webAddress(globalThis.document?.referrer),
+    locale: locale && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(locale) && locale.length <= 35 ? locale : undefined,
+    time_zone: timeZone && timeZone.length <= 64 ? timeZone : undefined,
+    ...extra,
+  };
+  if (context.item) {
+    const item: ContextItem = { ...context.item, title: clipText(context.item.title, 200), id: clipText(context.item.id, 128),
+      price: clipText(context.item.price, 32), url: webAddress(context.item.url) };
+    context.item = Object.values(item).some((value) => value !== undefined) ? item : undefined;
+  }
+  return Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) as ClientContext;
+}
+
+/** Summarizes a User-Agent string for agents. */
+export function describeUserAgent(agent = "") {
+  const version = (pattern: RegExp) => pattern.exec(agent)?.[1]?.replace(/_/g, ".");
+  const os = /HarmonyOS/.test(agent) ? "HarmonyOS" : /iPhone|iPad|iPod/.test(agent) ? "iOS " + (version(/OS (\d+[_.]\d+)/) ?? "")
+    : /Android/.test(agent) ? "Android " + (version(/Android (\d+(?:\.\d+)?)/) ?? "") : /Windows NT/.test(agent) ? "Windows"
+    : /Mac OS X/.test(agent) ? "macOS" : /CrOS/.test(agent) ? "ChromeOS" : /Linux/.test(agent) ? "Linux" : "";
+  const app = /MicroMessenger/.test(agent) ? "WeChat" : /AlipayClient/.test(agent) ? "Alipay" : /DingTalk/.test(agent) ? "DingTalk"
+    : /Electron\//.test(agent) ? "Desktop app" : "";
+  const browser = /Edg\//.test(agent) ? "Edge" : /OPR\//.test(agent) ? "Opera" : /SamsungBrowser/.test(agent) ? "Samsung Internet"
+    : /Firefox\//.test(agent) ? "Firefox" : /CriOS|Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "";
+  return { os: os.trim(), browser, app, mobile: /Mobi|Android|iPhone|iPad/.test(agent) };
+}
 export type AttachmentPreview = "image" | "audio" | "video" | "pdf";
 const previewTypes: Record<string, [AttachmentPreview, string]> = {
   jpg: ["image", "image/jpeg"], jpeg: ["image", "image/jpeg"], png: ["image", "image/png"],
@@ -102,7 +164,7 @@ export class SupportClient {
     return this.request<Session>("POST", "/v1/tenants/" + encodeURIComponent(tenant) + "/guest-sessions");
   }
 
-  identity() { return this.request<{ actor_id: string; role: string; admin: boolean; queue_id?: string }>("GET", "/v1/session"); }
+  identity() { return this.request<{ actor_id: string; role: string; admin: boolean; queue_id?: string; tenant: { slug: string; name: string } }>("GET", "/v1/session"); }
   /** Opens a platform support session for an agent of a linked merchant tenant. */
   openPlatformSupport() { return this.request<Session>("POST", "/v1/platform-support/sessions"); }
 
@@ -236,9 +298,12 @@ export class SupportClient {
     return this.request<{ id: string; login: string }[]>("GET", "/v1/queues/" + encodeURIComponent(queue) + "/members?after=" + encodeURIComponent(after));
   }
 
-  create(subject: string, key: string, queueID = "") {
-    return this.request<Conversation>("POST", "/v1/conversations", { request_key: key, subject, queue_id: queueID || undefined });
+  create(subject: string, key: string, queueID = "", context?: ClientContext) {
+    return this.request<Conversation>("POST", "/v1/conversations", { request_key: key, subject, queue_id: queueID || undefined, context });
   }
+
+  /** Returns what agents may see about the requester of a chat conversation. */
+  conversationContext(id: string) { return this.request<ConversationContext>("GET", this.room(id) + "/context"); }
 
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -229,6 +230,25 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return err
 		}
 		chat.ConfigureClientAddresses(addresses)
+		switch os.Getenv("IM_VISITOR_IP") {
+		case "", "on":
+		case "off":
+			chat.ConfigureVisitorIP(false)
+		default:
+			return fmt.Errorf("IM_VISITOR_IP must be on or off")
+		}
+		if paths := os.Getenv("IM_GEOIP_DB"); paths != "" && os.Getenv("IM_VISITOR_IP") != "off" {
+			var locators support.GeoLocators
+			for _, path := range strings.Split(paths, ",") {
+				locator, closeGeo, err := support.OpenGeoIP(strings.TrimSpace(path))
+				if err != nil {
+					return fmt.Errorf("open GeoIP database %s: %w", path, err)
+				}
+				defer closeGeo()
+				locators = append(locators, locator)
+			}
+			chat.ConfigureGeoIP(locators)
+		}
 		if rtcConfig != "" {
 			file, err := os.Open(rtcConfig)
 			if err != nil {

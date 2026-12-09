@@ -83,6 +83,10 @@ go run ./cmd/7link-im bootstrap-admin demo "Demo support" owner
 
 使用 POST /v1/staff/login 提交 tenant、login、password 获取令牌。管理员通过 POST /v1/staff/invitations 签发 24 小时一次性邀请码，受邀人通过 POST /v1/staff/invitations/accept 设置密码。管理员可从 GET /v1/staff 查找成员，再通过 POST /v1/staff/{id}/disable 停用坐席。POST /v1/session/logout 撤销当前令牌。HTTP 权限即时按数据库检查。实时连接约每 30 秒重新校验权限。
 
+### 访客信息
+
+坐席在聊天会话消息上方看到访客面板（`GET /v1/conversations/{id}/context`，仅限能看到该会话的坐席）。服务端在创建会话时记录客户端 IP、User-Agent 和 Accept-Language。Web SDK 上报渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区和咨询对象。Web 客户端支持 `?tenant=<slug>` 预填访客租户，`?item_type=product&item_id=...&item_title=...&item_url=...&item_price=...` 描述咨询对象。集成后端可在 `requester-sessions` 中附加最多 12 项已核实 `attributes`（名称最多 32、值最多 200 字符），坐席显示为已核实信息。`IM_GEOIP_DB` 配置逗号分隔的 MaxMind 格式 `.mmdb` 文件（GeoLite2 City 或 ip-location-db）以显示国家、省份和城市。`IM_VISITOR_IP=off` 停止记录 IP，同时停用定位。迁移 41 新增 `conversation_contexts` 表。设计见 [docs/visitor-context.zh-CN.md](docs/visitor-context.zh-CN.md)。
+
 Web 工作台支持具名登录、邀请兑换和管理员成员操作。访客进线按来源每分钟允许 30 次，登录和邀请兑换各允许 12 次，超过限额返回 HTTP 429 和 Retry-After。所有副本使用 MySQL 共享限额。默认使用 TCP 对端地址，只有 IM_TRUSTED_PROXY_CIDRS 明确列出的代理可以提供 X-Forwarded-For。生产反向代理应按部署拓扑配置可信网段，并统一维护该头。
 
 ## 实时推送与 Web demo

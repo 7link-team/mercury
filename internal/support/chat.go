@@ -65,12 +65,15 @@ func scanConversation(row scanner) (Conversation, error) {
 	return c, lookupError(err)
 }
 
-func (s *Service) create(ctx context.Context, caller actor, key, subject, queueKey string) (Conversation, error) {
+func (s *Service) create(ctx context.Context, caller actor, key, subject, queueKey string, reported *ClientContext) (Conversation, error) {
 	if caller.role != "guest" {
 		return Conversation{}, ErrForbidden
 	}
 	if !validText(subject, 160) || !keyPattern.MatchString(key) {
 		return Conversation{}, ErrInvalid
+	}
+	if err := reported.validate(); err != nil {
+		return Conversation{}, err
 	}
 	queue, err := resolveQueueID(ctx, s.db, caller.tenantID, queueKey)
 	if err != nil {
@@ -104,6 +107,9 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queueK
 		return Conversation{}, err
 	}
 	if inserted {
+		if err := s.recordContext(ctx, tx, caller, conversation.ID, reported); err != nil {
+			return Conversation{}, err
+		}
 		if err := s.notify(ctx, tx, queueChannel(caller.tenantID), actorChannel(caller.tenantID, caller.id)); err != nil {
 			return Conversation{}, err
 		}

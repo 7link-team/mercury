@@ -8,7 +8,8 @@ import { AttachmentPanel } from "./attachments";
 import { initKnowledge } from "./knowledge";
 import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
-import { SupportClient, type Conversation, type InboxItem, type Message } from "./sdk";
+import { SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
+import { VisitorPanel, visitorCopy } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 
 function element<T extends HTMLElement>(id: string) {
@@ -47,6 +48,8 @@ let connectionLabel: ConversationLabel = "signedOut";
 let errorLabel: ConversationLabel | undefined;
 
 function renderConversationLabels() {
+  const tenantLabel = document.getElementById("tenant-name");
+  if (tenantLabel?.dataset.name) tenantLabel.textContent = visitorCopy(language.value).tenant + "：" + tenantLabel.dataset.name + " (" + tenantLabel.dataset.slug + ")";
   document.documentElement.lang = language.value;
   document.title = "7link " + labelFor("brand");
   const labels: Record<string, ConversationLabel> = {
@@ -120,6 +123,22 @@ function clearError() {
   error.textContent = "";
 }
 
+const visitorPanel = new VisitorPanel(element<HTMLDetailsElement>("visitor-panel"), () => language.value);
+const tenantName = element("tenant-name");
+const launch = new URLSearchParams(location.search);
+if (launch.get("tenant")) element<HTMLInputElement>("tenant").value = launch.get("tenant")!.trim().slice(0, 63);
+
+/** The Web demo reads the discussed item from ?item_type=, ?item_id=, ?item_title=, ?item_url= and ?item_price=. */
+function launchItem(): ContextItem | undefined {
+  const type = launch.get("item_type");
+  const item: ContextItem = {
+    type: type === "product" || type === "order" || type === "service" || type === "other" ? type : undefined,
+    id: launch.get("item_id") ?? undefined, title: launch.get("item_title") ?? undefined,
+    url: launch.get("item_url") ?? undefined, price: launch.get("item_price") ?? undefined,
+  };
+  return Object.values(item).some(Boolean) ? item : undefined;
+}
+
 function requesterLabel(room?: Pick<InboxItem, "requester">) {
   if (!agent || !room?.requester) return "";
   const { kind, shop, name } = room.requester;
@@ -132,6 +151,7 @@ function renderRoom() {
   lifecycle.render();
   tickets.render();
   element("title").textContent = current?.subject || labelFor("select");
+  visitorPanel.render(agent && current?.channel === "chat" ? current.id : undefined);
   element("detail").textContent = current ? [current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting"), requesterLabel(current)].filter(Boolean).join(" · ") : labelFor("selectHint");
   const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
   claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
@@ -327,6 +347,15 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   knowledge.setClient(isAgent ? selectedClient : undefined, admin);
   queueUI.setClient(selectedClient, isAgent, admin, boundQueue);
   platformContact.hidden = true;
+  visitorPanel.setClient(isAgent ? selectedClient : undefined);
+  tenantName.hidden = true;
+  void selectedClient.identity().then((info) => {
+    if (client !== selectedClient) return;
+    tenantName.textContent = visitorCopy(language.value).tenant + "：" + info.tenant.name + " (" + info.tenant.slug + ")";
+    tenantName.dataset.name = info.tenant.name;
+    tenantName.dataset.slug = info.tenant.slug;
+    tenantName.hidden = false;
+  }, () => undefined);
   if (isAgent) {
     void selectedClient.capabilities().then((features) => {
       if (client === selectedClient) platformContact.hidden = !features.platform_support;
@@ -422,7 +451,7 @@ onSubmit("create", async (data) => {
   const subject = String(data.get("subject")).trim();
   const queue = String(data.get("queue") ?? "");
   if (createDraft?.subject !== subject || createDraft.queue !== queue) createDraft = { subject, queue, key: crypto.randomUUID() };
-  current = await client.create(subject, createDraft.key, queue);
+  current = await client.create(subject, createDraft.key, queue, pageContext({ item: launchItem() }));
   if (query) { query = ""; pages = 1; searchForm.reset(); }
   createDraft = undefined;
   createForm.reset();
@@ -457,6 +486,8 @@ element("logout").onclick = () => {
   queueUI.setClient();
   routingUI.setClient();
   platformContact.hidden = true;
+  visitorPanel.setClient();
+  tenantName.hidden = true;
   lifecycle.reset();
   tickets.reset();
   void active?.logout().catch(() => undefined);

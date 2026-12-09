@@ -10,8 +10,9 @@
   <main>
     <aside>
       <h1>会话</h1>
+      <p id="tenant-name" hidden></p>
       <section id="login">
-        <form id="guest"><label for="tenant">租户标识</label><input id="tenant" name="tenant" required value="demo" maxlength="63"><button>以访客进入</button></form>
+        <form id="guest"><label for="tenant">租户标识</label><input id="tenant" name="tenant" required maxlength="63" autocomplete="organization"><button>以访客进入</button></form>
         <details>
           <summary id="requester-entry">使用客户会话令牌</summary>
           <form id="requester">
@@ -183,6 +184,7 @@
           <button id="call-end" class="end-call" hidden>挂断</button>
         </div>
       </section>
+      <details id="visitor-panel" hidden><summary></summary><dl></dl></details>
       <div id="messages" role="log" aria-label="消息记录" aria-live="polite"></div>
       <form id="composer" hidden>
         <label class="sr-only" for="text">回复内容</label>

@@ -36,6 +36,8 @@ type Service struct {
 	clientAddresses   ClientAddresses
 	requesterPolicies map[string]requesterPolicy
 	platformLinks     map[string]platformLink
+	geo               GeoLocator
+	visitorIPOff      bool
 	ids               interface{ Next() (int64, error) }
 }
 
@@ -79,6 +81,14 @@ type SessionInfo struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// QueueID is the queue a requester session is bound to, if any.
 	QueueID string `json:"queue_id,omitempty"`
+	// Tenant identifies the support organization of the session.
+	Tenant SessionTenant `json:"tenant"`
+}
+
+// SessionTenant names the tenant of a session.
+type SessionTenant struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
 }
 
 type Session struct {

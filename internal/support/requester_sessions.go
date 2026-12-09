@@ -93,6 +93,9 @@ type requesterIdentity struct {
 	QueueID string `json:"queue_id,omitempty" maxLength:"36"`
 	// DisplayName is shown to agents. A later exchange without it keeps the stored name.
 	DisplayName string `json:"display_name,omitempty" maxLength:"160"`
+	// Attributes are verified facts shown to agents, such as membership level.
+	// A later exchange with attributes replaces them; one without keeps them.
+	Attributes map[string]string `json:"attributes,omitempty" maxProperties:"12"`
 }
 
 type requesterSessionInput struct {
@@ -152,6 +155,9 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 	if _, err := identity.subjectKey(); err != nil {
 		return Session{}, err
 	}
+	if !validAttributes(identity.Attributes) {
+		return Session{}, ErrInvalid
+	}
 	return s.issueRequesterSession(ctx, slug, identity)
 }
 
@@ -188,10 +194,19 @@ func (s *Service) issueRequesterSession(ctx context.Context, slug string, identi
 	if _, err := tx.ExecContext(ctx, "INSERT INTO actors (tenant_id, id, role) VALUES (?, ?, 'guest')", tenantID, candidate); err != nil {
 		return Session{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id, shop, display_name)
-		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, '')) AS fresh
-		ON DUPLICATE KEY UPDATE shop = fresh.shop, display_name = COALESCE(fresh.display_name, requester_identities.display_name)`,
-		tenantID, identity.Kind, subjectKey[:], candidate, identity.Shop, identity.DisplayName); err != nil {
+	var attributes any
+	if identity.Attributes != nil {
+		encoded, err := json.Marshal(identity.Attributes)
+		if err != nil {
+			return Session{}, err
+		}
+		attributes = string(encoded)
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requester_identities (tenant_id, kind, subject_key, actor_id, shop, display_name, attributes)
+		VALUES (?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), CAST(? AS JSON)) AS fresh
+		ON DUPLICATE KEY UPDATE shop = fresh.shop, display_name = COALESCE(fresh.display_name, requester_identities.display_name),
+		attributes = COALESCE(fresh.attributes, requester_identities.attributes)`,
+		tenantID, identity.Kind, subjectKey[:], candidate, identity.Shop, identity.DisplayName, attributes); err != nil {
 		return Session{}, err
 	}
 	var actorID guid.ID

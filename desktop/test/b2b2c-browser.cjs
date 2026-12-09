@@ -95,10 +95,10 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json()).token;
   };
-  const open = async (viewport = { width: 1100, height: 800 }) => {
+  const open = async (viewport = { width: 1100, height: 800 }, query = "") => {
     const context = await browser.newContext({ viewport });
     const page = await context.newPage();
-    await page.goto(site);
+    await page.goto(site + query);
     return page;
   };
   const online = (page) => page.locator("#status").getByText("实时在线").waitFor();
@@ -111,8 +111,8 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     await online(page);
     return page;
   };
-  const requester = async (token, viewport) => {
-    const page = await open(viewport);
+  const requester = async (token, viewport, query) => {
+    const page = await open(viewport, query);
     await page.locator("#requester-entry").click();
     await page.locator("#requester-token").fill(token);
     await page.locator("#requester button").click();
@@ -143,10 +143,20 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   assert.equal(await platformAgent.locator("#platform-contact").isHidden(), true, "platform agents cannot contact themselves");
 
   // A. Customer -> platform agent.
-  const customer = await requester(await requesterSession(platform, { kind: "customer", subject: "account-14", display_name: "Ana Lim" }), { width: 390, height: 844 });
+  const customer = await requester(await requesterSession(platform, { kind: "customer", subject: "account-14", display_name: "Ana Lim", attributes: { Membership: "Gold" } }),
+    { width: 390, height: 844 }, "?item_type=product&item_id=sku-77&item_title=Rain%20Jacket&item_price=RM%20199");
+  await customer.locator("#tenant-name").getByText("E2E Platform").waitFor();
   await ask(customer, "Refund for order 1024", "Where is my refund?");
   await answer(platformAgent, "Refund for order 1024", /用户 · Ana Lim/, "Your refund is on its way.");
   await customer.locator("#messages").getByText("Your refund is on its way.").waitFor();
+  // The agent sees who is asking, from where, and about what.
+  const visitor = platformAgent.locator("#visitor-panel");
+  await visitor.locator("summary").click();
+  await visitor.getByText("Membership: Gold").waitFor();
+  const details = await visitor.innerText();
+  for (const fact of ["已登录", "127.0.0.1", "网页", "商品 · Rain Jacket", "ID sku-77", "RM 199", site]) {
+    assert.ok(details.includes(fact), "visitor panel must show " + fact + ": " + details);
+  }
 
   // B. Merchant agent -> platform agent from the workbench.
   const contact = shopAgent.locator("#platform-contact");
@@ -168,8 +178,8 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   assert.equal(await platformAgent.locator("#rooms").getByText("Size exchange").count(), 0, "merchant conversations stay in the merchant tenant");
 
   // Guests are labelled, and queue-bound sessions only offer their queue.
-  const guest = await open();
-  await guest.locator("#tenant").fill(platform);
+  const guest = await open(undefined, "?tenant=" + platform);
+  assert.equal(await guest.locator("#tenant").inputValue(), platform, "?tenant= pre-fills the guest form");
   await guest.locator("#guest button").click();
   await online(guest);
   await ask(guest, "Anonymous question", "Hello?");

@@ -1,0 +1,340 @@
+package support
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/netip"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/oschwald/maxminddb-golang/v2"
+
+	"sevenlink.im/pkg/guid"
+)
+
+// Location is the approximate place of a client IP address.
+type Location struct {
+	CountryCode string `json:"country_code,omitempty"`
+	Region      string `json:"region,omitempty"`
+	City        string `json:"city,omitempty"`
+}
+
+// GeoLocator resolves client IP addresses to locations.
+type GeoLocator interface {
+	Locate(netip.Addr) (Location, bool)
+}
+
+// ConfigureGeoIP sets the location source. Pass nil to disable locations.
+func (s *Service) ConfigureGeoIP(locator GeoLocator) { s.geo = locator }
+
+// ConfigureVisitorIP controls whether client IP addresses and locations are stored.
+func (s *Service) ConfigureVisitorIP(enabled bool) { s.visitorIPOff = !enabled }
+
+type mmdbLocator struct{ reader *maxminddb.Reader }
+
+// GeoLocators tries each locator in order, for example separate IPv4 and IPv6 databases.
+type GeoLocators []GeoLocator
+
+func (list GeoLocators) Locate(ip netip.Addr) (Location, bool) {
+	for _, locator := range list {
+		if location, found := locator.Locate(ip); found {
+			return location, true
+		}
+	}
+	return Location{}, false
+}
+
+// OpenGeoIP loads a MaxMind DB format city database such as GeoLite2 City or DB-IP Lite City.
+func OpenGeoIP(path string) (GeoLocator, func() error, error) {
+	reader, err := maxminddb.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mmdbLocator{reader}, reader.Close, nil
+}
+
+// Locate reads the MaxMind GeoIP2 layout and the flat layout used by the
+// ip-location-db packages of DB-IP Lite (country_code, state1, city).
+func (m mmdbLocator) Locate(ip netip.Addr) (Location, bool) {
+	var record struct {
+		Country struct {
+			ISOCode string `maxminddb:"iso_code"`
+		} `maxminddb:"country"`
+		Subdivisions []struct {
+			Names map[string]string `maxminddb:"names"`
+		} `maxminddb:"subdivisions"`
+		City        any    `maxminddb:"city"`
+		CountryCode string `maxminddb:"country_code"`
+		State       string `maxminddb:"state1"`
+	}
+	result := m.reader.Lookup(ip)
+	if !result.Found() || result.Decode(&record) != nil {
+		return Location{}, false
+	}
+	location := Location{CountryCode: record.Country.ISOCode, Region: record.State}
+	if location.CountryCode == "" {
+		location.CountryCode = record.CountryCode
+	}
+	switch city := record.City.(type) {
+	case string:
+		location.City = city
+	case map[string]any:
+		if names, ok := city["names"].(map[string]any); ok {
+			location.City, _ = names["en"].(string)
+		}
+	}
+	if len(record.Subdivisions) > 0 && location.Region == "" {
+		location.Region = record.Subdivisions[0].Names["en"]
+	}
+	if len(location.CountryCode) != 2 {
+		location.CountryCode = ""
+	}
+	location.Region, location.City = clip(location.Region, 128), clip(location.City, 128)
+	return location, location != Location{}
+}
+
+// ContextItem is the product, order, or service a requester asks about.
+type ContextItem struct {
+	Type  string `json:"type,omitempty" enum:"product,order,service,other"`
+	ID    string `json:"id,omitempty" maxLength:"128"`
+	Title string `json:"title,omitempty" maxLength:"200"`
+	URL   string `json:"url,omitempty" maxLength:"2048"`
+	Price string `json:"price,omitempty" maxLength:"32"`
+}
+
+// ClientContext is reported by the client when it creates a conversation.
+// Agents see these values as unverified.
+type ClientContext struct {
+	Channel     string       `json:"channel,omitempty" enum:"web,h5,app,desktop,mini_program"`
+	PageURL     string       `json:"page_url,omitempty" maxLength:"2048"`
+	PageTitle   string       `json:"page_title,omitempty" maxLength:"200"`
+	Referrer    string       `json:"referrer,omitempty" maxLength:"2048"`
+	Locale      string       `json:"locale,omitempty" maxLength:"35"`
+	TimeZone    string       `json:"time_zone,omitempty" maxLength:"64"`
+	AppName     string       `json:"app_name,omitempty" maxLength:"64"`
+	AppVersion  string       `json:"app_version,omitempty" maxLength:"32"`
+	AppPlatform string       `json:"app_platform,omitempty" maxLength:"32"`
+	Item        *ContextItem `json:"item,omitempty"`
+}
+
+// ConversationContext is what agents see about the requester of a conversation.
+type ConversationContext struct {
+	ClientIP    string           `json:"client_ip,omitempty"`
+	Location    *Location        `json:"location,omitempty"`
+	UserAgent   string           `json:"user_agent,omitempty"`
+	Channel     string           `json:"channel,omitempty"`
+	PageURL     string           `json:"page_url,omitempty"`
+	PageTitle   string           `json:"page_title,omitempty"`
+	Referrer    string           `json:"referrer,omitempty"`
+	Locale      string           `json:"locale,omitempty"`
+	TimeZone    string           `json:"time_zone,omitempty"`
+	AppName     string           `json:"app_name,omitempty"`
+	AppVersion  string           `json:"app_version,omitempty"`
+	AppPlatform string           `json:"app_platform,omitempty"`
+	Item        *ContextItem     `json:"item,omitempty"`
+	Requester   RequesterDetails `json:"requester"`
+	CreatedAt   *time.Time       `json:"created_at,omitempty"`
+}
+
+// RequesterDetails adds backend-verified attributes to the requester profile.
+type RequesterDetails struct {
+	RequesterProfile
+	Attributes map[string]string `json:"attributes,omitempty"`
+}
+
+var localePattern = regexp.MustCompile(`^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$`)
+
+// headerLocale returns the first language tag of an Accept-Language header,
+// used when the client does not report a locale.
+func headerLocale(header string) string {
+	tag, _, _ := strings.Cut(header, ",")
+	tag, _, _ = strings.Cut(tag, ";")
+	tag = strings.TrimSpace(tag)
+	if len(tag) > 35 || !localePattern.MatchString(tag) {
+		return ""
+	}
+	return tag
+}
+
+func plainText(value string, max int) bool {
+	return value == "" || validText(value, max) && strings.IndexFunc(value, unicode.IsControl) < 0
+}
+
+func webURL(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 2048 || !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+		return false
+	}
+	parsed, err := url.Parse(value)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+}
+
+func (c *ClientContext) validate() error {
+	if c == nil {
+		return nil
+	}
+	valid := plainText(c.PageTitle, 200) && webURL(c.PageURL) && webURL(c.Referrer) &&
+		(c.Locale == "" || len(c.Locale) <= 35 && localePattern.MatchString(c.Locale)) &&
+		plainText(c.AppName, 64) && plainText(c.AppVersion, 32) && plainText(c.AppPlatform, 32)
+	switch c.Channel {
+	case "", "web", "h5", "app", "desktop", "mini_program":
+	default:
+		valid = false
+	}
+	if c.TimeZone != "" {
+		if len(c.TimeZone) > 64 || strings.ContainsAny(c.TimeZone, " \\") || strings.EqualFold(c.TimeZone, "Local") {
+			valid = false
+		} else if _, err := time.LoadLocation(c.TimeZone); err != nil {
+			valid = false
+		}
+	}
+	if item := c.Item; item != nil {
+		switch item.Type {
+		case "", "product", "order", "service", "other":
+		default:
+			valid = false
+		}
+		valid = valid && plainText(item.ID, 128) && plainText(item.Title, 200) && webURL(item.URL) && plainText(item.Price, 32)
+	}
+	if !valid {
+		return ErrInvalid
+	}
+	return nil
+}
+
+func validAttributes(attributes map[string]string) bool {
+	if len(attributes) > 12 {
+		return false
+	}
+	for label, value := range attributes {
+		if label == "" || value == "" || !plainText(label, 32) || !plainText(value, 200) ||
+			label != strings.TrimSpace(label) || value != strings.TrimSpace(value) {
+			return false
+		}
+	}
+	return true
+}
+
+type requestMeta struct {
+	remote, forwarded, userAgent, acceptLanguage string
+}
+
+type requestMetaKey struct{}
+
+func clip(value string, max int) string {
+	if len(value) <= max {
+		return value
+	}
+	value = value[:max]
+	for !utf8.ValidString(value) {
+		value = value[:len(value)-1]
+	}
+	return value
+}
+
+// recordContext stores the observed and reported context of a new conversation.
+func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, conversation guid.ID, reported *ClientContext) error {
+	meta, _ := ctx.Value(requestMetaKey{}).(requestMeta)
+	var ip, country, region, city string
+	if !s.visitorIPOff {
+		if address, err := netip.ParseAddr(s.clientAddresses.source(meta.remote, meta.forwarded)); err == nil {
+			ip = address.String()
+			if s.geo != nil {
+				if location, found := s.geo.Locate(address); found {
+					country, region, city = location.CountryCode, location.Region, location.City
+				}
+			}
+		}
+	}
+	userAgent := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, clip(strings.ToValidUTF8(meta.userAgent, ""), 512))
+	c := ClientContext{}
+	if reported != nil {
+		c = *reported
+	}
+	if c.Locale == "" {
+		c.Locale = headerLocale(meta.acceptLanguage)
+	}
+	item := ContextItem{}
+	if c.Item != nil {
+		item = *c.Item
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO conversation_contexts (tenant_id, conversation_id, client_ip, country_code, region, city,
+		user_agent, channel, app_name, app_version, app_platform, page_url, page_title, referrer, locale, time_zone,
+		item_type, item_id, item_title, item_url, item_price, created_by)
+		VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
+		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
+		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)`,
+		caller.tenantID, conversation, ip, country, region, city, userAgent, c.Channel, c.AppName, c.AppVersion, c.AppPlatform,
+		c.PageURL, c.PageTitle, c.Referrer, c.Locale, c.TimeZone, item.Type, item.ID, item.Title, item.URL, item.Price, caller.id)
+	return err
+}
+
+// conversationContext returns the context of a conversation the agent can see in the inbox.
+func (s *Service) conversationContext(ctx context.Context, caller actor, id guid.ID) (ConversationContext, error) {
+	if caller.role != "agent" {
+		return ConversationContext{}, ErrNotFound
+	}
+	var result ConversationContext
+	var ip, country, region, city, userAgent, channel, appName, appVersion, appPlatform sql.NullString
+	var pageURL, pageTitle, referrer, locale, timeZone, itemType, itemID, itemTitle, itemURL, itemPrice sql.NullString
+	var kind, shop, name sql.NullString
+	var attributes []byte
+	var createdAt sql.NullTime
+	err := s.db.QueryRowContext(ctx, `SELECT cc.client_ip, cc.country_code, cc.region, cc.city, cc.user_agent, cc.channel,
+		cc.app_name, cc.app_version, cc.app_platform, cc.page_url, cc.page_title, cc.referrer, cc.locale, cc.time_zone,
+		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.created_at,
+		ri.kind, ri.shop, ri.display_name, ri.attributes
+		FROM conversations AS c
+		LEFT JOIN conversation_contexts AS cc ON cc.tenant_id = c.tenant_id AND cc.conversation_id = c.id
+		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
+		LEFT JOIN email_conversations AS em ON em.tenant_id = c.tenant_id AND em.conversation_id = c.id
+		WHERE c.tenant_id = ? AND c.id = ? AND em.conversation_id IS NULL
+		AND (c.agent_id = ? OR (c.agent_id IS NULL AND c.closed_at IS NULL AND (c.queue_id IS NULL OR EXISTS (
+			SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`,
+		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
+		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
+		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &attributes)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ConversationContext{}, ErrNotFound
+	}
+	if err != nil {
+		return ConversationContext{}, err
+	}
+	result = ConversationContext{
+		ClientIP: ip.String, UserAgent: userAgent.String, Channel: channel.String,
+		AppName: appName.String, AppVersion: appVersion.String, AppPlatform: appPlatform.String,
+		PageURL: pageURL.String, PageTitle: pageTitle.String, Referrer: referrer.String, Locale: locale.String, TimeZone: timeZone.String,
+		Requester: RequesterDetails{RequesterProfile: RequesterProfile{Kind: "guest"}},
+	}
+	if country.Valid || region.Valid || city.Valid {
+		result.Location = &Location{CountryCode: country.String, Region: region.String, City: city.String}
+	}
+	if itemType.Valid || itemID.Valid || itemTitle.Valid || itemURL.Valid || itemPrice.Valid {
+		result.Item = &ContextItem{Type: itemType.String, ID: itemID.String, Title: itemTitle.String, URL: itemURL.String, Price: itemPrice.String}
+	}
+	if createdAt.Valid {
+		result.CreatedAt = &createdAt.Time
+	}
+	if kind.Valid {
+		result.Requester.RequesterProfile = RequesterProfile{Kind: kind.String, Shop: shop.String, Name: name.String}
+		if len(attributes) > 0 {
+			if err := json.Unmarshal(attributes, &result.Requester.Attributes); err != nil {
+				return ConversationContext{}, err
+			}
+		}
+	}
+	return result, nil
+}
