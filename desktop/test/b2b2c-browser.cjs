@@ -238,7 +238,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   await row.getByRole("button", { name: "确认" }).click();
   await row.getByText("已保存。").waitFor();
   await operatorConsole.locator("nav").getByText("变更记录").click();
-  await operatorConsole.locator("main").locator(".change-reason").getByText("E2E 验收 " + id).waitFor();
+  await operatorConsole.locator("main").locator(".entry-reason").getByText("E2E 验收 " + id).waitFor();
   const merchantConsole = await consolePage(shop);
   assert.equal(await merchantConsole.locator("nav").getByText("平台总览").count(), 0, "tenant admins do not see the platform overview");
   assert.equal((await api("/v1/console/overview", (await (await fetch(backend + "/v1/staff/login", {

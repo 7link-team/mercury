@@ -285,31 +285,30 @@ function dayLabel(iso: string) {
 function changeEntry(c: ConsoleSettingChange): HTMLElement {
   const kind = changeKind(c);
   const who = c.changed_by_login || c.changed_by;
-  const label = tOr("setting:" + c.name, c.name);
-  const verb = t(kind === "set" ? "actionSet" : kind === "reset" ? "actionReset" : "actionChange");
-  const time = new Date(c.changed_at);
-  const clockText = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" }).format(time);
-  const oldText = historyValue(c.name, c.old_value);
-  const newText = kind === "reset" ? t("resetTarget") : historyValue(c.name, c.new_value);
+  const lang = document.documentElement.lang || undefined;
+  const clockText = new Intl.DateTimeFormat(lang, { hour: "2-digit", minute: "2-digit" }).format(new Date(c.changed_at));
   const garbled = c.reason.includes("�");
-  return h("li", { class: "change change-" + kind },
-    h("span", { class: "change-dot", "aria-hidden": "true" }),
-    h("article", { class: "change-card" },
-      h("header", { class: "change-head" },
-        h("span", { class: "change-avatar", "aria-hidden": "true" }, (who || "?").slice(0, 1).toUpperCase()),
-        h("p", { class: "change-title" }, h("strong", {}, who), " " + verb + " ", h("strong", {}, label)),
-        h("span", { class: "change-kind" }, t(kind === "set" ? "kindSet" : kind === "reset" ? "kindReset" : "kindChange")),
-        h("time", { class: "change-time", datetime: c.changed_at, title: dateTime(c.changed_at) }, clockText)),
-      h("code", { class: "change-name" }, c.name),
-      h("div", { class: "change-diff" },
-        h("span", { class: "diff-old" + (c.old_value === null || c.old_value === undefined ? " is-empty" : "") },
-          h("span", { class: "sr-only" }, t("before") + ": "), oldText),
-        h("span", { class: "diff-arrow", "aria-hidden": "true" }, "→"),
-        h("span", { class: "diff-new" + (kind === "reset" ? " is-reset" : "") },
-          h("span", { class: "sr-only" }, t("after") + ": "), newText)),
-      h("blockquote", { class: "change-reason" + (garbled ? " is-garbled" : "") },
-        h("span", { class: "sr-only" }, t("reason") + ": "), c.reason,
-        garbled ? h("span", { class: "change-flag" }, t("garbled")) : null)));
+  const line = (sign: "−" | "+", text: string, tone: string, label: string) =>
+    h("div", { class: "diff-line " + tone },
+      h("span", { class: "diff-sign", "aria-hidden": "true" }, sign),
+      h("span", { class: "sr-only" }, label + ": "),
+      h("span", { class: "diff-text" }, text));
+  const lines: HTMLElement[] = [];
+  if (kind !== "set") lines.push(line("−", historyValue(c.name, c.old_value), "is-removed", t("before")));
+  lines.push(kind === "reset"
+    ? line("+", t("resetTarget"), "is-fallback", t("after"))
+    : line("+", historyValue(c.name, c.new_value), "is-added", t("after")));
+  return h("li", { class: "entry entry-" + kind },
+    h("time", { class: "entry-time", datetime: c.changed_at, title: dateTime(c.changed_at) }, clockText),
+    h("div", { class: "entry-body" },
+      h("p", { class: "entry-title" },
+        h("span", { class: "entry-setting" }, tOr("setting:" + c.name, c.name)),
+        h("span", { class: "entry-kind" }, t(kind === "set" ? "kindSet" : kind === "reset" ? "kindReset" : "kindChange"))),
+      h("p", { class: "entry-key" }, c.name),
+      h("div", { class: "diff" }, ...lines),
+      h("p", { class: "entry-reason" + (garbled ? " is-garbled" : "") },
+        h("span", { class: "entry-who" }, who), h("span", { class: "sr-only" }, " " + t("reason")), (lang ?? "").startsWith("zh") ? "：" : ": ", c.reason,
+        garbled ? h("span", { class: "entry-flag" }, t("garbled")) : null)));
 }
 
 /** The change history of runtime settings, newest first, 50 per page. */
@@ -337,8 +336,9 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
       if (next && at !== null) next.setSelectionRange(at, at);
     });
     return h("div", { class: "history-filters" },
-      h("label", { class: "field" }, h("span", {}, t("filterSetting")), select),
-      h("label", { class: "field grow" }, h("span", { class: "sr-only" }, t("searchHistory")), input));
+      h("label", {}, h("span", { class: "sr-only" }, t("filterSetting")), select),
+      h("label", { class: "grow" }, h("span", { class: "sr-only" }, t("searchHistory")), input),
+      h("p", { class: "history-count", role: "status" }, t("historyCount", { count: num(changes?.length ?? 0) })));
   }
 
   function render() {
@@ -353,17 +353,17 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
       const needle = search.trim().toLowerCase();
       const shown = changes.filter(c => (!settingFilter || c.name === settingFilter) &&
         (!needle || (c.changed_by_login + " " + c.reason + " " + c.name + " " + tOr("setting:" + c.name, c.name)).toLowerCase().includes(needle)));
-      nodes.push(h("p", { class: "history-count", role: "status" }, t("historyCount", { count: num(changes.length) })));
       if (!shown.length) nodes.push(notice(t("noMatches")));
       const groups = new Map<string, ConsoleSettingChange[]>();
       for (const change of shown) {
         const key = dayKey(change.changed_at);
         groups.set(key, [...groups.get(key) ?? [], change]);
       }
-      for (const group of groups.values()) {
-        nodes.push(h("section", { class: "history-day" },
-          h("h2", { class: "history-date" }, dayLabel(group[0].changed_at), h("span", { class: "history-day-count" }, num(group.length))),
-          h("ol", { class: "timeline" }, ...group.map(changeEntry))));
+      if (shown.length) {
+        nodes.push(h("div", { class: "ledger" }, ...[...groups.values()].map(group =>
+          h("section", { class: "ledger-day", "aria-label": dayLabel(group[0].changed_at) },
+            h("h2", { class: "ledger-date" }, dayLabel(group[0].changed_at)),
+            h("ol", { class: "ledger-entries" }, ...group.map(changeEntry))))));
       }
     }
     if (more) {
