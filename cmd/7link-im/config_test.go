@@ -4,10 +4,16 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sevenlink.im/internal/geoip"
+	"sevenlink.im/internal/realtime"
+	runtimesettings "sevenlink.im/internal/settings"
+	"sevenlink.im/internal/support"
 )
 
 func TestGeoIPConfig(t *testing.T) {
@@ -45,23 +51,111 @@ func TestStartGeoIPWithoutConfiguration(t *testing.T) {
 	t.Setenv("IM_GEOIP_DB", "")
 	t.Setenv("IM_GEOIP_DIR", "")
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	locator, stop, err := startGeoIP(context.Background(), logger)
-	if err != nil || locator != nil {
-		t.Fatalf("nothing configured: %v %v", locator, err)
+	manager, err := startGeoIP(context.Background(), logger, geoip.Config{}, time.Hour)
+	if err != nil || manager != nil {
+		t.Fatalf("nothing configured: %v %v", manager, err)
 	}
-	stop()
+	if err := manager.Apply(geoip.Config{}, time.Hour); err != nil {
+		t.Fatal("a nil manager ignores settings")
+	}
 	t.Setenv("IM_GEOIP_DB", "missing.mmdb")
-	if _, _, err := startGeoIP(context.Background(), logger); err == nil {
+	if _, err := startGeoIP(context.Background(), logger, geoip.Config{}, time.Hour); err == nil {
 		t.Fatal("a missing static file must fail")
 	}
 	t.Setenv("IM_GEOIP_DB", "")
 	t.Setenv("IM_GEOIP_DIR", t.TempDir())
-	t.Setenv("IM_GEOIP_SOURCES", "")
-	locator, stop, err = startGeoIP(context.Background(), logger)
-	if err != nil || locator == nil {
-		t.Fatalf("stored copies without downloads: %v %v", locator, err)
+	manager, err = startGeoIP(context.Background(), logger, geoip.Config{}, time.Hour)
+	if err != nil || manager == nil || manager.locator() == nil {
+		t.Fatalf("stored copies without downloads: %v %v", manager, err)
 	}
-	stop()
+	if feeds := manager.Status(); len(feeds) != 5 || feeds[0].Loaded {
+		t.Fatalf("status without downloads: %+v", feeds)
+	}
+	if manager.cancel != nil {
+		t.Fatal("no updater runs without sources")
+	}
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	config := geoip.Config{Sources: []geoip.Kind{geoip.IP2Region}, URLs: map[string]string{"ip2region-v4": server.URL + "/v4.xdb"}}
+	if err := manager.Apply(config, 2*time.Hour); err != nil || manager.cancel == nil {
+		t.Fatalf("enabling downloads starts the updater: %v", err)
+	}
+	first := manager.done
+	if err := manager.Apply(config, 2*time.Hour); err != nil || manager.done != first {
+		t.Fatal("the same settings keep the running updater")
+	}
+	if err := manager.Apply(config, 3*time.Hour); err != nil || manager.done == first {
+		t.Fatal("changed settings restart the updater")
+	}
+	if feeds := manager.Status(); len(feeds) != 2 || feeds[0].Kind != "ip2region" {
+		t.Fatalf("status with downloads: %+v", feeds)
+	}
+	if err := manager.Apply(geoip.Config{}, 3*time.Hour); err != nil || manager.cancel != nil {
+		t.Fatalf("turning downloads off stops the updater: %v", err)
+	}
+	manager.Stop()
+}
+
+func TestConsoleEnvironment(t *testing.T) {
+	t.Setenv("IM_OPERATOR_TENANT", "")
+	if slug, err := operatorTenant(); err != nil || slug != "" {
+		t.Fatalf("unset operator: %q %v", slug, err)
+	}
+	t.Setenv("IM_OPERATOR_TENANT", "platform")
+	if slug, err := operatorTenant(); err != nil || slug != "platform" {
+		t.Fatalf("operator: %q %v", slug, err)
+	}
+	t.Setenv("IM_OPERATOR_TENANT", "Not A Slug")
+	if _, err := operatorTenant(); err == nil {
+		t.Fatal("an invalid slug must fail")
+	}
+	for value, want := range map[string]bool{"": false, "off": false, "on": true} {
+		t.Setenv("IM_METRICS_TENANT_LABELS", value)
+		if got, err := tenantLabelsEnv(); err != nil || got != want {
+			t.Fatalf("labels %q = %v %v", value, got, err)
+		}
+	}
+	t.Setenv("IM_METRICS_TENANT_LABELS", "yes")
+	if _, err := tenantLabelsEnv(); err == nil {
+		t.Fatal("an invalid switch must fail")
+	}
+}
+
+func TestRuntimeSettingsOverlay(t *testing.T) {
+	base := baseline{
+		limits:    realtime.Limits{MaxUserConnections: 20, CommandRate: 10, CommandBurst: 40, HandshakesPerMinute: 60},
+		visitorIP: true,
+		geo: geoip.Config{Sources: []geoip.Kind{geoip.DBIP}, MaxMindAccountID: "1", IP2LocationToken: "env",
+			URLs: map[string]string{"dbip": "https://env.example/dbip", "ip2region-v4": "https://env.example/v4"}},
+		geoInterval: 24 * time.Hour,
+	}
+	config, interval := geoSettings(base, runtimesettings.Values{})
+	if interval != 24*time.Hour || len(config.Sources) != 1 || config.URLs["dbip"] != "https://env.example/dbip" || config.IP2LocationToken != "env" {
+		t.Fatalf("environment only: %+v %v", config, interval)
+	}
+	config, interval = geoSettings(base, runtimesettings.Values{
+		"geoip.sources": []string{"ip2region", "geolite2"}, "geoip.update_interval": "6h0m0s",
+		"geoip.ip2location_token": "console", "geoip.url.dbip": "", "geoip.url.ip2region_v6": "https://console.example/v6",
+	})
+	if interval != 6*time.Hour || len(config.Sources) != 2 || config.Sources[0] != geoip.IP2Region || config.IP2LocationToken != "console" ||
+		config.MaxMindAccountID != "1" || config.URLs["dbip"] != "" || config.URLs["ip2region-v6"] != "https://console.example/v6" ||
+		config.URLs["ip2region-v4"] != "https://env.example/v4" {
+		t.Fatalf("console values: %+v %v", config, interval)
+	}
+	if base.geo.URLs["dbip"] == "" {
+		t.Fatal("the baseline must not change")
+	}
+	chat := support.New(nil)
+	var labels atomic.Bool
+	targets := runtimeTargets{chat: chat, tenantLabels: &labels, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	targets.apply(base, runtimesettings.Values{"metrics.tenant_labels": true})
+	if !labels.Load() {
+		t.Fatal("tenant labels follow the console")
+	}
+	targets.apply(base, runtimesettings.Values{})
+	if labels.Load() {
+		t.Fatal("removing the console value restores the environment")
+	}
 }
 
 func TestRealtimeOptions(t *testing.T) {

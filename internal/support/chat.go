@@ -48,6 +48,8 @@ type Message struct {
 	CreatedAt     time.Time   `json:"created_at"`
 	Attachment    *Attachment `json:"attachment,omitempty"`
 	EmailDelivery string      `json:"email_delivery,omitempty" enum:"queued,accepted,failed"`
+	// created is set when this request inserted the message rather than replaying it.
+	created bool
 }
 
 func (c Conversation) readableBy(caller actor) bool {
@@ -231,7 +233,11 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 	if err != nil {
 		return Message{}, err
 	}
-	return message, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return Message{}, err
+	}
+	s.counted(caller.tenantID, message)
+	return message, nil
 }
 
 const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, '')`
@@ -299,6 +305,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	if err != nil {
 		return Message{}, err
 	}
+	message.created = true
 	if attachment != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE conversation_attachments SET message_seq = ? WHERE object_id = ?`, seq, attachment.objectID)
 		if err != nil {

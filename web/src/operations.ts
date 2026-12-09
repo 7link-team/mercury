@@ -1,13 +1,14 @@
 import type { OperationsReport, SupportClient } from "./sdk";
 
 const translations = {
-  "zh-CN": ["运营报表","起始日期（含）","结束日期（含）","客服队列","查询","全部队列","默认队列","加载中","查询失败，请检查日期范围","关闭","更多坐席","坐席","分配会话","处理中","进线会话","已关闭","排队中","平均排队（秒）","平均首次响应（秒）","工单","已解决工单","平均解决（秒）","首次响应达标率","解决达标率","样本","该范围内没有会话"],
-  "en-US": ["Operations report","Start date (inclusive)","End date (inclusive)","Queue","Run report","All queues","Default queue","Loading","Report failed. Check the date range","Close","More agents","Agent","Assigned chats","Active","Conversations","Closed","Waiting","Average queue (s)","Average first response (s)","Tickets","Resolved tickets","Average resolution (s)","First response SLA met","Resolution SLA met","samples","No conversations in this range"],
-  "ms-MY": ["Laporan operasi","Tarikh mula (termasuk)","Tarikh akhir (termasuk)","Giliran","Jana laporan","Semua giliran","Giliran lalai","Memuatkan","Laporan gagal. Semak julat tarikh","Tutup","Lagi staf","Staf","Perbualan diagih","Aktif","Perbualan","Ditutup","Menunggu","Purata menunggu (s)","Purata respons pertama (s)","Tiket","Tiket selesai","Purata penyelesaian (s)","SLA respons pertama dicapai","SLA penyelesaian dicapai","sampel","Tiada perbualan dalam julat ini"],
+  "zh-CN": ["运营报表","起始日期（含）","结束日期（含）","客服队列","查询","全部队列","默认队列","加载中","查询失败，请检查日期范围","关闭","更多坐席","坐席","分配会话","处理中","进线会话","已关闭","排队中","平均排队（秒）","平均首次响应（秒）","工单","已解决工单","平均解决（秒）","首次响应达标率","解决达标率","样本","该范围内没有会话","运营控制台"],
+  "en-US": ["Operations report","Start date (inclusive)","End date (inclusive)","Queue","Run report","All queues","Default queue","Loading","Report failed. Check the date range","Close","More agents","Agent","Assigned chats","Active","Conversations","Closed","Waiting","Average queue (s)","Average first response (s)","Tickets","Resolved tickets","Average resolution (s)","First response SLA met","Resolution SLA met","samples","No conversations in this range","Operations console"],
+  "ms-MY": ["Laporan operasi","Tarikh mula (termasuk)","Tarikh akhir (termasuk)","Giliran","Jana laporan","Semua giliran","Giliran lalai","Memuatkan","Laporan gagal. Semak julat tarikh","Tutup","Lagi staf","Staf","Perbualan diagih","Aktif","Perbualan","Ditutup","Menunggu","Purata menunggu (s)","Purata respons pertama (s)","Tiket","Tiket selesai","Purata penyelesaian (s)","SLA respons pertama dicapai","SLA penyelesaian dicapai","sampel","Tiada perbualan dalam julat ini","Konsol operasi"],
 };
 
 export function initOperations(get: <T extends HTMLElement>(id: string) => T, language: HTMLSelectElement) {
   const open = get<HTMLButtonElement>("operations-open");
+  const consoleLink = get<HTMLAnchorElement>("console-link");
   const dialog = get<HTMLDialogElement>("operations-dialog");
   const form = get<HTMLFormElement>("operations-filters");
   const from = get<HTMLInputElement>("operations-from");
@@ -34,6 +35,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
       form.querySelector("label[for='" + id + "']")!.textContent = text + " · UTC".repeat(Number(id !== queue.id));
     }
     run.textContent = copy[4];
+    consoleLink.textContent = copy[26];
     close.textContent = copy[9];
     more.textContent = copy[10];
     if (queue.options[0]) queue.options[0].textContent = copy[5];
@@ -141,7 +143,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
       report = filter = undefined;
       cursor = "";
       status.textContent = "";
-      open.hidden = !client;
+      open.hidden = consoleLink.hidden = !client;
       queue.replaceChildren(new Option(labels()[5], ""), new Option(labels()[6], "default"));
       run.disabled = more.disabled = false;
       const end = new Date();

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -62,6 +63,27 @@ func (o Options) withDefaults() Options {
 	}
 	return o
 }
+
+// Limits are the connection limits that can change while the broker runs.
+type Limits struct {
+	MaxUserConnections  int     `json:"max_user_connections"`
+	CommandRate         float64 `json:"command_rate"`
+	CommandBurst        int     `json:"command_burst"`
+	HandshakesPerMinute int     `json:"handshakes_per_minute"`
+}
+
+// SetLimits replaces the limits. Zero fields select the defaults. New
+// connections and the next handshake use them; open connections keep the
+// command rate they started with.
+func (b *Broker) SetLimits(limits Limits) {
+	options := Options{MaxUserConnections: limits.MaxUserConnections, CommandRate: limits.CommandRate,
+		CommandBurst: limits.CommandBurst, HandshakesPerMinute: limits.HandshakesPerMinute}.withDefaults()
+	b.limits.Store(&Limits{MaxUserConnections: options.MaxUserConnections, CommandRate: options.CommandRate,
+		CommandBurst: options.CommandBurst, HandshakesPerMinute: options.HandshakesPerMinute})
+}
+
+// Limits returns the limits in effect.
+func (b *Broker) Limits() Limits { return *b.limits.Load() }
 
 const (
 	disconnectPrefix = "disconnect:"
@@ -132,7 +154,7 @@ func (b *Broker) admit(userID string) error {
 	if err != nil {
 		return nil // presence is advisory; do not lock users out when Redis lags
 	}
-	if stats.NumClients >= b.options.MaxUserConnections {
+	if stats.NumClients >= b.Limits().MaxUserConnections {
 		b.counters.limited()
 		return centrifuge.DisconnectConnectionLimit
 	}
@@ -192,7 +214,7 @@ func (b *Broker) handleSurvey(event centrifuge.SurveyEvent, callback centrifuge.
 		return
 	}
 	prefix := string(event.Data)
-	result := NodeUsers{Name: b.node.ID(), Users: map[string]int{}}
+	result := NodeUsers{Name: b.nodeName(), Users: map[string]int{}}
 	for _, client := range b.node.Hub().Connections() {
 		if user := client.UserID(); strings.HasPrefix(user, prefix) {
 			result.Users[user]++
@@ -205,6 +227,19 @@ func (b *Broker) handleSurvey(event centrifuge.SurveyEvent, callback centrifuge.
 		return
 	}
 	callback(centrifuge.SurveyReply{Data: data})
+}
+
+// nodeName labels this replica: the host name and the start of the node ID,
+// since several replicas can share a host.
+func (b *Broker) nodeName() string {
+	id := b.node.ID()
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	if host, err := os.Hostname(); err == nil && host != "" {
+		return host + "/" + id
+	}
+	return id
 }
 
 // ConnectionsBy groups this replica's connections by the segment of the user
@@ -286,17 +321,16 @@ func (t *tokenBucket) take(now time.Time) bool {
 // handshakeLimiter counts handshakes per address in fixed one-minute windows.
 type handshakeLimiter struct {
 	mu      sync.Mutex
-	limit   int
 	window  time.Time
 	counts  map[string]int
 	maxKeys int
 }
 
-func newHandshakeLimiter(perMinute int) *handshakeLimiter {
-	return &handshakeLimiter{limit: perMinute, counts: map[string]int{}, maxKeys: 100_000}
+func newHandshakeLimiter() *handshakeLimiter {
+	return &handshakeLimiter{counts: map[string]int{}, maxKeys: 100_000}
 }
 
-func (h *handshakeLimiter) allow(address string, now time.Time) bool {
+func (h *handshakeLimiter) allow(address string, now time.Time, limit int) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	window := now.Truncate(time.Minute)
@@ -307,5 +341,5 @@ func (h *handshakeLimiter) allow(address string, now time.Time) bool {
 		return false // refuse new addresses rather than grow without bound under a flood
 	}
 	h.counts[address]++
-	return h.counts[address] <= h.limit
+	return h.counts[address] <= limit
 }

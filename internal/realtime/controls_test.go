@@ -54,18 +54,18 @@ func TestTokenBucket(t *testing.T) {
 
 func TestHandshakeLimiter(t *testing.T) {
 	now := time.Date(2026, 12, 9, 8, 0, 10, 0, time.UTC)
-	limiter := newHandshakeLimiter(2)
-	if !limiter.allow("203.0.113.7", now) || !limiter.allow("203.0.113.7", now) || limiter.allow("203.0.113.7", now) {
+	limiter := newHandshakeLimiter()
+	if !limiter.allow("203.0.113.7", now, 2) || !limiter.allow("203.0.113.7", now, 2) || limiter.allow("203.0.113.7", now, 2) {
 		t.Fatal("the third handshake in a minute must be refused")
 	}
-	if !limiter.allow("198.51.100.9", now) {
+	if !limiter.allow("198.51.100.9", now, 2) {
 		t.Fatal("addresses are limited separately")
 	}
-	if !limiter.allow("203.0.113.7", now.Add(time.Minute)) {
+	if !limiter.allow("203.0.113.7", now.Add(time.Minute), 2) {
 		t.Fatal("a new minute resets the count")
 	}
 	limiter.maxKeys = 1
-	if limiter.allow("192.0.2.1", now.Add(time.Minute)) {
+	if limiter.allow("192.0.2.1", now.Add(time.Minute), 2) {
 		t.Fatal("new addresses are refused when the table is full")
 	}
 }

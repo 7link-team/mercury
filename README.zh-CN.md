@@ -111,6 +111,14 @@ go run ./cmd/7link-im bootstrap-admin demo "Demo support" owner
 
 迁移 43 新增 `actors.last_seen_at`。设计见 [docs/realtime-controls.zh-CN.md](docs/realtime-controls.zh-CN.md)。
 
+运营控制台位于 `/console.html`：
+
+- **租户管理员**：查看本租户的实时看板，包括各队列排队和处理中的会话、等待和处理时长、最近 24 小时数据、坐席负载、按角色统计的在线用户，以及每秒、每分钟、每小时消息数（Redis 计数）。
+- **平台运营**：`IM_OPERATOR_TENANT` 指定租户的管理员。可查看任一租户或全部租户、副本、依赖探测、发件箱和 GeoIP 数据源，并且无需重启即可修改实时连接限额、访客 IP 记录、GeoIP 下载和按租户指标。修改在 5 秒内应用到所有副本，每次修改都带原因记入变更记录。
+- 密钥类设置需要 `IM_SETTINGS_KEY`（32 字节，base64）。
+
+迁移 44 新增设置表。设计见 [docs/console.zh-CN.md](docs/console.zh-CN.md)。
+
 Web 工作台支持具名登录、邀请兑换和管理员成员操作。访客进线按来源每分钟允许 30 次，登录和邀请兑换各允许 12 次，超过限额返回 HTTP 429 和 Retry-After。所有副本使用 MySQL 共享限额。默认使用 TCP 对端地址，只有 IM_TRUSTED_PROXY_CIDRS 明确列出的代理可以提供 X-Forwarded-For。生产反向代理应按部署拓扑配置可信网段，并统一维护该头。
 
 ## 实时推送与 Web demo

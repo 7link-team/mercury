@@ -1,0 +1,189 @@
+# 运营控制台
+
+[English](console.md)
+
+位于 `/console.html` 的生产环境网页控制台，面向两类用户：
+
+- **平台运营**：`IM_OPERATOR_TENANT` 所指租户的管理员。可查看所有租户、服务健康状况和 GeoIP 状态，并在保留审计记录的前提下编辑运行时设置。
+- **租户管理员**：查看本租户的实时看板。
+
+按日期范围查询的运营报表仍留在工作台。控制台展示实时状态和滚动 24 小时的数据。
+
+## 范围
+
+- 单个租户的**实时看板**。运营方可选择任意租户或“全部租户”。
+  - **会话：**
+    - 排队中和进行中的会话数，以及各队列的排队中和进行中数量；
+    - 排队会话的最长等待时间和平均等待时间；
+    - 进行中会话的平均时长；
+    - 最近 24 小时：开启数、关闭数、平均时长、平均首次响应时间、首次响应超时数。
+  - **坐席：**
+    - 已启用、已连接（实时在线状态）、可接待（路由在线状态）的数量；
+    - 负载，即进行中的会话数相对总容量；
+    - 最多 200 个坐席的表格，按繁忙程度从高到低排列。
+  - **用户：**按角色统计连接数和在线用户数。
+  - **消息：**最近 10 秒的每秒速率、60 个点的分钟序列和 24 个点的小时序列。
+  - 页面可见时每 5 秒轮询一次。
+- **平台总览**（仅运营方）：
+  - 所有租户的合计；
+  - 最多 100 个租户的表格，按活跃度从高到低排列，可按 slug 筛选；
+  - 各副本及其连接数和用户数；
+  - 依赖探测；
+  - 发件箱的待处理数量和最早记录的时长；
+  - 各 GeoIP 数据源的加载状态和最近更新时间。
+- **运行时设置**（仅运营方）：
+  - 可查看和修改下方目录中的设置。
+  - 变更无需重启，5 秒内应用到所有副本。
+  - 每次变更都会记录旧值、新值、操作人、时间和原因。
+  - 密钥值只写不读。
+- **不包含：**
+  - 编辑租户、员工或队列（由工作台负责）；
+  - 需要重启的设置（数据库、Redis、S3、监听地址、`IM_OPERATOR_TENANT`、`IM_SETTINGS_KEY`）；
+  - 长期指标存储（由 Prometheus 和 Grafana 负责）；
+  - 告警规则。
+
+## 角色
+
+| 角色 | 授予方式 | 控制台权限 |
+|---|---|---|
+| 平台运营 | slug 等于 `IM_OPERATOR_TENANT` 的租户的管理员员工 | 所有视图；任意租户；设置和审计 |
+| 租户管理员 | 其他任意租户的管理员员工 | 本租户的实时看板 |
+| 其他员工和请求方 | — | 拒绝访问（403），页面显示“无权访问” |
+
+`GET /v1/session` 对运营方额外返回 `"operator": true`。`IM_OPERATOR_TENANT` 仅为部署配置，因此控制台用户无法给自己授予运营权限。
+
+## API
+
+所有端点都需要员工 bearer 令牌。时间为 UTC RFC 3339 格式，时长单位为秒。
+
+### `GET /v1/console/live?tenant=<slug>`
+
+- 租户管理员可省略 `tenant`，或传入自己的 slug。
+- 运营方可传入任意 slug，或用 `*` 表示所有租户。默认为其所在租户。
+
+```json
+{
+  "tenant": {"slug": "platform", "name": "Platform Support"},
+  "generated_at": "2026-12-09T08:00:00Z",
+  "conversations": {
+    "waiting": 3, "active": 12, "oldest_wait_seconds": 140, "average_wait_seconds": 61,
+    "average_active_seconds": 830,
+    "last_24h": {"opened": 240, "closed": 221, "average_duration_seconds": 512,
+      "average_first_response_seconds": 38, "first_response_breaches": 4},
+    "queues": [{"id": "1", "name": "用户咨询", "waiting": 2, "active": 9}]
+  },
+  "agents": {
+    "enabled": 8, "connected": 6, "accepting": 5, "active_conversations": 12, "capacity": 50,
+    "list": [{"id": "9", "login": "agent1", "connected": true, "accepting": true, "active": 4, "capacity": 10}]
+  },
+  "users": {"connections": 31, "online": 27, "agents": 6, "customers": 15, "merchants": 2, "guests": 4},
+  "messages": {
+    "per_second": 1.7,
+    "per_minute": [{"at": "2026-12-09T07:01:00Z", "count": 95}],
+    "per_hour": [{"at": "2026-12-08T09:00:00Z", "count": 4210}]
+  }
+}
+```
+
+- 使用 `*` 时，`tenant` 为 `{"slug": "*", "name": ""}`，队列和坐席列表为空（`[]`），其余数据覆盖所有租户。
+- 没有队列的会话计入 `id` 为空的队列行（页面显示“默认队列”）。
+- `users` 来自跨副本 survey，没有 Redis 时不返回。其中还有 `replicas`（已响应的副本数）和 `truncated`（在线用户超过 10,000；角色仅按连接数最多的 10,000 个用户统计）。
+- 在 `messages` 中，序列按从旧到新排列，没有消息的分钟计为 0。
+
+### `GET /v1/console/overview`（运营方）
+
+```json
+{
+  "generated_at": "…",
+  "totals": {"tenants": 42, "waiting": 9, "active": 80, "connections": 400, "online": 350, "messages_per_second": 6.2},
+  "tenants": [{"slug": "shop-7", "name": "Kedai 7", "waiting": 2, "active": 7, "agents_connected": 3, "online": 40, "messages_last_hour": 820}],
+  "replicas": [{"name": "im-a", "connections": 210, "users": 180}],
+  "dependencies": [{"name": "mysql", "up": true}],
+  "outbox": {"pending": 0, "oldest_seconds": 0},
+  "geoip": [{"feed": "dbip", "kind": "dbip", "loaded": true, "updated_at": "…", "checked_at": "…"}]
+}
+```
+
+- survey 失败时 `realtime` 为 false，连接数据此时为 0。
+- 宕机的依赖会将 `error` 设为 `timeout` 或 `unavailable`。始终会探测 MySQL。
+- `?q=` 按 slug 前缀筛选租户。
+- 租户列表先按排队中加进行中的数量排序，再按最近一小时的消息数排序，最多 100 行。
+
+### 设置（运营方）
+
+- `GET /v1/console/settings` 为目录中的每个设置返回：
+  - `name`、`type`、`group`、`secret`、`value`、`configured`、`source`（`console`、`environment` 或 `default`）、`revision`、`limits`、`env`、`applies` 和 `editable`；
+  - `value` 是当前生效的值。密钥则为 `null`，由 `configured` 表示是否已设置。时长为 Go 字符串，如 `"24h0m0s"`。
+  - `limits` 可包含 `min` 和 `max`（数字；时长以秒计）、`min_length` 和 `max_length`（字符数）、`values`（列表可选值）以及 `pattern`。
+  - `revision` 是该设置最近一次变更的 ID，或 `"0"`。不同副本产生的 ID 并非严格有序，因此“最近”先按 `changed_at` 判定，再按 ID 判定。
+- `PUT /v1/console/settings/{name}` 接收 `{"value": …, "revision": "<revision from GET>", "reason": "…"}`。
+  - 修订版本过期时返回 409。
+  - 值无效或缺少原因时返回 422。名称未知时返回 404。
+  - 成功时返回 `{"completed": true}`。
+  - 未设置 `IM_SETTINGS_KEY` 时，写入密钥返回 409。
+- `DELETE /v1/console/settings/{name}?revision=…&reason=…` 删除控制台值，恢复使用环境变量值或默认值。重置没有控制台值的设置返回 409。
+- `GET /v1/console/settings/changes?after=<id>` 列出变更，最新的在前（先按 `changed_at`，再按 ID），每页 50 条。`after` 为上一页的最后一个 ID。每条记录包含 `{id, name, old_value, new_value, reason, changed_at, changed_by, changed_by_login}`。密钥值显示为 `"***"`。
+
+## 设置的应用
+
+每个副本每 5 秒检查一次 `runtime_setting_changes`（行数和最新 ID）。发现变化后，副本读取所有控制台值并覆盖到环境变量配置之上，然后记录日志 `runtime settings applied`，并附上控制台值的名称。
+
+- 实时连接限额会原子地替换 broker 的限额。新连接和下一次握手使用新值；已打开的连接保持其建立时的命令速率。
+- `visitor.ip_capture` 对下一个会话切换 IP 采集。
+- GeoIP 设置仅在最终配置发生变化时才重启更新器。重启期间继续使用已加载的数据库。没有数据源时，只加载已存储的副本。
+- `metrics.tenant_labels` 在每次抓取时读取。
+- 已存储的值若不再通过校验，或密钥无法用当前密钥解封，则会被跳过并记为错误日志；该副本对此设置保留其环境变量值。
+
+## 设置目录
+
+| 名称 | 类型 | 限制 | 环境变量 | 生效范围 |
+|---|---|---|---|---|
+| `realtime.max_user_connections` | 整数 | 1–1000 | `IM_REALTIME_MAX_USER_CONNECTIONS` | 新连接 |
+| `realtime.command_rate` | 数字 | 0.1–1000 | `IM_REALTIME_COMMAND_RATE` | 新连接 |
+| `realtime.command_burst` | 整数 | 1–10000 | `IM_REALTIME_COMMAND_BURST` | 新连接 |
+| `realtime.handshakes_per_minute` | 整数 | 1–100000 | `IM_REALTIME_HANDSHAKES_PER_MINUTE` | 下一次握手 |
+| `visitor.ip_capture` | 布尔 | — | `IM_VISITOR_IP` | 新会话 |
+| `geoip.sources` | 列表 | `geolite2`, `ip2location`, `dbip`, `ip2region` | `IM_GEOIP_SOURCES` | 更新器重启 |
+| `geoip.update_interval` | 时长 | 1h–744h | `IM_GEOIP_UPDATE_INTERVAL` | 更新器重启 |
+| `geoip.maxmind_account_id` | 文本 | 1–20 位数字 | `IM_GEOIP_MAXMIND_ACCOUNT_ID` | 更新器重启 |
+| `geoip.maxmind_license_key` | 密钥 | 1–64 个字符 | `IM_GEOIP_MAXMIND_LICENSE_KEY` | 更新器重启 |
+| `geoip.ip2location_token` | 密钥 | 1–128 个字符 | `IM_GEOIP_IP2LOCATION_TOKEN` | 更新器重启 |
+| `geoip.url.geolite2`, `.ip2location`, `.dbip`, `.ip2region_v4`, `.ip2region_v6` | URL | http 或 https，最多 2048 个字符，或为空 | `IM_GEOIP_URL_*` | 更新器重启 |
+| `metrics.tenant_labels` | 布尔 | — | `IM_METRICS_TENANT_LABELS` | 下一次抓取 |
+
+- 下载仍需要 `IM_GEOIP_DIR`，因为该目录属于部署配置。
+- 密钥使用 AES-256-GCM 封装。密钥来自 `IM_SETTINGS_KEY`（32 字节，base64），设置名称作为附加数据。
+
+## 评审维度
+
+| 维度 | 结论 |
+|---|---|
+| 依据 | 现有数据：`conversations`（`first_assigned_at`、`first_response_at`、`first_response_due_at`、`closed_at`、`queue_id`、`agent_id`）、`actors.capacity`、`agent_presence`、实时 presence 和 survey、Monitor 探测、发件箱采样，以及 GeoIP 数据源状态文件。消息速率需要新增 Redis 计数器，因为 `messages` 没有时间索引。 |
+| 范围 | 见“范围”。 |
+| 上线 | 控制台随 Web 客户端一起提供。设置 `IM_OPERATOR_TENANT` 之前，运营方角色处于关闭状态。设置初始为空，因此在运营方编辑设置之前行为不变。 |
+| 流程 | 每个设置：未设置 → 控制台值（PUT）→ 已变更（PUT）→ 未设置（DELETE）。修订版本过期返回 409，页面会重新加载该设置并保留运营方的输入。输入无效返回 422 及字段提示。 |
+| 异常 | 没有 Redis 时，`users` 和消息数据不返回，页面显示“实时功能不可用”。survey 中某副本超时时，该副本被省略，页面显示“部分数据”。依赖探测失败时显示为宕机。轮询失败时保留最后一次数据，并显示“自某时起已过期”的时间。 |
+| 审计 | 每次 PUT 和 DELETE 都在同一事务中写入一行 `runtime_setting_changes`：名称、新旧值（密钥已掩码）、原因、时间、操作人 ID 和登录名。记录永不修改。 |
+| 删除与保留 | 重置时设置行被物理删除。变更记录永久保留。Redis 消息计数器分别在 2 分钟（每秒）、2 小时（每分钟）和 26 小时（每小时）后过期。 |
+| 访问控制 | 见“角色”。租户管理员在服务端被限制在本租户内；任何其他 `tenant` 参数返回 403。survey 结果按租户前缀过滤。 |
+| 计算 | 等待时间 = 当前时间 − `created_at`，针对未分配的未关闭会话。进行时长 = 当前时间 − `first_assigned_at`（为 null 时用 `created_at`），针对已分配的未关闭会话。24 小时时长 = `closed_at` − `created_at`，针对窗口内关闭的会话。首次响应 = `first_response_at` − `created_at`，针对窗口内创建且已被响应的会话。超时指 `first_response_due_at` < （`first_response_at`，否则 `closed_at`，否则当前时间），针对窗口内创建的会话。每秒消息数 = 最近 10 个完整秒的总和 ÷ 10。分钟和小时序列以当前尚未结束的周期结尾。负载 = 已启用坐席的进行中会话数 ÷ 容量。平均值四舍五入到整秒。 |
+| 模式 | 看板：仅查看。设置：列表、按行内联编辑（保存和重置，必须填写 1–200 个字符的原因）、查看变更历史。 |
+| 字段依赖 | 密钥类设置需要 `IM_SETTINGS_KEY`。GeoIP 设置仅在有 `IM_GEOIP_DIR` 时生效。`visitor.ip_capture` 关闭时，不存储 IP，也不查询位置。 |
+| 状态操作 | 保存和重置都需要填写原因，并就地确认。失败时在该行旁显示服务端消息。变更可通过再次变更来撤销，历史记录保留。 |
+| 校验 | 同目录所述。原因为 1–200 个字符，不含控制字符。时长使用 Go 语法（`24h`、`90m`）。列表会去重并转为小写。`tenant` 查询参数为 slug 或 `*`。`q` 最多 64 个字符。 |
+| 数据模型 | `runtime_settings`：`name VARCHAR(64) ascii PK`、`value JSON NOT NULL`（已封装的密钥为 `{"sealed": "<base64>"}`）、`updated_at DATETIME(6) NOT NULL`、`updated_by BIGINT NOT NULL DEFAULT 0`。`runtime_setting_changes`：`id BIGINT PK`、`name VARCHAR(64) ascii NOT NULL`、`old_value JSON NULL`、`new_value JSON NULL`、`reason VARCHAR(200) NOT NULL`、`changed_at DATETIME(6) NOT NULL`、`changed_by BIGINT NOT NULL DEFAULT 0`、`changed_by_login VARCHAR(64) NOT NULL DEFAULT ''`。 |
+| 时间审计 | `updated_at`/`updated_by` 和 `changed_at`/`changed_by`。 |
+| 索引 | `runtime_setting_changes (name, changed_at, id)` 用于修订版本检查和单个设置的历史。主键服务于分页列表。未关闭会话和 24 小时关闭数据使用新索引 `conversations (tenant_id, closed_at)`；24 小时开启数据使用现有的 `conversation_report (tenant_id, created_at, queue_id)`。 |
+| DDL | 迁移 44 创建这两张表和 `closed_at` 索引。回滚迁移会删除它们。 |
+| 本地化 | 控制台的所有文案提供 zh-CN、en-US 和 ms-MY。数字和时间按查看者的语言使用 `Intl` 格式化。时间显示浏览器时区，并在页头标明时区名称。 |
+| 配置 | `IM_OPERATOR_TENANT`（slug）、`IM_SETTINGS_KEY`（base64 编码的 32 字节），以及上方目录中的设置。 |
+| 状态 | 加载骨架屏、租户为空（“暂无会话”）、无权访问、实时功能不可用、survey 部分数据、数据已过期，以及未配置密钥的设置。 |
+| 对核心流程的影响 | 创建消息时，还会在提交后于后台以 2 秒超时递增 Redis 计数器；失败仅记录 debug 级别日志，绝不导致消息失败。重放的请求（相同请求键）不计数。实时连接限额和 GeoIP 可在运行时重新配置。 |
+| 对现有数据的影响 | 迁移 44 只新增表和索引。部署后消息速率从零开始。 |
+| 外部依赖 | MySQL 和 Redis（已有）。 |
+| 兼容性 | 兼容。环境变量仍可作为回退值使用。 |
+| 冲突 | 两名运营方同时编辑同一设置：修订版本检查会拒绝后一次保存。控制台值会覆盖环境变量值，页面显示来源，使这一点可见。 |
+| 可测试性 | Go：角色检查、基于预置会话和坐席的实时数据、消息计数器、总览、设置校验、封装、修订版本、审计、重载回调，以及通过 Redis 在两个副本间传播。Web：SDK 端点测试。浏览器：运营方和租户管理员视图、编辑设置，以及审计记录。 |
+| 验收追溯 | “范围”中的每一项都对应一个控制台区块和上述测试。没有 Figma 设计稿；布局遵循下方的响应式约定。 |
+| 响应式交付 | 桌面 ≥1200px：左侧导航、4 列数据网格和表格。平板 768–1199px：可折叠导航、2 列网格，表格置于带标签的滚动容器中。手机 <768px：导航抽屉、单列、数据卡片、坐席和租户行以卡片显示、设置为堆叠表单。触控目标至少 44px。页面级不出现横向滚动。 |
+| 精度 | 实时数据是每 5 秒轮询的时点读数。survey 计数可能漏掉 3 秒内未响应的副本。消息速率统计通过 API 创建的消息，包括系统消息。 |

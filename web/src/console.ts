@@ -1,0 +1,214 @@
+import "./console.css";
+import { APIError, type SessionInfo, SupportClient } from "./sdk";
+import { liveView } from "./console/live";
+import { overviewView } from "./console/overview";
+import { historyView, settingsView } from "./console/settings";
+import { type Key, type Locale, type View, errorText, h, initialLocale, locales, onLocale, setLocale, t, timeZone } from "./console/ui";
+
+const byID = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const main = byID<HTMLElement>("main");
+const nav = byID<HTMLElement>("nav");
+const navList = byID<HTMLUListElement>("nav-list");
+const toggle = byID<HTMLButtonElement>("nav-toggle");
+const backdrop = byID<HTMLElement>("nav-backdrop");
+const language = byID<HTMLSelectElement>("language");
+const who = byID<HTMLElement>("who");
+const signOutButton = byID<HTMLButtonElement>("sign-out");
+const tokenKey = "console.session";
+
+type Route = "live" | "overview" | "settings" | "history";
+const routeLabels: Record<Route, Key> = { live: "navLive", overview: "navOverview", settings: "navSettings", history: "navHistory" };
+
+let client: SupportClient | undefined;
+let session: SessionInfo | undefined;
+let views: Partial<Record<Route, View>> = {};
+let route: Route = "live";
+let timer = 0;
+let polling = 0;
+let screen: "login" | "denied" | "views" | "loading" = "loading";
+let loginMessage = "";
+
+const storage = {
+  get() { try { return sessionStorage.getItem(tokenKey) ?? ""; } catch { return ""; } },
+  set(token: string) { try { sessionStorage.setItem(tokenKey, token); } catch { /* the session lasts for this page only */ } },
+  clear() { try { sessionStorage.removeItem(tokenKey); } catch { /* nothing stored */ } },
+};
+
+for (const [value, name] of locales) language.append(new Option(name, value));
+setLocale(initialLocale());
+language.value = document.documentElement.lang;
+language.addEventListener("change", () => {
+  try { localStorage.setItem("console.language", language.value); } catch { /* not remembered */ }
+  setLocale(language.value as Locale);
+});
+onLocale(() => { chrome(); if (screen === "views") views[route]?.render(); else show(); });
+
+/** Updates the localized header, navigation, and role line. */
+function chrome() {
+  document.title = t("title");
+  byID("brand").textContent = t("title");
+  byID("skip").textContent = t("skip");
+  byID("zone").textContent = t("timeZone") + ": " + timeZone();
+  byID("language-label").textContent = t("language");
+  byID("nav-toggle-label").textContent = nav.classList.contains("open") ? t("closeMenu") : t("menu");
+  byID("nav-close").textContent = t("closeMenu");
+  nav.setAttribute("aria-label", t("title"));
+  signOutButton.textContent = t("signOut");
+  who.textContent = session ? session.tenant.name + " · " + (session.operator ? t("operator") : t("tenantAdmin")) : "";
+  navList.replaceChildren(...Object.keys(views).map(name => {
+    const link = h("a", { href: "#" + name, "aria-current": name === route ? "page" : undefined }, t(routeLabels[name as Route]));
+    link.addEventListener("click", () => closeNav());
+    return h("li", {}, link);
+  }));
+}
+
+function openNav(open: boolean) {
+  nav.classList.toggle("open", open);
+  document.body.classList.toggle("nav-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  backdrop.hidden = !open;
+  byID("nav-toggle-label").textContent = open ? t("closeMenu") : t("menu");
+  if (open) nav.querySelector<HTMLElement>("[aria-current=page], a")?.focus();
+}
+const closeNav = () => { if (nav.classList.contains("open")) openNav(false); };
+toggle.addEventListener("click", () => openNav(!nav.classList.contains("open")));
+backdrop.addEventListener("click", () => { openNav(false); toggle.focus(); });
+byID("nav-close").addEventListener("click", () => { openNav(false); toggle.focus(); });
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && nav.classList.contains("open")) { openNav(false); toggle.focus(); }
+});
+
+/** Renders the screen that is not a data view: sign-in, loading, or no access. */
+function show() {
+  const signedIn = screen === "views";
+  nav.hidden = toggle.hidden = !signedIn;
+  signOutButton.hidden = screen === "login" || screen === "loading";
+  who.hidden = !signedIn;
+  if (screen === "loading") main.replaceChildren(h("p", { class: "updated", role: "status", "aria-busy": "true" }, t("loading")));
+  if (screen === "denied") {
+    main.replaceChildren(h("section", { class: "state-page", "aria-labelledby": "denied-title" },
+      h("h1", { id: "denied-title" }, t("noAccess")), h("p", {}, t("noAccessBody"))));
+  }
+  if (screen === "login") main.replaceChildren(loginForm());
+}
+
+function loginForm() {
+  const field = (name: string, label: Key, attrs: Record<string, string | number | boolean>) =>
+    h("div", { class: "field" }, h("label", { for: "login-" + name }, t(label)), h("input", { id: "login-" + name, name, required: true, ...attrs }));
+  const message = h("p", { class: loginMessage ? "notice bad" : "", role: "alert", id: "login-message" }, loginMessage);
+  const submit = h("button", { type: "submit" }, t("signIn"));
+  const form = h("form", { class: "login", "aria-labelledby": "login-title" },
+    h("h1", { id: "login-title" }, t("signInTitle")), h("p", { class: "lead" }, t("signInHelp")),
+    field("tenant", "tenant", { maxlength: 63, autocomplete: "organization" }),
+    field("login", "login", { maxlength: 64, autocomplete: "username" }),
+    field("password", "password", { type: "password", maxlength: 256, autocomplete: "current-password" }),
+    message, submit);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const data = new FormData(form);
+    submit.disabled = true;
+    try {
+      const created = await new SupportClient().staffLogin(String(data.get("tenant")).trim(), String(data.get("login")).trim(), String(data.get("password")));
+      storage.set(created.token);
+      loginMessage = "";
+      await start(created.token);
+    } catch (cause) {
+      submit.disabled = false;
+      message.className = "notice bad";
+      message.textContent = cause instanceof APIError && cause.status < 500 ? t("signInFailed") : errorText(cause);
+    }
+  });
+  return form;
+}
+
+/** Handles authorization failures from any view. Returns true when the screen changed. */
+function deny(cause: unknown) {
+  if (!(cause instanceof APIError)) return false;
+  if (cause.status === 401) { reset(t("sessionExpired")); return true; }
+  if (cause.status === 403) { stopPolling(); views = {}; screen = "denied"; chrome(); show(); return true; }
+  return false;
+}
+
+async function start(token: string) {
+  const next = new SupportClient(token);
+  client = next;
+  screen = "loading";
+  show();
+  try {
+    const info = await next.identity();
+    if (client !== next) return;
+    session = info;
+    if (info.role !== "agent" || !info.admin) { screen = "denied"; chrome(); show(); signOutButton.hidden = false; return; }
+    views = { live: liveView(next, !!info.operator, info.tenant, deny) };
+    if (info.operator) {
+      views.overview = overviewView(next, deny);
+      views.settings = settingsView(next, deny);
+      views.history = historyView(next, deny);
+    }
+    screen = "views";
+    show();
+    navigate();
+  } catch (cause) {
+    if (client !== next) return;
+    if (!deny(cause)) reset(errorText(cause));
+  }
+}
+
+function reset(message = "") {
+  stopPolling();
+  storage.clear();
+  client = session = undefined;
+  views = {};
+  loginMessage = message;
+  screen = "login";
+  closeNav();
+  chrome();
+  show();
+}
+
+signOutButton.addEventListener("click", () => {
+  const active = client;
+  reset();
+  void active?.logout().catch(() => undefined);
+});
+
+/** Shows the view named by the location hash, falling back to the live dashboard. */
+function navigate() {
+  if (screen !== "views") return;
+  const wanted = location.hash.slice(1) as Route;
+  const next = views[wanted] ? wanted : "live";
+  const changed = next !== route || main.firstElementChild !== views[next]!.element;
+  route = next;
+  chrome();
+  if (!changed) return;
+  const view = views[route]!;
+  view.render();
+  main.replaceChildren(view.element);
+  stopPolling();
+  void refresh(view);
+  if (wanted && document.activeElement !== toggle) main.focus({ preventScroll: true });
+}
+addEventListener("hashchange", navigate);
+
+function stopPolling() { clearTimeout(timer); timer = 0; polling++; }
+
+/** Loads a view, then polls it every 5 seconds while the page is visible and the view is shown. */
+async function refresh(view: View) {
+  stopPolling();
+  const generation = ++polling;
+  await view.load();
+  if (generation === polling && view.poll && views[route] === view && document.visibilityState === "visible" && screen === "views") {
+    timer = window.setTimeout(() => void refresh(view), 5000);
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  const view = views[route];
+  if (document.visibilityState !== "visible") stopPolling();
+  else if (view?.poll && screen === "views") void refresh(view);
+});
+
+chrome();
+const saved = storage.get();
+if (saved) void start(saved);
+else { screen = "login"; show(); }

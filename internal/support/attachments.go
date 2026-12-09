@@ -146,6 +146,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id guid.ID
 		// On an ambiguous commit the cleanup query can see whether this row was linked.
 		return Message{}, err
 	}
+	s.counted(caller.tenantID, message)
 	return message, nil
 }
 

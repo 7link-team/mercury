@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/rtc"
+	runtimesettings "sevenlink.im/internal/settings"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
@@ -102,6 +105,16 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	var database, outbox *sql.DB
 	var connections func() int
 	var realtimeBroker *realtime.Broker
+	var tenantLabels atomic.Bool
+	labels, err := tenantLabelsEnv()
+	if err != nil {
+		return err
+	}
+	tenantLabels.Store(labels)
+	operator, err := operatorTenant()
+	if err != nil {
+		return err
+	}
 	probes := make(map[string]func(context.Context) error)
 	objectEndpoint := os.Getenv("IM_S3_ENDPOINT")
 	if objectEndpoint != "" && os.Getenv("IM_MYSQL_DSN") == "" {
@@ -153,6 +166,8 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		}
 		probes["mysql"] = db.PingContext
 		chat = support.New(db)
+		var envLimits realtime.Limits
+		var messageCounts *realtime.MessageCounts
 		if redisURL != "" {
 			chat = support.NewWithRealtime(db)
 			prefix := os.Getenv("IM_REDIS_PREFIX")
@@ -170,6 +185,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			}
 			chat.ConfigureRealtimeStatus(broker)
 			realtimeBroker = broker
+			envLimits = broker.Limits()
+			counts, err := realtime.OpenMessageCounts(redisURL, prefix)
+			if err != nil {
+				return fmt.Errorf("connect message counters: %w", err)
+			}
+			defer counts.Close()
+			messageCounts = counts
 			dispatchCtx, cancelDispatch := context.WithCancel(ctx)
 			dispatchDone := make(chan struct{})
 			go func() {
@@ -237,22 +259,26 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return err
 		}
 		chat.ConfigureClientAddresses(addresses)
+		visitorIP := true
 		switch os.Getenv("IM_VISITOR_IP") {
 		case "", "on":
 		case "off":
-			chat.ConfigureVisitorIP(false)
+			visitorIP = false
 		default:
 			return fmt.Errorf("IM_VISITOR_IP must be on or off")
 		}
-		if os.Getenv("IM_VISITOR_IP") != "off" {
-			locator, stopGeo, err := startGeoIP(ctx, logger)
-			if err != nil {
-				return err
-			}
-			defer stopGeo()
-			if locator != nil {
-				chat.ConfigureGeoIP(locator)
-			}
+		chat.ConfigureVisitorIP(visitorIP)
+		geoConfig, geoInterval, err := geoIPConfig()
+		if err != nil {
+			return err
+		}
+		geo, err := startGeoIP(ctx, logger, geoConfig, geoInterval)
+		if err != nil {
+			return err
+		}
+		if geo != nil {
+			defer geo.Stop()
+			chat.ConfigureGeoIP(geo.locator())
 		}
 		if rtcConfig != "" {
 			file, err := os.Open(rtcConfig)
@@ -296,6 +322,42 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			<-slaDone
 		}()
 
+		store, err := runtimesettings.NewStore(db, os.Getenv("IM_SETTINGS_KEY"), base.IDs.Next)
+		if err != nil {
+			return err
+		}
+		consoleConfig := support.ConsoleConfig{OperatorTenant: operator, Settings: store, Probes: probes}
+		if messageCounts != nil {
+			consoleConfig.Messages = messageCounts
+		}
+		if geo != nil {
+			consoleConfig.GeoIP = geo.Status
+		}
+		chat.ConfigureConsole(consoleConfig)
+		targets := runtimeTargets{broker: realtimeBroker, chat: chat, tenantLabels: &tenantLabels, logger: logger}
+		if geo != nil {
+			targets.geo = geo
+		}
+		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels}
+		watchCtx, stopWatch := context.WithCancel(ctx)
+		watchDone := make(chan struct{})
+		go func() {
+			defer close(watchDone)
+			store.Watch(watchCtx, 5*time.Second, logger, func(values runtimesettings.Values) {
+				targets.apply(envBaseline, values)
+				names := make([]string, 0, len(values))
+				for name := range values {
+					names = append(names, name)
+				}
+				slices.Sort(names)
+				logger.Info("runtime settings applied", "console_values", names)
+			})
+		}()
+		defer func() {
+			stopWatch()
+			<-watchDone
+		}()
+
 		routingCtx, stopRouting := context.WithCancel(ctx)
 		routingDone := make(chan struct{})
 		go func() {
@@ -321,15 +383,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		defer monitorListener.Close()
 		monitor := httpserver.NewMonitor(database, connections)
 		if realtimeBroker != nil {
-			tenantLabels := false
-			switch os.Getenv("IM_METRICS_TENANT_LABELS") {
-			case "", "off":
-			case "on":
-				tenantLabels = true
-			default:
-				return fmt.Errorf("IM_METRICS_TENANT_LABELS must be on or off")
-			}
-			monitor.WatchRealtime(realtimeBroker, tenantLabels)
+			monitor.WatchRealtime(realtimeBroker, tenantLabels.Load)
 		}
 		settings.Monitor = monitor
 		monitorCtx, stop := context.WithCancel(ctx)

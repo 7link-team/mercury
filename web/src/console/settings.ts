@@ -1,0 +1,310 @@
+import { APIError, type ConsoleSetting, type ConsoleSettingChange, type ConsoleSettingValue, type SupportClient } from "../sdk";
+import { Freshness, type View, badge, dateTime, duration, errorText, h, notice, num, t, table, tOr } from "./ui";
+
+/** The sources accepted by `geoip.sources` when the server does not list them in `limits.values`. */
+const geoipSources = ["geolite2", "ip2location", "dbip", "ip2region"];
+
+interface Draft {
+  value: string | boolean | string[];
+  reason: string;
+  confirm?: "save" | "reset";
+  busy?: boolean;
+  message?: { text: string; tone: "bad" | "warn" };
+}
+
+const control = /[\u0000-\u001f\u007f]/;
+const fieldID = (name: string, part: string) => "setting-" + name.replace(/[^a-z0-9_-]/gi, "_") + "-" + part;
+
+/** Shows a server value in the editor's input format. Durations may arrive as seconds or as Go text. */
+function editable(setting: ConsoleSetting): Draft["value"] {
+  const { type, value } = setting;
+  if (type === "boolean") return value === true;
+  if (type === "list") return Array.isArray(value) ? value.map(String) : [];
+  if (type === "secret") return "";
+  if (type === "duration" && typeof value === "number") return goDuration(value);
+  if (type === "duration" && typeof value === "string") return tidyDuration(value);
+  return value === null || value === undefined ? "" : String(value);
+}
+
+/** Shortens Go durations such as "12h0m0s" to "12h". */
+function tidyDuration(value: string) {
+  return value.replace(/(\d)m0s$/, "$1m").replace(/(\d)h0m$/, "$1h").replace(/^0s$/, "0s");
+}
+
+function goDuration(seconds: number) {
+  if (seconds % 3600 === 0) return seconds / 3600 + "h";
+  if (seconds % 60 === 0) return seconds / 60 + "m";
+  return seconds + "s";
+}
+
+function display(setting: ConsoleSetting): Node | string {
+  const { type, value } = setting;
+  if (setting.secret || type === "secret") return badge(setting.configured ? t("configured") : t("notConfigured"), setting.configured ? "ok" : "");
+  if (type === "boolean") return value ? t("on") : t("off");
+  if (type === "list") return Array.isArray(value) && value.length ? value.join(", ") : t("empty");
+  if (type === "duration" && typeof value === "number") return duration(value);
+  if (type === "duration" && typeof value === "string") return tidyDuration(value);
+  if ((type === "integer" || type === "number") && typeof value === "number") return num(value, 3);
+  return value === null || value === "" ? t("empty") : String(value);
+}
+
+function limits(setting: ConsoleSetting) {
+  const l = setting.limits;
+  if (!l) return "";
+  const part = (value: number | string | undefined) => typeof value === "number" ? num(value, 3) : value ?? "";
+  if (l.values?.length) return l.values.join(", ");
+  if (setting.type === "duration" && typeof l.min === "number" && typeof l.max === "number") return goDuration(l.min) + "–" + goDuration(l.max);
+  if (l.min !== undefined || l.max !== undefined) return part(l.min) + "–" + part(l.max);
+  if (l.min_length !== undefined || l.max_length !== undefined) return t("length", { range: part(l.min_length ?? 0) + "–" + part(l.max_length) });
+  return "";
+}
+
+/** Runtime settings for operators, grouped, each with an inline editor. */
+export function settingsView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+  const element = h("div", { class: "view" });
+  const freshness = new Freshness();
+  const drafts = new Map<string, Draft>();
+  const notes = new Map<string, string>();
+  let settings: ConsoleSetting[] | undefined;
+  let request = 0;
+
+  function render() {
+    const focused = document.activeElement?.id;
+    const nodes: Node[] = [h("h1", {}, t("navSettings")), h("p", { class: "lead" }, t("settingsHelp"))];
+    if (!settings) nodes.push(freshness.line(false));
+    else if (freshness.failed) nodes.push(freshness.line(true));
+    if (settings && !settings.length) nodes.push(notice(t("noSettings")));
+    const groups = new Map<string, ConsoleSetting[]>();
+    for (const setting of settings ?? []) groups.set(setting.group, [...groups.get(setting.group) ?? [], setting]);
+    for (const [group, items] of groups) {
+      const id = "group-" + group.replace(/[^a-z0-9_-]/gi, "_");
+      nodes.push(h("section", { class: "panel", "aria-labelledby": id }, h("h2", { id }, tOr("group_" + group, group)), ...items.map(row)));
+    }
+    element.replaceChildren(...nodes);
+    if (focused) document.getElementById(focused)?.focus();
+  }
+
+  function row(setting: ConsoleSetting) {
+    const draft = drafts.get(setting.name);
+    const edit = h("button", { type: "button", class: "outline", id: fieldID(setting.name, "edit"), disabled: !setting.editable || !!draft,
+      "aria-describedby": setting.editable ? undefined : fieldID(setting.name, "locked") }, t("edit"));
+    edit.addEventListener("click", () => {
+      drafts.set(setting.name, { value: editable(setting), reason: "" });
+      notes.delete(setting.name);
+      render();
+      document.getElementById(fieldID(setting.name, "value"))?.focus();
+    });
+    const range = limits(setting);
+    return h("article", { class: "setting", id: fieldID(setting.name, "row") },
+      h("div", { class: "setting-head" },
+        h("div", { class: "setting-name" }, h("strong", {}, tOr("setting:" + setting.name, setting.name)), h("code", {}, setting.name), badge(t(("source_" + setting.source) as "source_console"), "source-" + setting.source)),
+        h("div", { class: "setting-value" }, display(setting)),
+        range ? h("div", { class: "setting-limits" }, h("small", {}, t("limits") + ": " + range)) : null,
+        h("div", { class: "setting-actions" }, edit)),
+      setting.editable ? null : h("p", { class: "hint", id: fieldID(setting.name, "locked") }, setting.secret || setting.type === "secret" ? t("secretLocked") : t("notEditable")),
+      draft ? editor(setting, draft) : null,
+      notes.has(setting.name) ? h("p", { class: "notice ok", role: "status" }, notes.get(setting.name)!) : null);
+  }
+
+  function valueField(setting: ConsoleSetting, draft: Draft) {
+    const id = fieldID(setting.name, "value");
+    const l = setting.limits ?? {};
+    const label = h("label", { for: id }, t("value"));
+    switch (setting.type) {
+      case "boolean": {
+        const input = h("input", { id, type: "checkbox", role: "switch", checked: draft.value === true, "aria-labelledby": id + "-label" }) as HTMLInputElement;
+        const state = h("span", {}, draft.value === true ? t("on") : t("off"));
+        input.addEventListener("change", () => { draft.value = input.checked; state.textContent = input.checked ? t("on") : t("off"); });
+        return h("div", { class: "field" }, h("span", { class: "field-label", id: id + "-label" }, t("value")),
+          h("label", { class: "switch", for: id }, input, state));
+      }
+      case "list": {
+        const chosen = draft.value as string[];
+        const options = l.values?.length ? l.values : geoipSources;
+        return h("fieldset", { class: "field options", id }, h("legend", {}, t("value")), ...options.map(option => {
+          const box = h("input", { type: "checkbox", value: option, checked: chosen.includes(option), id: id + "-" + option }) as HTMLInputElement;
+          box.addEventListener("change", () => {
+            const now = (draft.value as string[]).filter(item => item !== option);
+            draft.value = box.checked ? options.filter(item => now.includes(item) || item === option) : now;
+          });
+          return h("label", { class: "check", for: box.id }, box, h("span", {}, option));
+        }));
+      }
+      default: {
+        const kind = setting.type;
+        const numeric = kind === "integer" || kind === "number";
+        const help = kind === "duration" ? t("durationHelp") : kind === "url" ? t("urlHelp") : kind === "secret" ? t("secretHelp") : "";
+        const input = h("input", {
+          id, value: kind === "secret" ? undefined : String(draft.value),
+          type: numeric ? "number" : kind === "secret" ? "password" : kind === "url" ? "url" : "text",
+          step: kind === "integer" ? 1 : numeric ? "any" : undefined,
+          min: numeric && typeof l.min === "number" ? l.min : undefined, max: numeric && typeof l.max === "number" ? l.max : undefined,
+          maxlength: kind === "url" ? 2048 : l.max_length, minlength: kind === "secret" ? l.min_length ?? 1 : undefined,
+          required: numeric || kind === "secret" || kind === "duration",
+          inputmode: kind === "integer" ? "numeric" : numeric ? "decimal" : undefined,
+          autocomplete: kind === "secret" ? "new-password" : "off", spellcheck: "false",
+          "aria-describedby": help ? id + "-help" : undefined,
+        }) as HTMLInputElement;
+        if (kind === "secret") input.value = String(draft.value);
+        input.addEventListener("input", () => { draft.value = input.value; });
+        return h("div", { class: "field" }, label, input, help ? h("small", { id: id + "-help" }, help) : null);
+      }
+    }
+  }
+
+  function editor(setting: ConsoleSetting, draft: Draft) {
+    const reasonID = fieldID(setting.name, "reason");
+    const reason = h("input", { id: reasonID, maxlength: 200, required: true, autocomplete: "off", value: draft.reason, "aria-describedby": reasonID + "-help" }) as HTMLInputElement;
+    reason.addEventListener("input", () => { draft.reason = reason.value; reason.setCustomValidity(""); });
+    const fields = h("fieldset", { class: "editor-fields", disabled: !!draft.confirm || !!draft.busy },
+      valueField(setting, draft),
+      h("div", { class: "field" }, h("label", { for: reasonID }, t("reason")), reason, h("small", { id: reasonID + "-help" }, t("reasonHelp"))));
+    const actions = h("div", { class: "actions" });
+    const button = (text: string, kind: string, id: string, onClick: () => void, type: "button" | "submit" = "button") => {
+      const element = h("button", { type, class: kind, id: fieldID(setting.name, id), disabled: !!draft.busy }, text);
+      if (type === "button") element.addEventListener("click", onClick);
+      return element;
+    };
+    if (draft.confirm) {
+      actions.append(
+        h("p", { class: "confirm" }, draft.confirm === "save" ? t("confirmSave") : t("confirmReset")),
+        button(draft.busy ? t("saving") : t("confirm"), draft.confirm === "reset" ? "danger" : "", "confirm", () => void apply(setting, draft)),
+        button(t("back"), "outline", "back", () => { draft.confirm = undefined; render(); document.getElementById(fieldID(setting.name, "save"))?.focus(); }));
+    } else {
+      actions.append(button(t("save"), "", "save", () => undefined, "submit"));
+      if (setting.source === "console") actions.append(button(t("reset"), "outline", "reset", () => ask("reset")));
+      actions.append(button(t("cancel"), "outline", "cancel", () => {
+        drafts.delete(setting.name);
+        render();
+        document.getElementById(fieldID(setting.name, "edit"))?.focus();
+      }));
+    }
+    const form = h("form", { class: "editor" }, fields,
+      draft.message ? h("p", { class: "notice " + draft.message.tone, role: "alert", id: fieldID(setting.name, "message") }, draft.message.text) : null,
+      actions);
+    function ask(kind: "save" | "reset") {
+      const text = draft.reason.trim();
+      reason.setCustomValidity(text.length < 1 || text.length > 200 || control.test(text) ? t("reasonInvalid") : "");
+      if (kind === "reset" ? !reason.reportValidity() : !form.reportValidity()) return;
+      draft.confirm = kind;
+      draft.message = undefined;
+      render();
+      document.getElementById(fieldID(setting.name, "confirm"))?.focus();
+    }
+    form.addEventListener("submit", event => { event.preventDefault(); ask("save"); });
+    return form;
+  }
+
+  function payload(setting: ConsoleSetting, draft: Draft): ConsoleSettingValue {
+    const { type } = setting;
+    if (type === "integer") return Number.parseInt(String(draft.value), 10);
+    if (type === "number") return Number(draft.value);
+    if (type === "boolean") return draft.value === true;
+    if (type === "list") return (draft.value as string[]).map(item => item.toLowerCase());
+    return type === "secret" ? String(draft.value) : String(draft.value).trim();
+  }
+
+  async function apply(setting: ConsoleSetting, draft: Draft) {
+    const kind = draft.confirm;
+    draft.busy = true;
+    render();
+    const reason = draft.reason.trim();
+    try {
+      if (kind === "reset") await client.resetConsoleSetting(setting.name, setting.revision, reason);
+      else await client.updateConsoleSetting(setting.name, payload(setting, draft), setting.revision, reason);
+      drafts.delete(setting.name);
+      notes.set(setting.name, kind === "reset" ? t("resetDone") : t("saved"));
+      await load();
+      document.getElementById(fieldID(setting.name, "edit"))?.focus();
+      return;
+    } catch (cause) {
+      if (deny(cause)) return;
+      draft.busy = false;
+      draft.confirm = undefined;
+      if (cause instanceof APIError && cause.status === 409) {
+        await load();
+        const fresh = settings?.find(item => item.name === setting.name);
+        draft.message = { text: fresh && !fresh.editable ? t("secretLocked") : t("conflict"), tone: "warn" };
+      } else draft.message = { text: errorText(cause), tone: "bad" };
+    }
+    render();
+    document.getElementById(fieldID(setting.name, "message"))?.focus();
+  }
+
+  async function load() {
+    const generation = ++request;
+    try {
+      const result = await client.consoleSettings();
+      if (generation !== request) return;
+      settings = result;
+      freshness.ok();
+    } catch (cause) {
+      if (generation !== request || deny(cause)) return;
+      freshness.fail(cause);
+    }
+    render();
+  }
+
+  return { element, load, render, poll: false };
+}
+
+function changeValue(value: unknown) {
+  if (value === null || value === undefined) return t("unset");
+  if (typeof value === "string") return value === "" ? t("empty") : value;
+  if (Array.isArray(value)) return value.length ? value.join(", ") : t("empty");
+  if (typeof value === "boolean") return value ? t("on") : t("off");
+  return typeof value === "number" ? num(value, 3) : JSON.stringify(value);
+}
+
+/** The change history of runtime settings, newest first, 50 per page. */
+export function historyView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+  const element = h("div", { class: "view" });
+  const freshness = new Freshness();
+  let changes: ConsoleSettingChange[] | undefined;
+  let more = false;
+  let busy = false;
+  let request = 0;
+
+  function render() {
+    const nodes: Node[] = [h("h1", {}, t("navHistory"))];
+    if (!changes || freshness.failed) nodes.push(freshness.line(!!changes));
+    if (changes && !changes.length) nodes.push(notice(t("noChanges")));
+    if (changes?.length) {
+      nodes.push(table<ConsoleSettingChange>(t("navHistory"), [
+        { label: t("changedAt"), value: c => h("time", { datetime: c.changed_at }, dateTime(c.changed_at)), primary: true },
+        { label: t("setting"), value: c => h("code", {}, c.name) },
+        { label: t("oldValue"), value: c => h("span", { class: "value" }, changeValue(c.old_value)) },
+        { label: t("newValue"), value: c => h("span", { class: "value" }, changeValue(c.new_value)) },
+        { label: t("changedBy"), value: c => c.changed_by_login || c.changed_by },
+        { label: t("reason"), value: c => h("span", { class: "value" }, c.reason) },
+      ], changes));
+    }
+    if (more) {
+      const button = h("button", { type: "button", class: "outline", id: "history-more", disabled: busy }, busy ? t("loading") : t("more"));
+      button.addEventListener("click", () => void page(true));
+      nodes.push(button);
+    }
+    element.replaceChildren(...nodes);
+  }
+
+  async function page(append: boolean) {
+    const generation = ++request;
+    busy = true;
+    if (append) render();
+    try {
+      const result = await client.consoleSettingChanges(append ? changes?.at(-1)?.id ?? "" : "");
+      if (generation !== request) return;
+      changes = append ? [...changes ?? [], ...result] : result;
+      more = result.length === 50;
+      freshness.ok();
+    } catch (cause) {
+      if (generation !== request || deny(cause)) return;
+      freshness.fail(cause);
+    }
+    busy = false;
+    render();
+    if (append) document.getElementById("history-more")?.focus();
+  }
+
+  return { element, load: () => page(false), render, poll: false };
+}

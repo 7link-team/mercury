@@ -125,15 +125,15 @@ type RealtimeSource interface {
 // maxTenantSeries bounds per-tenant series; smaller tenants share "other".
 const maxTenantSeries = 100
 
-// WatchRealtime registers rate-limit and disconnect counters and, when
-// tenantLabels is on, connections per tenant on this replica.
-func (m *Monitor) WatchRealtime(source RealtimeSource, tenantLabels bool) {
+// WatchRealtime registers rate-limit and disconnect counters and, while
+// tenantLabels reports true, connections per tenant on this replica.
+func (m *Monitor) WatchRealtime(source RealtimeSource, tenantLabels func() bool) {
 	m.registry.MustRegister(realtimeCollector{source: source, tenantLabels: tenantLabels})
 }
 
 type realtimeCollector struct {
 	source       RealtimeSource
-	tenantLabels bool
+	tenantLabels func() bool
 }
 
 var (
@@ -148,9 +148,7 @@ var (
 func (c realtimeCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- limitedDesc
 	ch <- disconnectDesc
-	if c.tenantLabels {
-		ch <- tenantDesc
-	}
+	ch <- tenantDesc
 }
 
 func (c realtimeCollector) Collect(ch chan<- prometheus.Metric) {
@@ -159,7 +157,7 @@ func (c realtimeCollector) Collect(ch chan<- prometheus.Metric) {
 	for code, count := range stats.Disconnects {
 		ch <- prometheus.MustNewConstMetric(disconnectDesc, prometheus.CounterValue, float64(count), strconv.FormatUint(uint64(code), 10))
 	}
-	if !c.tenantLabels {
+	if c.tenantLabels == nil || !c.tenantLabels() {
 		return
 	}
 	groups := c.source.ConnectionsBy()

@@ -197,5 +197,9 @@ func (s *Service) receiveEmail(ctx context.Context, mailbox Mailbox, input Inbou
         VALUES (?, ?, ?, ?, ?, ?)`, sender.tenantID, mailbox.ID, email.MessageID, result.ConversationID, result.Sequence, digest[:]); err != nil {
 		return InboundEmailResult{}, err
 	}
-	return result, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return InboundEmailResult{}, err
+	}
+	s.counted(sender.tenantID, message)
+	return result, nil
 }

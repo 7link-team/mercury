@@ -1,0 +1,292 @@
+import { APIError } from "../sdk";
+
+export type Locale = "zh-CN" | "en-US" | "ms-MY";
+export const locales: [Locale, string][] = [["zh-CN", "简体中文"], ["en-US", "English"], ["ms-MY", "Bahasa Melayu"]];
+
+const en = {
+  title: "Operations console", skip: "Skip to content", timeZone: "Time zone", language: "Language", menu: "Menu", closeMenu: "Close menu",
+  signInTitle: "Staff sign-in", signInHelp: "Sign in with an administrator account of your tenant.",
+  tenant: "Tenant", login: "Account", password: "Password", signIn: "Sign in", signOut: "Sign out",
+  signInFailed: "Sign-in failed. Check the tenant, account and password.", sessionExpired: "Your session has ended. Sign in again.",
+  operator: "Platform operator", tenantAdmin: "Tenant administrator",
+  navLive: "Live dashboard", navOverview: "Platform overview", navSettings: "Runtime settings", navHistory: "Change history",
+  noAccess: "No access", noAccessBody: "The operations console is available to administrators only. Ask an administrator of your tenant for access.",
+  loading: "Loading…", loadFailed: "Loading failed.", retry: "Try again", updatedAt: "Updated {time}",
+  staleSince: "Showing data from {time}. Updates have failed since then; retrying every 5 seconds.",
+  realtimeUnavailable: "Realtime unavailable: online users and message rates need Redis.",
+  partial: "Partial: some replicas did not answer, so user counts may be low.",
+  pickTenant: "Tenant shown", defaultQueue: "Default queue",
+  "setting:realtime.max_user_connections": "Connections per user", "setting:realtime.command_rate": "Commands per second per connection", "setting:realtime.command_burst": "Command burst per connection", "setting:realtime.handshakes_per_minute": "Handshakes per minute per address", "setting:visitor.ip_capture": "Record visitor IP and location", "setting:geoip.sources": "GeoIP download sources", "setting:geoip.update_interval": "GeoIP update interval", "setting:geoip.maxmind_account_id": "MaxMind account ID", "setting:geoip.maxmind_license_key": "MaxMind license key", "setting:geoip.ip2location_token": "IP2Location download token", "setting:geoip.url.geolite2": "GeoLite2 mirror URL", "setting:geoip.url.ip2location": "IP2Location mirror URL", "setting:geoip.url.dbip": "DB-IP mirror URL", "setting:geoip.url.ip2region_v4": "ip2region IPv4 mirror URL", "setting:geoip.url.ip2region_v6": "ip2region IPv6 mirror URL", "setting:metrics.tenant_labels": "Per-tenant connection metrics", allTenants: "All tenants", ownTenant: "Own tenant", show: "Show",
+  conversations: "Conversations", waiting: "Waiting", active: "Active", oldestWait: "Oldest wait", averageWait: "Average wait",
+  averageActive: "Average active age", last24h: "Last 24 hours", opened: "Opened", closed: "Closed",
+  averageDuration: "Average duration", averageFirstResponse: "Average first response", breaches: "First-response breaches",
+  agents: "Agents", enabled: "Enabled", connected: "Connected", accepting: "Accepting", load: "Load",
+  loadDetail: "{active} of {capacity} slots", queues: "Queues", queue: "Queue", noQueues: "No queues have open conversations.",
+  agent: "Agent", capacity: "Capacity", yes: "Yes", no: "No", noAgents: "No enabled agents.",
+  noConversations: "No conversations yet.", allTenantsLists: "Queue and agent lists are shown for a single tenant.",
+  users: "Users", connections: "Connections", online: "Online users", roleAgents: "Agents", roleCustomers: "Customers",
+  roleMerchants: "Merchants", roleGuests: "Guests",
+  messages: "Messages", perSecond: "Messages per second", perSecondDetail: "Average of the last 10 seconds",
+  last60m: "Per minute, last 60 minutes", last24hSeries: "Per hour, last 24 hours",
+  chartSummary: "{total} messages in total; peak {peak} at {time}.", chartEmpty: "No messages in this period.",
+  showData: "Show data table", time: "Time", count: "Messages",
+  totals: "Totals", tenants: "Tenants", messagesLastHour: "Messages last hour", agentsConnected: "Agents connected",
+  filterSlug: "Filter by slug prefix", filter: "Filter", clearFilter: "Clear", noTenants: "No tenants match.",
+  replicas: "Replicas", replica: "Replica", noReplicas: "No replicas answered.",
+  dependencies: "Dependencies", up: "Up", down: "Down", outbox: "Outbox", pending: "Pending", oldest: "Oldest",
+  geoip: "GeoIP feeds", feed: "Feed", kind: "Kind", loaded: "Loaded", notLoaded: "Not loaded", updated: "Updated",
+  checked: "Checked", never: "Never", noFeeds: "No GeoIP feeds are configured.",
+  settingsHelp: "Changes apply to every replica within 5 seconds. Console values override environment values.",
+  source_console: "Console", source_environment: "Environment", source_default: "Default",
+  group_realtime: "Realtime", group_visitor: "Visitors", group_geoip: "GeoIP", group_metrics: "Metrics",
+  limits: "Limits", configured: "Configured", notConfigured: "Not configured", empty: "(empty)", on: "On", off: "Off",
+  edit: "Edit", cancel: "Cancel", save: "Save", reset: "Reset", value: "New value", reason: "Reason",
+  reasonHelp: "1–200 characters. Recorded in the change history.", reasonInvalid: "Enter a reason of 1–200 characters without control characters.",
+  secretHelp: "Write-only. The current value is never shown.", secretRequired: "Enter the new secret value.",
+  durationHelp: "Go duration such as 24h or 90m.", urlHelp: "An http or https address, or empty.",
+  length: "Length {range}",
+  confirmSave: "Apply this value on every replica?", confirmReset: "Remove the console value? The environment value or default applies again.",
+  confirm: "Confirm", back: "Back", saving: "Saving…", saved: "Saved.", resetDone: "Console value removed.",
+  conflict: "Someone changed this setting meanwhile. The current value was reloaded and your input kept; review it and save again.",
+  secretLocked: "Secrets cannot be edited until IM_SETTINGS_KEY is set on the server.",
+  notEditable: "This setting cannot be edited here.", noReset: "No console value to reset.",
+  noSettings: "No runtime settings are available.",
+  setting: "Setting", oldValue: "Old value", newValue: "New value", changedBy: "Changed by", changedAt: "Time",
+  unset: "(unset)", more: "Load more", noChanges: "No changes have been recorded.",
+};
+export type Key = keyof typeof en;
+
+const zh: Record<Key, string> = {
+  title: "运营控制台", skip: "跳到主要内容", timeZone: "时区", language: "语言", menu: "菜单", closeMenu: "关闭菜单",
+  signInTitle: "员工登录", signInHelp: "请使用所在租户的管理员账号登录。",
+  tenant: "租户标识", login: "账号", password: "密码", signIn: "登录", signOut: "退出登录",
+  signInFailed: "登录失败，请检查租户、账号和密码。", sessionExpired: "会话已结束，请重新登录。",
+  operator: "平台运营", tenantAdmin: "租户管理员",
+  navLive: "实时看板", navOverview: "平台总览", navSettings: "运行时设置", navHistory: "变更记录",
+  noAccess: "无权访问", noAccessBody: "运营控制台仅向管理员开放。请联系所在租户的管理员。",
+  loading: "加载中…", loadFailed: "加载失败。", retry: "重试", updatedAt: "更新于 {time}",
+  staleSince: "当前显示 {time} 的数据，此后更新失败，每 5 秒重试。",
+  realtimeUnavailable: "实时数据不可用：在线用户和消息速率需要 Redis。",
+  partial: "部分数据：有副本未响应，用户数可能偏低。",
+  pickTenant: "显示的租户", defaultQueue: "默认队列",
+  "setting:realtime.max_user_connections": "每个用户的最大连接数", "setting:realtime.command_rate": "每个连接每秒命令数", "setting:realtime.command_burst": "每个连接的命令突发上限", "setting:realtime.handshakes_per_minute": "每个地址每分钟握手次数", "setting:visitor.ip_capture": "记录访客 IP 和位置", "setting:geoip.sources": "GeoIP 下载数据源", "setting:geoip.update_interval": "GeoIP 更新间隔", "setting:geoip.maxmind_account_id": "MaxMind 账号 ID", "setting:geoip.maxmind_license_key": "MaxMind 许可证密钥", "setting:geoip.ip2location_token": "IP2Location 下载令牌", "setting:geoip.url.geolite2": "GeoLite2 镜像地址", "setting:geoip.url.ip2location": "IP2Location 镜像地址", "setting:geoip.url.dbip": "DB-IP 镜像地址", "setting:geoip.url.ip2region_v4": "ip2region IPv4 镜像地址", "setting:geoip.url.ip2region_v6": "ip2region IPv6 镜像地址", "setting:metrics.tenant_labels": "按租户统计连接指标", allTenants: "全部租户", ownTenant: "本租户", show: "显示",
+  conversations: "会话", waiting: "排队中", active: "处理中", oldestWait: "最长等待", averageWait: "平均等待",
+  averageActive: "处理中平均时长", last24h: "最近 24 小时", opened: "新建", closed: "已关闭",
+  averageDuration: "平均时长", averageFirstResponse: "平均首次响应", breaches: "首次响应超时",
+  agents: "坐席", enabled: "已启用", connected: "已连接", accepting: "接待中", load: "负载",
+  loadDetail: "{capacity} 个容量中占用 {active} 个", queues: "队列", queue: "队列", noQueues: "没有队列有未结束的会话。",
+  agent: "坐席", capacity: "容量", yes: "是", no: "否", noAgents: "没有已启用的坐席。",
+  noConversations: "暂无会话。", allTenantsLists: "队列和坐席列表仅在选择单个租户时显示。",
+  users: "用户", connections: "连接数", online: "在线用户", roleAgents: "坐席", roleCustomers: "客户",
+  roleMerchants: "商家", roleGuests: "访客",
+  messages: "消息", perSecond: "每秒消息数", perSecondDetail: "最近 10 秒的平均值",
+  last60m: "每分钟，最近 60 分钟", last24hSeries: "每小时，最近 24 小时",
+  chartSummary: "共 {total} 条消息；峰值 {peak} 条，出现在 {time}。", chartEmpty: "此期间没有消息。",
+  showData: "显示数据表", time: "时间", count: "消息数",
+  totals: "合计", tenants: "租户", messagesLastHour: "最近一小时消息", agentsConnected: "已连接坐席",
+  filterSlug: "按标识前缀筛选", filter: "筛选", clearFilter: "清除", noTenants: "没有匹配的租户。",
+  replicas: "副本", replica: "副本", noReplicas: "没有副本响应。",
+  dependencies: "依赖服务", up: "正常", down: "故障", outbox: "发件箱", pending: "待处理", oldest: "最久",
+  geoip: "GeoIP 数据源", feed: "数据源", kind: "类型", loaded: "已加载", notLoaded: "未加载", updated: "更新",
+  checked: "检查", never: "从未", noFeeds: "未配置 GeoIP 数据源。",
+  settingsHelp: "修改将在 5 秒内应用到所有副本。控制台的值优先于环境变量。",
+  source_console: "控制台", source_environment: "环境变量", source_default: "默认值",
+  group_realtime: "实时连接", group_visitor: "访客", group_geoip: "GeoIP", group_metrics: "监控指标",
+  limits: "限制", configured: "已配置", notConfigured: "未配置", empty: "（空）", on: "开启", off: "关闭",
+  edit: "编辑", cancel: "取消", save: "保存", reset: "重置", value: "新值", reason: "原因",
+  reasonHelp: "1–200 个字符，会记录在变更记录中。", reasonInvalid: "请输入 1–200 个字符的原因，不能包含控制字符。",
+  secretHelp: "只写字段，当前值不会显示。", secretRequired: "请输入新的密钥值。",
+  durationHelp: "Go 时长格式，例如 24h 或 90m。", urlHelp: "http 或 https 地址，也可以留空。",
+  length: "长度 {range}",
+  confirmSave: "要在所有副本上应用此值吗？", confirmReset: "要移除控制台的值吗？将恢复使用环境变量或默认值。",
+  confirm: "确认", back: "返回", saving: "保存中…", saved: "已保存。", resetDone: "已移除控制台的值。",
+  conflict: "此设置已被他人修改。已重新加载当前值并保留了你的输入，请核对后再次保存。",
+  secretLocked: "服务器未设置 IM_SETTINGS_KEY，暂时无法编辑密钥。",
+  notEditable: "此设置不能在这里编辑。", noReset: "没有可重置的控制台值。",
+  noSettings: "没有可用的运行时设置。",
+  setting: "设置", oldValue: "原值", newValue: "新值", changedBy: "修改人", changedAt: "时间",
+  unset: "（未设置）", more: "加载更多", noChanges: "暂无变更记录。",
+};
+
+const ms: Record<Key, string> = {
+  title: "Konsol operasi", skip: "Langkau ke kandungan", timeZone: "Zon waktu", language: "Bahasa", menu: "Menu", closeMenu: "Tutup menu",
+  signInTitle: "Log masuk staf", signInHelp: "Log masuk dengan akaun pentadbir penyewa anda.",
+  tenant: "Penyewa", login: "Akaun", password: "Kata laluan", signIn: "Log masuk", signOut: "Log keluar",
+  signInFailed: "Log masuk gagal. Semak penyewa, akaun dan kata laluan.", sessionExpired: "Sesi anda telah tamat. Sila log masuk semula.",
+  operator: "Pengendali platform", tenantAdmin: "Pentadbir penyewa",
+  navLive: "Papan pemuka langsung", navOverview: "Gambaran keseluruhan platform", navSettings: "Tetapan masa jalan", navHistory: "Sejarah perubahan",
+  noAccess: "Tiada akses", noAccessBody: "Konsol operasi hanya tersedia untuk pentadbir. Minta akses daripada pentadbir penyewa anda.",
+  loading: "Memuatkan…", loadFailed: "Gagal dimuatkan.", retry: "Cuba lagi", updatedAt: "Dikemas kini {time}",
+  staleSince: "Memaparkan data daripada {time}. Kemas kini gagal sejak itu; mencuba semula setiap 5 saat.",
+  realtimeUnavailable: "Masa nyata tidak tersedia: pengguna dalam talian dan kadar mesej memerlukan Redis.",
+  partial: "Separa: sesetengah replika tidak menjawab, jadi bilangan pengguna mungkin rendah.",
+  pickTenant: "Penyewa dipaparkan", defaultQueue: "Giliran lalai",
+  "setting:realtime.max_user_connections": "Sambungan setiap pengguna", "setting:realtime.command_rate": "Arahan sesaat setiap sambungan", "setting:realtime.command_burst": "Letusan arahan setiap sambungan", "setting:realtime.handshakes_per_minute": "Jabat tangan seminit setiap alamat", "setting:visitor.ip_capture": "Rekod IP dan lokasi pelawat", "setting:geoip.sources": "Sumber muat turun GeoIP", "setting:geoip.update_interval": "Selang kemas kini GeoIP", "setting:geoip.maxmind_account_id": "ID akaun MaxMind", "setting:geoip.maxmind_license_key": "Kunci lesen MaxMind", "setting:geoip.ip2location_token": "Token muat turun IP2Location", "setting:geoip.url.geolite2": "URL cermin GeoLite2", "setting:geoip.url.ip2location": "URL cermin IP2Location", "setting:geoip.url.dbip": "URL cermin DB-IP", "setting:geoip.url.ip2region_v4": "URL cermin ip2region IPv4", "setting:geoip.url.ip2region_v6": "URL cermin ip2region IPv6", "setting:metrics.tenant_labels": "Metrik sambungan setiap penyewa", allTenants: "Semua penyewa", ownTenant: "Penyewa sendiri", show: "Papar",
+  conversations: "Perbualan", waiting: "Menunggu", active: "Aktif", oldestWait: "Menunggu paling lama", averageWait: "Purata menunggu",
+  averageActive: "Purata tempoh aktif", last24h: "24 jam lepas", opened: "Dibuka", closed: "Ditutup",
+  averageDuration: "Purata tempoh", averageFirstResponse: "Purata respons pertama", breaches: "Pelanggaran respons pertama",
+  agents: "Ejen", enabled: "Didayakan", connected: "Bersambung", accepting: "Menerima", load: "Beban",
+  loadDetail: "{active} daripada {capacity} slot", queues: "Giliran", queue: "Giliran", noQueues: "Tiada giliran dengan perbualan terbuka.",
+  agent: "Ejen", capacity: "Kapasiti", yes: "Ya", no: "Tidak", noAgents: "Tiada ejen yang didayakan.",
+  noConversations: "Belum ada perbualan.", allTenantsLists: "Senarai giliran dan ejen dipaparkan untuk satu penyewa sahaja.",
+  users: "Pengguna", connections: "Sambungan", online: "Pengguna dalam talian", roleAgents: "Ejen", roleCustomers: "Pelanggan",
+  roleMerchants: "Peniaga", roleGuests: "Tetamu",
+  messages: "Mesej", perSecond: "Mesej sesaat", perSecondDetail: "Purata 10 saat terakhir",
+  last60m: "Seminit, 60 minit terakhir", last24hSeries: "Sejam, 24 jam terakhir",
+  chartSummary: "Jumlah {total} mesej; puncak {peak} pada {time}.", chartEmpty: "Tiada mesej dalam tempoh ini.",
+  showData: "Papar jadual data", time: "Masa", count: "Mesej",
+  totals: "Jumlah", tenants: "Penyewa", messagesLastHour: "Mesej sejam lepas", agentsConnected: "Ejen bersambung",
+  filterSlug: "Tapis mengikut awalan slug", filter: "Tapis", clearFilter: "Kosongkan", noTenants: "Tiada penyewa yang sepadan.",
+  replicas: "Replika", replica: "Replika", noReplicas: "Tiada replika yang menjawab.",
+  dependencies: "Kebergantungan", up: "Berfungsi", down: "Gagal", outbox: "Peti keluar", pending: "Belum selesai", oldest: "Paling lama",
+  geoip: "Suapan GeoIP", feed: "Suapan", kind: "Jenis", loaded: "Dimuatkan", notLoaded: "Tidak dimuatkan", updated: "Dikemas kini",
+  checked: "Disemak", never: "Tidak pernah", noFeeds: "Tiada suapan GeoIP dikonfigurasikan.",
+  settingsHelp: "Perubahan digunakan pada setiap replika dalam 5 saat. Nilai konsol mengatasi nilai persekitaran.",
+  source_console: "Konsol", source_environment: "Persekitaran", source_default: "Lalai",
+  group_realtime: "Masa nyata", group_visitor: "Pelawat", group_geoip: "GeoIP", group_metrics: "Metrik",
+  limits: "Had", configured: "Dikonfigurasikan", notConfigured: "Tidak dikonfigurasikan", empty: "(kosong)", on: "Hidup", off: "Mati",
+  edit: "Sunting", cancel: "Batal", save: "Simpan", reset: "Set semula", value: "Nilai baharu", reason: "Sebab",
+  reasonHelp: "1–200 aksara. Direkodkan dalam sejarah perubahan.", reasonInvalid: "Masukkan sebab sepanjang 1–200 aksara tanpa aksara kawalan.",
+  secretHelp: "Tulis sahaja. Nilai semasa tidak pernah dipaparkan.", secretRequired: "Masukkan nilai rahsia baharu.",
+  durationHelp: "Tempoh format Go seperti 24h atau 90m.", urlHelp: "Alamat http atau https, atau kosong.",
+  length: "Panjang {range}",
+  confirmSave: "Gunakan nilai ini pada setiap replika?", confirmReset: "Buang nilai konsol? Nilai persekitaran atau nilai lalai akan digunakan semula.",
+  confirm: "Sahkan", back: "Kembali", saving: "Menyimpan…", saved: "Disimpan.", resetDone: "Nilai konsol telah dibuang.",
+  conflict: "Seseorang telah menukar tetapan ini. Nilai semasa telah dimuat semula dan input anda dikekalkan; semak dan simpan semula.",
+  secretLocked: "Rahsia tidak boleh disunting sehingga IM_SETTINGS_KEY ditetapkan pada pelayan.",
+  notEditable: "Tetapan ini tidak boleh disunting di sini.", noReset: "Tiada nilai konsol untuk diset semula.",
+  noSettings: "Tiada tetapan masa jalan tersedia.",
+  setting: "Tetapan", oldValue: "Nilai lama", newValue: "Nilai baharu", changedBy: "Diubah oleh", changedAt: "Masa",
+  unset: "(tidak ditetapkan)", more: "Muat lagi", noChanges: "Tiada perubahan direkodkan.",
+};
+
+const strings: Record<Locale, Record<Key, string>> = { "en-US": en, "zh-CN": zh, "ms-MY": ms };
+
+let current: Locale = "en-US";
+const listeners: (() => void)[] = [];
+
+export const locale = () => current;
+export function setLocale(next: Locale) {
+  current = next;
+  document.documentElement.lang = next;
+  for (const listener of listeners) listener();
+}
+export const onLocale = (listener: () => void) => listeners.push(listener);
+
+/** Chooses the remembered language, then the closest browser language. */
+export function initialLocale(): Locale {
+  try {
+    const saved = localStorage.getItem("console.language");
+    if (saved && saved in strings) return saved as Locale;
+  } catch { /* storage unavailable */ }
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const lower = tag.toLowerCase();
+    if (lower.startsWith("zh")) return "zh-CN";
+    if (lower.startsWith("ms")) return "ms-MY";
+    if (lower.startsWith("en")) return "en-US";
+  }
+  return "en-US";
+}
+
+export function t(key: Key, values: Record<string, string | number> = {}) {
+  return strings[current][key].replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
+}
+/** Translates a server-provided key such as a settings group, falling back to the raw text. */
+export function tOr(key: string, fallback: string) {
+  return key in en ? t(key as Key) : fallback;
+}
+
+export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+export const num = (value: number, digits = 0) => new Intl.NumberFormat(current, { maximumFractionDigits: digits }).format(value);
+export const percent = (value: number) => new Intl.NumberFormat(current, { style: "percent", maximumFractionDigits: 0 }).format(value);
+
+/** Formats whole seconds with up to two units, e.g. "13 min 50 sec". */
+export function duration(seconds: number) {
+  const total = Math.max(0, Math.round(seconds));
+  const unit = (value: number, name: string) => new Intl.NumberFormat(current, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const parts: [number, string][] = [[Math.floor(total / 86400), "day"], [Math.floor(total / 3600) % 24, "hour"], [Math.floor(total / 60) % 60, "minute"], [total % 60, "second"]];
+  const first = parts.findIndex(([value]) => value > 0);
+  if (first < 0) return unit(0, "second");
+  return parts.slice(first, first + 2).filter(([value]) => value > 0).map(([value, name]) => unit(value, name)).join(" ");
+}
+
+export const dateTime = (iso: string) => new Intl.DateTimeFormat(current, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(iso));
+export const clock = (iso: string | Date, seconds = true) =>
+  new Intl.DateTimeFormat(current, { hour: "2-digit", minute: "2-digit", second: seconds ? "2-digit" : undefined }).format(new Date(iso));
+export const shortDateTime = (iso: string) => new Intl.DateTimeFormat(current, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+
+export function relative(iso: string | undefined) {
+  if (!iso) return t("never");
+  const seconds = (new Date(iso).getTime() - Date.now()) / 1000;
+  const format = new Intl.RelativeTimeFormat(current, { numeric: "auto" });
+  const steps: [number, Intl.RelativeTimeFormatUnit][] = [[60, "second"], [3600, "minute"], [86400, "hour"], [Infinity, "day"]];
+  const divisors: Record<string, number> = { second: 1, minute: 60, hour: 3600, day: 86400 };
+  const [, unit] = steps.find(([limit]) => Math.abs(seconds) < limit)!;
+  return format.format(Math.round(seconds / divisors[unit]), unit);
+}
+
+type Child = Node | string | null | undefined | false;
+/** Creates an element; attributes starting with "on" are ignored to keep handlers explicit. */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string | number | boolean | undefined> = {}, ...children: Child[]) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attrs)) {
+    if (value === undefined || value === false) continue;
+    if (name === "class") element.className = String(value);
+    else element.setAttribute(name, value === true ? "" : String(value));
+  }
+  element.append(...children.filter((child): child is Node | string => !!child));
+  return element;
+}
+
+export function section(title: string, ...children: Child[]) {
+  const id = "s-" + Math.random().toString(36).slice(2, 9);
+  return h("section", { class: "panel", "aria-labelledby": id }, h("h2", { id }, title), ...children);
+}
+
+export function figure(label: string, value: string, detail?: string, tone?: "warn" | "bad") {
+  return h("div", { class: "figure" + (tone ? " " + tone : "") }, h("span", { class: "figure-label" }, label), h("strong", {}, value), detail && h("small", {}, detail));
+}
+
+export interface Column<T> { label: string; value: (row: T) => Node | string; numeric?: boolean; primary?: boolean }
+/**
+ * Renders a table inside a labelled scroll container. On phones the CSS turns
+ * each row into a card and uses data-label for the field names.
+ */
+export function table<T>(label: string, columns: Column<T>[], rows: T[]) {
+  const head = h("tr", {}, ...columns.map(column => h("th", { scope: "col", class: column.numeric ? "num" : undefined }, column.label)));
+  const body = rows.map(row => h("tr", {}, ...columns.map(column => {
+    const cell = h(column.primary ? "th" : "td", { "data-label": column.label, class: [column.numeric && "num", column.primary && "primary"].filter(Boolean).join(" ") || undefined }, column.value(row));
+    if (column.primary) cell.setAttribute("scope", "row");
+    return cell;
+  })));
+  return h("div", { class: "table-scroll", role: "region", "aria-label": label, tabindex: 0 },
+    h("table", { class: "cards" }, h("caption", { class: "sr-only" }, label), h("thead", {}, head), h("tbody", {}, ...body)));
+}
+
+export const notice = (text: string, tone: "info" | "warn" | "bad" = "info") => h("p", { class: "notice " + tone, role: tone === "bad" ? "alert" : "status" }, text);
+export const badge = (text: string, tone = "") => h("span", { class: "badge " + tone }, text);
+export const status = (ok: boolean, yes: string, no: string) => h("span", { class: "state " + (ok ? "ok" : "bad") }, ok ? yes : no);
+
+export function errorText(cause: unknown) {
+  return cause instanceof APIError ? cause.message : cause instanceof Error ? cause.message : t("loadFailed");
+}
+
+/** A console view: `load` fetches and renders, `render` redraws cached data after a language change. */
+export interface View { element: HTMLElement; load(): Promise<void>; render(): void; poll: boolean }
+
+/** Tracks the last successful load so a failed poll keeps old data with a "stale since" note. */
+export class Freshness {
+  updated?: Date;
+  failed = false;
+  error = "";
+  ok() { this.updated = new Date(); this.failed = false; this.error = ""; }
+  fail(cause: unknown) { this.failed = true; this.error = errorText(cause); }
+  line(hasData: boolean) {
+    if (this.failed && hasData && this.updated) return notice(t("staleSince", { time: clock(this.updated) }), "warn");
+    if (this.failed) return h("div", { class: "notice bad", role: "alert" }, t("loadFailed") + " " + this.error);
+    if (this.updated) return h("p", { class: "updated", role: "status" }, t("updatedAt", { time: clock(this.updated) }));
+    return h("p", { class: "updated", role: "status", "aria-busy": "true" }, t("loading"));
+  }
+}
+
+export const skeleton = (count = 4) => h("div", { class: "grid", "aria-hidden": "true" }, ...Array.from({ length: count }, () => h("div", { class: "figure skeleton" })));

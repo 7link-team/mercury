@@ -36,7 +36,7 @@ type GeoLocator interface {
 func (s *Service) ConfigureGeoIP(locator GeoLocator) { s.geo = locator }
 
 // ConfigureVisitorIP controls whether client IP addresses and locations are stored.
-func (s *Service) ConfigureVisitorIP(enabled bool) { s.visitorIPOff = !enabled }
+func (s *Service) ConfigureVisitorIP(enabled bool) { s.visitorIPOff.Store(!enabled) }
 
 // ContextItem is the product, order, or service a requester asks about.
 type ContextItem struct {
@@ -192,7 +192,7 @@ func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, c
 	meta, _ := ctx.Value(requestMetaKey{}).(requestMeta)
 	var ip, country, region, city, sources string
 	checked := 0
-	if !s.visitorIPOff {
+	if !s.visitorIPOff.Load() {
 		if address, err := netip.ParseAddr(s.clientAddresses.source(meta.remote, meta.forwarded)); err == nil {
 			ip = address.String()
 			if s.geo != nil {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -37,7 +38,8 @@ type Service struct {
 	requesterPolicies map[string]requesterPolicy
 	platformLinks     map[string]platformLink
 	geo               GeoLocator
-	visitorIPOff      bool
+	visitorIPOff      atomic.Bool
+	console           consoleState
 	status            RealtimeStatus
 	ids               interface{ Next() (int64, error) }
 }
@@ -84,6 +86,8 @@ type SessionInfo struct {
 	QueueID string `json:"queue_id,omitempty"`
 	// Tenant identifies the support organization of the session.
 	Tenant SessionTenant `json:"tenant"`
+	// Operator marks administrators of the platform operator tenant.
+	Operator bool `json:"operator,omitempty"`
 }
 
 // SessionTenant names the tenant of a session.

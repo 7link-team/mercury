@@ -119,6 +119,26 @@ func (u *Updater) writeState(feed Feed, state feedState) error {
 	return os.Rename(temp, u.statePath(feed))
 }
 
+// FeedStatus is what an updater knows about one feed.
+type FeedStatus struct {
+	Feed      string
+	Kind      Kind
+	Loaded    bool
+	UpdatedAt time.Time
+	CheckedAt time.Time
+}
+
+// Status reports each feed's stored copy and last check.
+func (u *Updater) Status() []FeedStatus {
+	statuses := make([]FeedStatus, 0, len(u.Feeds))
+	for _, feed := range u.Feeds {
+		state := u.readState(feed)
+		statuses = append(statuses, FeedStatus{Feed: feed.Name, Kind: feed.Kind, Loaded: u.Resolver.Loaded(feed.Name),
+			UpdatedAt: state.UpdatedAt, CheckedAt: state.CheckedAt})
+	}
+	return statuses
+}
+
 // Load installs the stored copy of every feed so lookups work before the first
 // check finishes, including when the download sites are unreachable.
 func (u *Updater) Load() error {

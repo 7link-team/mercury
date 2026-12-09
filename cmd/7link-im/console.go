@@ -1,0 +1,117 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"sevenlink.im/internal/geoip"
+	"sevenlink.im/internal/realtime"
+	runtimesettings "sevenlink.im/internal/settings"
+	"sevenlink.im/internal/support"
+)
+
+var operatorSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// operatorTenant reads IM_OPERATOR_TENANT, the tenant whose administrators
+// operate the platform. Empty turns the operator role off.
+func operatorTenant() (string, error) {
+	slug := os.Getenv("IM_OPERATOR_TENANT")
+	if slug != "" && !operatorSlug.MatchString(slug) {
+		return "", fmt.Errorf("IM_OPERATOR_TENANT must be a tenant slug")
+	}
+	return slug, nil
+}
+
+// tenantLabelsEnv reads IM_METRICS_TENANT_LABELS.
+func tenantLabelsEnv() (bool, error) {
+	switch os.Getenv("IM_METRICS_TENANT_LABELS") {
+	case "", "off":
+		return false, nil
+	case "on":
+		return true, nil
+	}
+	return false, fmt.Errorf("IM_METRICS_TENANT_LABELS must be on or off")
+}
+
+// baseline is the configuration from the environment. Console values replace
+// parts of it while the server runs; removing a console value restores it.
+type baseline struct {
+	limits       realtime.Limits
+	visitorIP    bool
+	geo          geoip.Config
+	geoInterval  time.Duration
+	tenantLabels bool
+}
+
+// runtimeTargets are the components that take runtime settings.
+type runtimeTargets struct {
+	broker       *realtime.Broker
+	chat         *support.Service
+	geo          *geoManager
+	tenantLabels *atomic.Bool
+	logger       *slog.Logger
+}
+
+func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
+	if t.broker != nil {
+		t.broker.SetLimits(realtime.Limits{
+			MaxUserConnections:  values.Int("realtime.max_user_connections", base.limits.MaxUserConnections),
+			CommandRate:         values.Float("realtime.command_rate", base.limits.CommandRate),
+			CommandBurst:        values.Int("realtime.command_burst", base.limits.CommandBurst),
+			HandshakesPerMinute: values.Int("realtime.handshakes_per_minute", base.limits.HandshakesPerMinute),
+		})
+	}
+	t.chat.ConfigureVisitorIP(values.Bool("visitor.ip_capture", base.visitorIP))
+	if t.tenantLabels != nil {
+		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
+	}
+	if t.geo != nil {
+		config, interval := geoSettings(base, values)
+		if err := t.geo.Apply(config, interval); err != nil {
+			t.logger.Error("apply GeoIP settings", "error", err)
+		}
+	}
+}
+
+// geoSettings overlays console values on the environment's GeoIP settings.
+func geoSettings(base baseline, values runtimesettings.Values) (geoip.Config, time.Duration) {
+	config := geoip.Config{
+		Sources:           base.geo.Sources,
+		MaxMindAccountID:  values.String("geoip.maxmind_account_id", base.geo.MaxMindAccountID),
+		MaxMindLicenseKey: values.String("geoip.maxmind_license_key", base.geo.MaxMindLicenseKey),
+		IP2LocationToken:  values.String("geoip.ip2location_token", base.geo.IP2LocationToken),
+		URLs:              map[string]string{},
+	}
+	if values.Has("geoip.sources") {
+		config.Sources = nil
+		for _, source := range values.Strings("geoip.sources", nil) {
+			config.Sources = append(config.Sources, geoip.Kind(source))
+		}
+	}
+	for feed, url := range base.geo.URLs {
+		config.URLs[feed] = url
+	}
+	for _, name := range []string{"geolite2", "ip2location", "dbip", "ip2region_v4", "ip2region_v6"} {
+		setting := "geoip.url." + name
+		if values.Has(setting) {
+			feed := strings.ReplaceAll(name, "_", "-")
+			if url := values.String(setting, ""); url != "" {
+				config.URLs[feed] = url
+			} else {
+				delete(config.URLs, feed)
+			}
+		}
+	}
+	interval := base.geoInterval
+	if value := values.String("geoip.update_interval", ""); value != "" {
+		if parsed, err := time.ParseDuration(value); err == nil {
+			interval = parsed
+		}
+	}
+	return config, interval
+}

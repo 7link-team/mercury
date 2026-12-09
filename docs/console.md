@@ -1,0 +1,189 @@
+# Operations console
+
+[简体中文](console.zh-CN.md)
+
+A production web console at `/console.html`. It serves two kinds of users:
+
+- **Platform operators**: administrators of the tenant named by `IM_OPERATOR_TENANT`. They see every tenant, service health and GeoIP status, and they edit runtime settings with an audit trail.
+- **Tenant administrators**: they see their own tenant's live dashboard.
+
+The existing date-range operations report stays in the workbench. The console shows live state and rolling 24-hour figures.
+
+## Scope
+
+- **Live dashboard** for one tenant. Operators can pick any tenant or "All tenants".
+  - **Conversations:**
+    - waiting and active, plus waiting and active per queue;
+    - oldest and average wait of waiting conversations;
+    - average age of active conversations;
+    - in the last 24 hours: opened, closed, average duration, average first response, and first-response breaches.
+  - **Agents:**
+    - enabled, connected (realtime presence), and accepting (routing presence);
+    - load, meaning active conversations against total capacity;
+    - a table of up to 200 agents, busiest first.
+  - **Users:** connections and online users by role.
+  - **Messages:** per second over the last 10 seconds, a 60-point per-minute series, and a 24-point hourly series.
+  - The page polls every 5 seconds while visible.
+- **Platform overview** (operators only):
+  - totals across all tenants;
+  - a table of up to 100 tenants, most active first, filterable by slug;
+  - replicas with their connections and users;
+  - dependency probes;
+  - the outbox's pending count and oldest age;
+  - each GeoIP feed's loaded state and last update.
+- **Runtime settings** (operators only):
+  - The settings in the catalog below can be viewed and changed.
+  - Changes apply to every replica within 5 seconds, without a restart.
+  - Each change records the old value, new value, operator, time and reason.
+  - Secret values are write-only.
+- **Excluded:**
+  - editing tenants, staff or queues (the workbench does this);
+  - settings that need a restart (database, Redis, S3, listen addresses, `IM_OPERATOR_TENANT`, `IM_SETTINGS_KEY`);
+  - long-term metric storage (Prometheus and Grafana keep it);
+  - alert rules.
+
+## Roles
+
+| Role | How it is granted | Console access |
+|---|---|---|
+| Platform operator | Admin staff of the tenant whose slug equals `IM_OPERATOR_TENANT` | All views; any tenant; settings and audit |
+| Tenant admin | Admin staff of any other tenant | The live dashboard of their own tenant |
+| Other staff and requesters | — | Refused (403); the page shows "No access" |
+
+`GET /v1/session` adds `"operator": true` for operators. `IM_OPERATOR_TENANT` is deployment configuration only, so a console user cannot grant themselves operator rights.
+
+## API
+
+All endpoints need a staff bearer token. Times are UTC RFC 3339. Durations are seconds.
+
+### `GET /v1/console/live?tenant=<slug>`
+
+- Tenant admins may omit `tenant` or pass their own slug.
+- Operators may pass any slug, or `*` for all tenants. They default to their own tenant.
+
+```json
+{
+  "tenant": {"slug": "platform", "name": "Platform Support"},
+  "generated_at": "2026-12-09T08:00:00Z",
+  "conversations": {
+    "waiting": 3, "active": 12, "oldest_wait_seconds": 140, "average_wait_seconds": 61,
+    "average_active_seconds": 830,
+    "last_24h": {"opened": 240, "closed": 221, "average_duration_seconds": 512,
+      "average_first_response_seconds": 38, "first_response_breaches": 4},
+    "queues": [{"id": "1", "name": "用户咨询", "waiting": 2, "active": 9}]
+  },
+  "agents": {
+    "enabled": 8, "connected": 6, "accepting": 5, "active_conversations": 12, "capacity": 50,
+    "list": [{"id": "9", "login": "agent1", "connected": true, "accepting": true, "active": 4, "capacity": 10}]
+  },
+  "users": {"connections": 31, "online": 27, "agents": 6, "customers": 15, "merchants": 2, "guests": 4},
+  "messages": {
+    "per_second": 1.7,
+    "per_minute": [{"at": "2026-12-09T07:01:00Z", "count": 95}],
+    "per_hour": [{"at": "2026-12-08T09:00:00Z", "count": 4210}]
+  }
+}
+```
+
+- For `*`, `tenant` is `{"slug": "*", "name": ""}`, the queue and agent lists are empty (`[]`), and the other figures cover every tenant.
+- Conversations without a queue are counted in a queue row with an empty `id` (the page shows "Default queue").
+- `users` comes from the cross-replica survey and is absent without Redis. It also has `replicas` (replicas that answered) and `truncated` (more than 10,000 online users; roles were counted for the 10,000 with the most connections).
+- In `messages`, the series run oldest first and minutes without messages count 0.
+
+### `GET /v1/console/overview` (operators)
+
+```json
+{
+  "generated_at": "…",
+  "totals": {"tenants": 42, "waiting": 9, "active": 80, "connections": 400, "online": 350, "messages_per_second": 6.2},
+  "tenants": [{"slug": "shop-7", "name": "Kedai 7", "waiting": 2, "active": 7, "agents_connected": 3, "online": 40, "messages_last_hour": 820}],
+  "replicas": [{"name": "im-a", "connections": 210, "users": 180}],
+  "dependencies": [{"name": "mysql", "up": true}],
+  "outbox": {"pending": 0, "oldest_seconds": 0},
+  "geoip": [{"feed": "dbip", "kind": "dbip", "loaded": true, "updated_at": "…", "checked_at": "…"}]
+}
+```
+
+- `realtime` is false when the survey failed; connection figures are then 0.
+- A dependency that is down has `error` set to `timeout` or `unavailable`. MySQL is always probed.
+- `?q=` filters tenants by a slug prefix.
+- The tenant list is sorted by waiting + active, then by messages in the last hour, and has at most 100 rows.
+
+### Settings (operators)
+
+- `GET /v1/console/settings` returns, for each setting in the catalog:
+  - `name`, `type`, `group`, `secret`, `value`, `configured`, `source` (`console`, `environment`, or `default`), `revision`, `limits`, `env`, `applies`, and `editable`;
+  - `value` is the value in effect. A secret has `null` instead; `configured` tells whether it is set. Durations are Go strings such as `"24h0m0s"`.
+  - `limits` may have `min` and `max` (numbers; seconds for durations), `min_length` and `max_length` (characters), `values` (list choices), and `pattern`.
+  - `revision` is the ID of the setting's most recent change, or `"0"`. IDs from different replicas are not strictly ordered, so "most recent" is decided by `changed_at`, then by ID.
+- `PUT /v1/console/settings/{name}` takes `{"value": …, "revision": "<revision from GET>", "reason": "…"}`.
+  - If the revision is stale it returns 409.
+  - An invalid value or a missing reason returns 422. An unknown name returns 404.
+  - Success returns `{"completed": true}`.
+  - A secret returns 409 when `IM_SETTINGS_KEY` is unset.
+- `DELETE /v1/console/settings/{name}?revision=…&reason=…` removes the console value. The environment value or the default applies again. Resetting a setting that has no console value returns 409.
+- `GET /v1/console/settings/changes?after=<id>` lists changes, newest first (by `changed_at`, then ID), 50 per page. `after` is the last ID of the previous page. Each entry has `{id, name, old_value, new_value, reason, changed_at, changed_by, changed_by_login}`. Secret values show as `"***"`.
+
+## Applying settings
+
+Every replica checks `runtime_setting_changes` every 5 seconds (row count and latest ID). When it changed, the replica reads all console values and applies them over its environment configuration, then logs `runtime settings applied` with the names of the console values.
+
+- Realtime limits replace the broker's limits atomically. New connections and the next handshake use them; open connections keep the command rate they started with.
+- `visitor.ip_capture` switches IP capture for the next conversation.
+- GeoIP settings restart the updater only when the resulting configuration changed. Loaded databases stay in use during the restart. With no sources, only stored copies are loaded.
+- `metrics.tenant_labels` is read at each scrape.
+- A stored value that no longer passes validation, or a secret that cannot be opened with the current key, is skipped and logged as an error; the replica keeps its environment value for that setting.
+
+## Settings catalog
+
+| Name | Type | Limits | Environment | Applies to |
+|---|---|---|---|---|
+| `realtime.max_user_connections` | integer | 1–1000 | `IM_REALTIME_MAX_USER_CONNECTIONS` | New connections |
+| `realtime.command_rate` | number | 0.1–1000 | `IM_REALTIME_COMMAND_RATE` | New connections |
+| `realtime.command_burst` | integer | 1–10000 | `IM_REALTIME_COMMAND_BURST` | New connections |
+| `realtime.handshakes_per_minute` | integer | 1–100000 | `IM_REALTIME_HANDSHAKES_PER_MINUTE` | Next handshake |
+| `visitor.ip_capture` | boolean | — | `IM_VISITOR_IP` | New conversations |
+| `geoip.sources` | list | `geolite2`, `ip2location`, `dbip`, `ip2region` | `IM_GEOIP_SOURCES` | Updater restarts |
+| `geoip.update_interval` | duration | 1h–744h | `IM_GEOIP_UPDATE_INTERVAL` | Updater restarts |
+| `geoip.maxmind_account_id` | text | 1–20 digits | `IM_GEOIP_MAXMIND_ACCOUNT_ID` | Updater restarts |
+| `geoip.maxmind_license_key` | secret | 1–64 characters | `IM_GEOIP_MAXMIND_LICENSE_KEY` | Updater restarts |
+| `geoip.ip2location_token` | secret | 1–128 characters | `IM_GEOIP_IP2LOCATION_TOKEN` | Updater restarts |
+| `geoip.url.geolite2`, `.ip2location`, `.dbip`, `.ip2region_v4`, `.ip2region_v6` | URL | http or https, at most 2048 characters, or empty | `IM_GEOIP_URL_*` | Updater restarts |
+| `metrics.tenant_labels` | boolean | — | `IM_METRICS_TENANT_LABELS` | Next scrape |
+
+- Downloads still need `IM_GEOIP_DIR`, because the directory is deployment configuration.
+- Secrets are sealed with AES-256-GCM. The key comes from `IM_SETTINGS_KEY` (32 bytes, base64), and the setting name is the additional data.
+
+## Review dimensions
+
+| Dimension | Decision |
+|---|---|
+| Evidence | Existing data: `conversations` (`first_assigned_at`, `first_response_at`, `first_response_due_at`, `closed_at`, `queue_id`, `agent_id`), `actors.capacity`, `agent_presence`, the realtime presence and survey, the Monitor probes, outbox sampling, and the GeoIP feed state files. Message rates need new Redis counters, because `messages` has no time index. |
+| Scope | See Scope. |
+| Rollout | The console is served with the Web client. The operator role is off until `IM_OPERATOR_TENANT` is set. Settings start empty, so behavior is unchanged until an operator edits a setting. |
+| Workflow | Per setting: unset → console value (PUT) → changed (PUT) → unset (DELETE). A stale revision gives 409, and the page reloads the setting and keeps the operator's input. Invalid input gives 422 with the field message. |
+| Exceptions | Without Redis, `users` and the message figures are absent and the page shows "Realtime unavailable". When a survey replica times out, it is omitted and the page shows "partial". When a dependency probe fails, it shows as down. When polling fails, the last data stays with a "stale since" time. |
+| Audit | Every PUT and DELETE writes a `runtime_setting_changes` row in the same transaction: name, old and new value (secrets masked), reason, time, operator ID and login. Rows are never edited. |
+| Deletion and retention | Settings rows are physically deleted on reset. Change rows are kept indefinitely. Redis message counters expire after 2 minutes (per second), 2 hours (per minute), and 26 hours (per hour). |
+| Access control | See Roles. Tenant admins are limited to their own tenant on the server; any other `tenant` parameter returns 403. Survey results are filtered by tenant prefix. |
+| Calculations | Wait time = now − `created_at` for unassigned open conversations. Active age = now − `first_assigned_at` (or `created_at` when null) for assigned open conversations. 24-hour duration = `closed_at` − `created_at` for conversations closed in the window. First response = `first_response_at` − `created_at` for conversations created in the window that were answered. A breach is `first_response_due_at` < (`first_response_at`, else `closed_at`, else now) for conversations created in the window. Messages per second = sum of the last 10 complete seconds ÷ 10. The minute and hour series end with the current, incomplete period. Load = active ÷ capacity of enabled agents. Averages are rounded to whole seconds. |
+| Modes | Dashboard: view only. Settings: list, edit inline per row (Save and Reset with a required reason of 1–200 characters), view the change history. |
+| Field dependencies | Secret settings need `IM_SETTINGS_KEY`. GeoIP settings take effect only with `IM_GEOIP_DIR`. When `visitor.ip_capture` is off, no IP is stored and no location is looked up. |
+| State actions | Save and Reset require a reason and confirm in place. Failures show the server message next to the row. A change can be reversed by another change, and the history is kept. |
+| Validation | As in the catalog. The reason is 1–200 characters without control characters. Durations use Go syntax (`24h`, `90m`). Lists are de-duplicated and lowercased. The `tenant` query is a slug or `*`. `q` is at most 64 characters. |
+| Data model | `runtime_settings`: `name VARCHAR(64) ascii PK`, `value JSON NOT NULL` (a sealed secret is `{"sealed": "<base64>"}`), `updated_at DATETIME(6) NOT NULL`, `updated_by BIGINT NOT NULL DEFAULT 0`. `runtime_setting_changes`: `id BIGINT PK`, `name VARCHAR(64) ascii NOT NULL`, `old_value JSON NULL`, `new_value JSON NULL`, `reason VARCHAR(200) NOT NULL`, `changed_at DATETIME(6) NOT NULL`, `changed_by BIGINT NOT NULL DEFAULT 0`, `changed_by_login VARCHAR(64) NOT NULL DEFAULT ''`. |
+| Time audit | `updated_at`/`updated_by` and `changed_at`/`changed_by`. |
+| Indexes | `runtime_setting_changes (name, changed_at, id)` for the revision check and per-setting history. The primary key serves the paged list. Open conversations and the 24-hour closed figures use the new index `conversations (tenant_id, closed_at)`; the 24-hour opened figures use the existing `conversation_report (tenant_id, created_at, queue_id)`. |
+| DDL | Migration 44 creates both tables and the `closed_at` index. The down migration drops them. |
+| Localization | All console copy is in zh-CN, en-US and ms-MY. Numbers and times use `Intl` in the viewer's language. Times show the browser time zone, with the zone named in the page header. |
+| Configuration | `IM_OPERATOR_TENANT` (slug), `IM_SETTINGS_KEY` (base64 32 bytes), plus the catalog above. |
+| States | Loading skeleton, empty tenant ("No conversations yet"), no access, realtime unavailable, partial survey, stale data, and settings without a key. |
+| Core workflow impact | Message creation also increments Redis counters after commit, in the background with a 2-second timeout; a failure there is logged at debug level and never fails the message. Replayed requests (same request key) are not counted. Realtime limits and GeoIP become reconfigurable at runtime. |
+| Existing data impact | Migration 44 only adds tables and an index. Message rates start at zero after deployment. |
+| Provider dependencies | MySQL and Redis (existing). |
+| Compatibility | Compatible. Environment variables keep working as the fallback. |
+| Conflicts | Two operators editing one setting: the revision check rejects the later save. Environment values are overridden by console values, and the page shows the source so this is visible. |
+| Testability | Go: role checks, live figures from seeded conversations and agents, message counters, overview, settings validation, sealing, revisions, audit, reload callbacks, and two-replica propagation through Redis. Web: SDK endpoint tests. Browser: the operator and tenant admin views, editing a setting, and the audit entry. |
+| Acceptance traceability | Each Scope item maps to a console section and to the tests above. There are no Figma designs; the layout follows the responsive contract below. |
+| Responsive delivery | Desktop ≥1200px: a left navigation, a 4-column figure grid, and tables. Tablet 768–1199px: collapsible navigation, a 2-column grid, and tables in labeled scroll containers. Phone <768px: a navigation drawer, one column, figure cards, agent and tenant rows as cards, and settings as stacked forms. Touch targets are at least 44px. There is no page-level horizontal scroll. |
+| Precision | Live figures are point-in-time reads polled every 5 seconds. Survey counts can miss a replica that does not answer within 3 seconds. Message rates count messages created through the API, including system messages. |

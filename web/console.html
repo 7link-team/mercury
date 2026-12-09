@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Operations console</title>
+</head>
+<body>
+  <a class="skip" href="#main" id="skip">Skip to content</a>
+  <header class="console-mast">
+    <button id="nav-toggle" type="button" class="nav-toggle" aria-controls="nav" aria-expanded="false" hidden>
+      <span class="burger" aria-hidden="true"></span><span id="nav-toggle-label">Menu</span>
+    </button>
+    <span class="console-brand" id="brand">Operations console</span>
+    <span class="console-zone" id="zone"></span>
+    <div class="console-tools">
+      <label class="sr-only" for="language" id="language-label">Language</label>
+      <select id="language"></select>
+      <span class="console-who" id="who" hidden></span>
+      <button id="sign-out" type="button" class="outline" hidden>Sign out</button>
+    </div>
+  </header>
+  <div class="console-shell">
+    <nav id="nav" aria-label="Console" hidden><button id="nav-close" type="button" class="outline nav-close">Close menu</button><ul id="nav-list"></ul></nav>
+    <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+    <main id="main" tabindex="-1"></main>
+  </div>
+  <script type="module" src="/src/console.ts"></script>
+</body>
+</html>

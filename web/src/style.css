@@ -62,6 +62,7 @@ small, .chat-head p { color: #53667e; font-size: 13px; }
 #operations-agents { width: 100%; text-align: start; border-collapse: collapse; overflow-wrap: anywhere; table-layout: fixed; }
 #operations-agents :is(th, td) { text-align: start; padding: 6px; border-bottom: 1px solid #dce5ef; }
 #operations-close { margin-top: 12px; }
+#console-link { display: flex; align-items: center; min-height: 44px; color: #254875; font-weight: 600; }
 #tickets-dialog { width: min(540px, calc(100% - 32px)); max-height: 80dvh; padding: 20px; border: 1px solid #bfcddd; border-radius: 14px; color: inherit; }
 #tickets-dialog::backdrop { background: #13284680; }
 .sla-toggle { display: flex; align-items: center; gap: 8px; }

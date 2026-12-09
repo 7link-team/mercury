@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 const target = process.env.IM_DEV_TARGET || "http://127.0.0.1:8080";
@@ -8,6 +9,14 @@ export default defineConfig({
     proxy: {
       "/v1": { target },
       "/connection": { target, ws: true },
+    },
+  },
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(import.meta.dirname, "index.html"),
+        console: resolve(import.meta.dirname, "console.html"),
+      },
     },
   },
 });

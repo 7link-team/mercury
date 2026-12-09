@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/centrifugal/centrifuge"
@@ -30,6 +31,7 @@ type Broker struct {
 	node     *centrifuge.Node
 	shard    *centrifuge.RedisShard
 	options  Options
+	limits   atomic.Pointer[Limits]
 	limiter  *handshakeLimiter
 	counters counters
 	buckets  sync.Map // client ID to *tokenBucket
@@ -70,7 +72,9 @@ func OpenWith(address, prefix string, authenticate Authenticate, options Options
 	}
 	node.SetBroker(broker)
 	node.SetPresenceManager(presence)
-	b := &Broker{node: node, shard: shard, options: options, limiter: newHandshakeLimiter(options.HandshakesPerMinute)}
+	b := &Broker{node: node, shard: shard, options: options, limiter: newHandshakeLimiter()}
+	b.SetLimits(Limits{MaxUserConnections: options.MaxUserConnections, CommandRate: options.CommandRate,
+		CommandBurst: options.CommandBurst, HandshakesPerMinute: options.HandshakesPerMinute})
 	node.OnConnecting(func(ctx context.Context, event centrifuge.ConnectEvent) (centrifuge.ConnectReply, error) {
 		authCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
@@ -93,7 +97,8 @@ func OpenWith(address, prefix string, authenticate Authenticate, options Options
 	})
 	node.OnConnect(func(client *centrifuge.Client) {
 		b.seen(client.UserID())
-		b.buckets.Store(client.ID(), newBucket(options.CommandRate, options.CommandBurst))
+		limits := b.Limits()
+		b.buckets.Store(client.ID(), newBucket(limits.CommandRate, limits.CommandBurst))
 		client.OnDisconnect(func(event centrifuge.DisconnectEvent) {
 			b.buckets.Delete(client.ID())
 			b.counters.disconnect(event.Disconnect.Code)
@@ -146,7 +151,7 @@ func (b *Broker) Probe(ctx context.Context) error {
 func (b *Broker) Handler() http.Handler {
 	websocket := centrifuge.NewWebsocketHandler(b.node, centrifuge.WebsocketConfig{})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !b.limiter.allow(b.options.ClientIP(r), time.Now()) {
+		if !b.limiter.allow(b.options.ClientIP(r), time.Now(), b.Limits().HandshakesPerMinute) {
 			b.counters.limited()
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "too many connection attempts", http.StatusTooManyRequests)

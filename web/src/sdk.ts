@@ -56,6 +56,55 @@ export interface ClientContext {
 /** Location chosen from the GeoIP databases; `sources` agree on the country out of `checked` that answered. */
 export interface VisitorLocation { country_code?: string; region?: string; city?: string; sources?: string[]; checked?: number }
 export interface OnlineUser { id: string; role: string; name?: string; requester?: RequesterProfile; connections: number }
+export interface SessionInfo {
+  actor_id: string; role: string; admin: boolean; queue_id?: string; tenant: { slug: string; name: string };
+  /** Present and true for administrators of the deployment's operator tenant. */
+  operator?: boolean;
+}
+export interface ConsoleCount { at: string; count: number }
+export interface ConsoleLive {
+  tenant: { slug: string; name: string };
+  generated_at: string;
+  conversations: {
+    waiting: number; active: number; oldest_wait_seconds: number; average_wait_seconds: number; average_active_seconds: number;
+    last_24h: { opened: number; closed: number; average_duration_seconds: number; average_first_response_seconds: number; first_response_breaches: number };
+    queues: { id: string; name: string; waiting: number; active: number }[];
+  };
+  agents: {
+    enabled: number; connected: number; accepting: number; active_conversations: number; capacity: number;
+    list: { id: string; login: string; connected: boolean; accepting: boolean; active: number; capacity: number }[];
+  };
+  /** Absent without Redis. `partial` is set when a replica did not answer the survey. */
+  users?: { connections: number; online: number; agents: number; customers: number; merchants: number; guests: number; partial?: boolean };
+  /** Absent without Redis. Series run oldest first. */
+  messages?: { per_second: number; per_minute: ConsoleCount[]; per_hour: ConsoleCount[] };
+}
+export interface ConsoleOverview {
+  generated_at: string;
+  totals: { tenants: number; waiting: number; active: number; connections: number; online: number; messages_per_second: number };
+  tenants: { slug: string; name: string; waiting: number; active: number; agents_connected: number; online: number; messages_last_hour: number }[];
+  replicas: { name: string; connections: number; users: number }[];
+  dependencies: { name: string; up: boolean }[];
+  outbox: { pending: number; oldest_seconds: number };
+  geoip: { feed: string; kind: string; loaded: boolean; updated_at?: string; checked_at?: string }[];
+}
+export type ConsoleSettingType = "integer" | "number" | "boolean" | "list" | "duration" | "text" | "secret" | "url";
+export type ConsoleSettingValue = number | boolean | string | string[];
+export interface ConsoleSetting {
+  name: string; type: ConsoleSettingType; group: string; secret: boolean;
+  /** The value in effect; null for secrets. */
+  value: ConsoleSettingValue | null;
+  source: "console" | "environment" | "default";
+  revision: string;
+  limits?: { min?: number | string; max?: number | string; values?: string[]; min_length?: number; max_length?: number };
+  editable: boolean;
+  /** Secrets only. */
+  configured?: boolean;
+}
+export interface ConsoleSettingChange {
+  id: string; name: string; old_value: unknown; new_value: unknown; reason: string;
+  changed_at: string; changed_by: string; changed_by_login: string;
+}
 export interface RealtimeUsers { connections: number; nodes: { node: string; connections: number; users: number }[]; users: OnlineUser[]; truncated?: boolean }
 export interface ConversationContext extends ClientContext {
   client_ip?: string; location?: VisitorLocation; user_agent?: string; created_at?: string;
@@ -170,7 +219,7 @@ export class SupportClient {
     return this.request<Session>("POST", "/v1/tenants/" + encodeURIComponent(tenant) + "/guest-sessions");
   }
 
-  identity() { return this.request<{ actor_id: string; role: string; admin: boolean; queue_id?: string; tenant: { slug: string; name: string } }>("GET", "/v1/session"); }
+  identity() { return this.request<SessionInfo>("GET", "/v1/session"); }
   /** Opens a platform support session for an agent of a linked merchant tenant. */
   openPlatformSupport() { return this.request<Session>("POST", "/v1/platform-support/sessions"); }
 
@@ -313,6 +362,31 @@ export class SupportClient {
   /** Connected users of the tenant across replicas. Admins only. */
   realtimeUsers() { return this.request<RealtimeUsers>("GET", "/v1/realtime/users"); }
 
+  /** Live dashboard of one tenant; operators may pass any slug or `*`. */
+  consoleLive(tenant = "") {
+    return this.request<ConsoleLive>("GET", "/v1/console/live" + (tenant ? "?tenant=" + encodeURIComponent(tenant) : ""));
+  }
+
+  /** Platform overview for operators; `q` filters tenants by slug prefix. */
+  consoleOverview(q = "") {
+    return this.request<ConsoleOverview>("GET", "/v1/console/overview" + (q ? "?q=" + encodeURIComponent(q) : ""));
+  }
+
+  consoleSettings() { return this.request<ConsoleSetting[]>("GET", "/v1/console/settings"); }
+
+  updateConsoleSetting(name: string, value: ConsoleSettingValue, revision: string, reason: string) {
+    return this.request<ConsoleSetting>("PUT", this.setting(name), { value, revision, reason });
+  }
+
+  resetConsoleSetting(name: string, revision: string, reason: string) {
+    return this.request<ConsoleSetting>("DELETE", this.setting(name) + "?" + new URLSearchParams({ revision, reason }));
+  }
+
+  /** Setting changes, newest first, 50 per page. */
+  consoleSettingChanges(after = "") {
+    return this.request<ConsoleSettingChange[]>("GET", "/v1/console/settings/changes" + (after ? "?after=" + encodeURIComponent(after) : ""));
+  }
+
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
 
   transferTargets(after = "", roomID = "") {
@@ -379,6 +453,8 @@ export class SupportClient {
   }
 
   private call(id: string, callID: string) { return this.room(id) + "/calls/" + encodeURIComponent(callID); }
+
+  private setting(name: string) { return "/v1/console/settings/" + encodeURIComponent(name); }
 
   private room(id: string) { return "/v1/conversations/" + encodeURIComponent(id); }
 

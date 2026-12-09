@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sevenlink.im/internal/rtc"
+	"sevenlink.im/internal/settings"
 )
 
 type ConversationPath struct {
@@ -35,6 +36,7 @@ func Register(api huma.API, s *Service) {
 			info.QueueID = a.requesterQueueID.String()
 		}
 		err := s.db.QueryRowContext(ctx, "SELECT slug, display_name FROM tenants WHERE id = ?", a.tenantID).Scan(&info.Tenant.Slug, &info.Tenant.Name)
+		info.Operator = err == nil && s.operatorSlug(a, info.Tenant.Slug)
 		return info, lookupError(err)
 	})
 	secured(api, "GET", "/v1/conversations/{id}/context", "getConversationContext", func(ctx context.Context, a actor, in *struct {
@@ -129,6 +131,7 @@ func Register(api huma.API, s *Service) {
 	registerReports(api, s)
 	registerInboundEmail(api, s)
 	registerKnowledge(api, s)
+	registerConsole(api, s)
 	secured(api, "GET", "/v1/routing", "getAgentRouting", func(ctx context.Context, caller actor, _ *struct{}) (AgentRouting, error) {
 		return s.agentRouting(ctx, caller)
 	})
@@ -189,7 +192,7 @@ func Register(api huma.API, s *Service) {
 func secured[I, O any](api huma.API, method, path, id string, handler func(context.Context, actor, *I) (O, error)) {
 	huma.Register(api, huma.Operation{Method: method, Path: path, OperationID: id, MaxBodyBytes: 32 * 1024,
 		Security: []map[string][]string{{"bearer": {}}},
-		Errors:   []int{400, 401, 403, 404, 409, 500, 503}},
+		Errors:   []int{400, 401, 403, 404, 409, 422, 500, 503}},
 		func(ctx context.Context, in *I) (*response[O], error) {
 			caller, ok := ctx.Value(callerKey{}).(actor)
 			if !ok {
@@ -241,6 +244,12 @@ func httpError(err error) huma.StatusError {
 	switch {
 	case errors.Is(err, ErrInvalid):
 		return huma.Error400BadRequest(err.Error())
+	case errors.Is(err, settings.ErrInvalid), errors.Is(err, settings.ErrReason):
+		return huma.Error422UnprocessableEntity(err.Error())
+	case errors.Is(err, settings.ErrUnknown):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, settings.ErrStale), errors.Is(err, settings.ErrNoKey):
+		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrUnauthorized):
 		return huma.Error401Unauthorized(err.Error())
 	case errors.Is(err, ErrForbidden):
@@ -248,7 +257,7 @@ func httpError(err error) huma.StatusError {
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
-		errors.Is(err, ErrRealtimeUnavailable):
+		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())

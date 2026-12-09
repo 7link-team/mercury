@@ -61,6 +61,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const env = {
     ...process.env, ...s3, IM_MYSQL_DSN: dsn, IM_REDIS_URL: redis, IM_REDIS_PREFIX: platform,
     IM_HTTP_ADDR: "127.0.0.1:0", IM_REQUESTER_CONFIG: requesterConfig, IM_BOOTSTRAP_PASSWORD: password,
+    IM_OPERATOR_TENANT: platform, IM_SETTINGS_KEY: randomBytes(32).toString("base64"),
   };
   execFileSync(binary, ["bootstrap-admin", platform, "E2E Platform", "owner"], { env, windowsHide: true, stdio: "ignore" });
   execFileSync(binary, ["bootstrap-admin", shop, "E2E Fashion Shop", "owner"], { env, windowsHide: true, stdio: "ignore" });
@@ -203,6 +204,46 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const bound = await requester(await requesterSession(platform, { kind: "merchant", subject: "member-23", shop: "shop-" + id, queue_id: merchantQueue.id }));
   await bound.locator("#queue-option").waitFor();
   assert.deepEqual(await bound.locator("#create-queue option").allInnerTexts(), ["Merchant inquiries"], "a queue-bound session offers only its queue");
+
+  // Operations console: message counters, the operator's views and an audited setting change.
+  const api = async (path, token, init = {}) => {
+    const response = await fetch(backend + path, { ...init, headers: { authorization: "Bearer " + token, "content-type": "application/json" } });
+    return { status: response.status, body: await response.json() };
+  };
+  const live = await api("/v1/console/live", owner.token);
+  assert.equal(live.status, 200);
+  const counted = live.body.messages.per_minute.reduce((sum, point) => sum + point.count, 0);
+  assert.ok(counted >= 4, "messages are counted in Redis (" + counted + ")");
+  assert.ok(live.body.conversations.last_24h.opened >= 3 && live.body.users.online >= 3, "live figures cover the tenant");
+  const consolePage = async (tenant) => {
+    const page = await open({ width: 1280, height: 900 }, "/console.html");
+    await page.getByLabel("租户标识").fill(tenant);
+    await page.getByLabel("账号").fill("owner");
+    await page.getByLabel("密码").fill(password);
+    await page.getByRole("button", { name: "登录" }).click();
+    await page.locator("main").getByText("排队中").first().waitFor();
+    return page;
+  };
+  const operatorConsole = await consolePage(platform);
+  await operatorConsole.locator("nav").getByText("平台总览").click();
+  await operatorConsole.locator("#overview-q").fill(shop);
+  await operatorConsole.locator("main").getByRole("button", { name: "筛选" }).click();
+  await operatorConsole.locator("main").getByText(shop).first().waitFor();
+  await operatorConsole.locator("nav").getByText("运行时设置").click();
+  const row = operatorConsole.locator("article.setting").filter({ hasText: "realtime.max_user_connections" });
+  await row.getByRole("button", { name: "编辑" }).click();
+  await row.locator("input").first().fill("25");
+  await row.getByLabel(/原因/).fill("E2E 验收");
+  await row.getByRole("button", { name: /保存/ }).click();
+  await row.getByRole("button", { name: "确认" }).click();
+  await row.getByText("已保存。").waitFor();
+  await operatorConsole.locator("nav").getByText("变更记录").click();
+  await operatorConsole.locator("main").getByText("E2E 验收").waitFor();
+  const merchantConsole = await consolePage(shop);
+  assert.equal(await merchantConsole.locator("nav").getByText("平台总览").count(), 0, "tenant admins do not see the platform overview");
+  assert.equal((await api("/v1/console/overview", (await (await fetch(backend + "/v1/staff/login", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenant: shop, login: "owner", password }),
+  })).json()).token)).status, 403);
 
   if (attachments) {
     await customer.locator("#rooms button").filter({ hasText: "Refund for order 1024" }).click();
