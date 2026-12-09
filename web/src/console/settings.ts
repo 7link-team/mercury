@@ -256,6 +256,62 @@ function changeValue(value: unknown) {
   return typeof value === "number" ? num(value, 3) : JSON.stringify(value);
 }
 
+/** Formats a recorded value; durations are shortened and secrets stay hidden. */
+function historyValue(name: string, value: unknown): string {
+  if (value === "***") return t("secretUpdated");
+  if (name === "geoip.update_interval" && typeof value === "string") return tidyDuration(value);
+  return changeValue(value);
+}
+
+type ChangeKind = "set" | "change" | "reset";
+const changeKind = (c: ConsoleSettingChange): ChangeKind =>
+  c.new_value === null || c.new_value === undefined ? "reset" : c.old_value === null || c.old_value === undefined ? "set" : "change";
+
+function dayKey(iso: string) {
+  const d = new Date(iso);
+  return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+}
+
+function dayLabel(iso: string) {
+  const date = new Date(iso);
+  const today = new Date();
+  const yesterday = new Date(today.getTime() - 86400000);
+  const full = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: "long", day: "numeric", weekday: "long" }).format(date);
+  if (dayKey(iso) === dayKey(today.toISOString())) return t("today") + " · " + full;
+  if (dayKey(iso) === dayKey(yesterday.toISOString())) return t("yesterday") + " · " + full;
+  return new Intl.DateTimeFormat(document.documentElement.lang || undefined, { year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(date);
+}
+
+function changeEntry(c: ConsoleSettingChange): HTMLElement {
+  const kind = changeKind(c);
+  const who = c.changed_by_login || c.changed_by;
+  const label = tOr("setting:" + c.name, c.name);
+  const verb = t(kind === "set" ? "actionSet" : kind === "reset" ? "actionReset" : "actionChange");
+  const time = new Date(c.changed_at);
+  const clockText = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" }).format(time);
+  const oldText = historyValue(c.name, c.old_value);
+  const newText = kind === "reset" ? t("resetTarget") : historyValue(c.name, c.new_value);
+  const garbled = c.reason.includes("�");
+  return h("li", { class: "change change-" + kind },
+    h("span", { class: "change-dot", "aria-hidden": "true" }),
+    h("article", { class: "change-card" },
+      h("header", { class: "change-head" },
+        h("span", { class: "change-avatar", "aria-hidden": "true" }, (who || "?").slice(0, 1).toUpperCase()),
+        h("p", { class: "change-title" }, h("strong", {}, who), " " + verb + " ", h("strong", {}, label)),
+        h("span", { class: "change-kind" }, t(kind === "set" ? "kindSet" : kind === "reset" ? "kindReset" : "kindChange")),
+        h("time", { class: "change-time", datetime: c.changed_at, title: dateTime(c.changed_at) }, clockText)),
+      h("code", { class: "change-name" }, c.name),
+      h("div", { class: "change-diff" },
+        h("span", { class: "diff-old" + (c.old_value === null || c.old_value === undefined ? " is-empty" : "") },
+          h("span", { class: "sr-only" }, t("before") + ": "), oldText),
+        h("span", { class: "diff-arrow", "aria-hidden": "true" }, "→"),
+        h("span", { class: "diff-new" + (kind === "reset" ? " is-reset" : "") },
+          h("span", { class: "sr-only" }, t("after") + ": "), newText)),
+      h("blockquote", { class: "change-reason" + (garbled ? " is-garbled" : "") },
+        h("span", { class: "sr-only" }, t("reason") + ": "), c.reason,
+        garbled ? h("span", { class: "change-flag" }, t("garbled")) : null)));
+}
+
 /** The change history of runtime settings, newest first, 50 per page. */
 export function historyView(client: SupportClient, deny: (cause: unknown) => boolean): View {
   const element = h("div", { class: "view" });
@@ -264,23 +320,54 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
   let more = false;
   let busy = false;
   let request = 0;
+  let settingFilter = "";
+  let search = "";
+
+  function filters(names: string[]) {
+    const select = h("select", { id: "history-setting" }, h("option", { value: "" }, t("allSettings")),
+      ...names.map(name => h("option", { value: name, selected: name === settingFilter }, tOr("setting:" + name, name)))) as HTMLSelectElement;
+    select.addEventListener("change", () => { settingFilter = select.value; render(); document.getElementById("history-setting")?.focus(); });
+    const input = h("input", { id: "history-search", type: "search", value: search, placeholder: t("searchHistory"), autocomplete: "off" }) as HTMLInputElement;
+    input.addEventListener("input", () => {
+      search = input.value;
+      const at = input.selectionStart;
+      render();
+      const next = document.getElementById("history-search") as HTMLInputElement | null;
+      next?.focus();
+      if (next && at !== null) next.setSelectionRange(at, at);
+    });
+    return h("div", { class: "history-filters" },
+      h("label", { class: "field" }, h("span", {}, t("filterSetting")), select),
+      h("label", { class: "field grow" }, h("span", { class: "sr-only" }, t("searchHistory")), input));
+  }
 
   function render() {
-    const nodes: Node[] = [h("h1", {}, t("navHistory"))];
+    const nodes: Node[] = [h("div", { class: "history-heading" },
+      h("h1", {}, t("navHistory")),
+      h("p", { class: "lead" }, t("historyLead")))];
     if (!changes || freshness.failed) nodes.push(freshness.line(!!changes));
     if (changes && !changes.length) nodes.push(notice(t("noChanges")));
     if (changes?.length) {
-      nodes.push(table<ConsoleSettingChange>(t("navHistory"), [
-        { label: t("changedAt"), value: c => h("time", { datetime: c.changed_at }, dateTime(c.changed_at)), primary: true },
-        { label: t("setting"), value: c => h("code", {}, c.name) },
-        { label: t("oldValue"), value: c => h("span", { class: "value" }, changeValue(c.old_value)) },
-        { label: t("newValue"), value: c => h("span", { class: "value" }, changeValue(c.new_value)) },
-        { label: t("changedBy"), value: c => c.changed_by_login || c.changed_by },
-        { label: t("reason"), value: c => h("span", { class: "value" }, c.reason) },
-      ], changes));
+      const names = [...new Set(changes.map(c => c.name))].sort();
+      nodes.push(filters(names));
+      const needle = search.trim().toLowerCase();
+      const shown = changes.filter(c => (!settingFilter || c.name === settingFilter) &&
+        (!needle || (c.changed_by_login + " " + c.reason + " " + c.name + " " + tOr("setting:" + c.name, c.name)).toLowerCase().includes(needle)));
+      nodes.push(h("p", { class: "history-count", role: "status" }, t("historyCount", { count: num(changes.length) })));
+      if (!shown.length) nodes.push(notice(t("noMatches")));
+      const groups = new Map<string, ConsoleSettingChange[]>();
+      for (const change of shown) {
+        const key = dayKey(change.changed_at);
+        groups.set(key, [...groups.get(key) ?? [], change]);
+      }
+      for (const group of groups.values()) {
+        nodes.push(h("section", { class: "history-day" },
+          h("h2", { class: "history-date" }, dayLabel(group[0].changed_at), h("span", { class: "history-day-count" }, num(group.length))),
+          h("ol", { class: "timeline" }, ...group.map(changeEntry))));
+      }
     }
     if (more) {
-      const button = h("button", { type: "button", class: "outline", id: "history-more", disabled: busy }, busy ? t("loading") : t("more"));
+      const button = h("button", { type: "button", class: "outline history-more", id: "history-more", disabled: busy }, busy ? t("loading") : t("more"));
       button.addEventListener("click", () => void page(true));
       nodes.push(button);
     }
