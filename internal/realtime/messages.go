@@ -2,7 +2,10 @@ package realtime
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -31,12 +34,10 @@ var countWindows = []struct {
 }
 
 // OpenMessageCounts connects to Redis. The address takes the same forms as
-// the broker's: "host:port" or a redis:// URL.
+// the broker's: "host:port" or a redis://, rediss://, redis+cluster:// or
+// redis+sentinel:// URL.
 func OpenMessageCounts(address, prefix string) (*MessageCounts, error) {
-	if !strings.Contains(address, "://") {
-		address = "redis://" + address
-	}
-	options, err := rueidis.ParseURL(address)
+	options, err := redisOptions(address)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +48,64 @@ func OpenMessageCounts(address, prefix string) (*MessageCounts, error) {
 		return nil, err
 	}
 	return &MessageCounts{client: client, prefix: prefix}, nil
+}
+
+// redisOptions reads an address the way the Centrifuge Redis shard does, so one
+// IM_REDIS_URL serves the broker and the counters. A cluster is detected by
+// the client itself; "+cluster" only names the intent.
+func redisOptions(address string) (rueidis.ClientOption, error) {
+	var options rueidis.ClientOption
+	if !strings.Contains(address, "://") {
+		options.InitAddress = []string{address}
+		return options, nil
+	}
+	u, err := url.Parse(address)
+	if err != nil {
+		return options, fmt.Errorf("invalid Redis address: %w", err)
+	}
+	base, variant, _ := strings.Cut(u.Scheme, "+")
+	if (base != "redis" && base != "rediss" && base != "tcp") || (variant != "" && variant != "cluster" && variant != "sentinel") ||
+		(base == "tcp" && variant != "") || u.Host == "" {
+		return options, fmt.Errorf("unsupported Redis address scheme %q", u.Scheme)
+	}
+	query := u.Query()
+	options.InitAddress = append([]string{u.Host}, query["addr"]...)
+	if path := strings.TrimPrefix(u.Path, "/"); path != "" {
+		if options.SelectDB, err = strconv.Atoi(path); err != nil {
+			return options, fmt.Errorf("invalid Redis database %q", path)
+		}
+	}
+	if u.User != nil {
+		options.Username = u.User.Username()
+		options.Password, _ = u.User.Password()
+	}
+	secure := base == "rediss"
+	if value := query.Get("tls_enabled"); value != "" {
+		enabled, err := strconv.ParseBool(value)
+		if err != nil {
+			return options, fmt.Errorf("invalid tls_enabled %q", value)
+		}
+		secure = secure || enabled
+	}
+	if secure {
+		options.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	if value := query.Get("force_resp2"); value != "" {
+		if options.AlwaysRESP2, err = strconv.ParseBool(value); err != nil {
+			return options, fmt.Errorf("invalid force_resp2 %q", value)
+		}
+	}
+	options.Sentinel.MasterSet = query.Get("sentinel_master_name")
+	if variant == "sentinel" && options.Sentinel.MasterSet == "" {
+		return options, errors.New("redis+sentinel addresses need sentinel_master_name")
+	}
+	if options.Sentinel.MasterSet != "" {
+		options.Sentinel.Username, options.Sentinel.Password = query.Get("sentinel_user"), query.Get("sentinel_password")
+		if secure || query.Get("sentinel_tls_enabled") == "true" {
+			options.Sentinel.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+	}
+	return options, nil
 }
 
 // Close releases the connection.

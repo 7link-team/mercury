@@ -11,7 +11,7 @@ FROM node:22-bookworm-slim AS web
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
-COPY web/index.html web/tsconfig.json web/vite.config.js ./
+COPY web/index.html web/console.html web/help.html web/tsconfig.json web/vite.config.js ./
 COPY web/src ./src
 RUN npm run build
 
