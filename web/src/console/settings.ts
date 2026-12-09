@@ -99,7 +99,7 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
       h("div", { class: "setting-head" },
         h("div", { class: "setting-name" }, h("strong", {}, tOr("setting:" + setting.name, setting.name)), h("code", {}, setting.name), badge(t(("source_" + setting.source) as "source_console"), "source-" + setting.source)),
         h("div", { class: "setting-value" }, display(setting)),
-        range ? h("div", { class: "setting-limits" }, h("small", {}, t("limits") + ": " + range)) : null,
+        h("div", { class: "setting-limits" }, range ? h("small", {}, t("limits") + ": " + range) : null),
         h("div", { class: "setting-actions" }, edit)),
       setting.editable ? null : h("p", { class: "hint", id: fieldID(setting.name, "locked") }, setting.secret || setting.type === "secret" ? t("secretLocked") : t("notEditable")),
       draft ? editor(setting, draft) : null,

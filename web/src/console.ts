@@ -56,10 +56,27 @@ function chrome() {
   signOutButton.textContent = t("signOut");
   who.textContent = session ? session.tenant.name + " · " + (session.operator ? t("operator") : t("tenantAdmin")) : "";
   navList.replaceChildren(...Object.keys(views).map(name => {
-    const link = h("a", { href: "#" + name, "aria-current": name === route ? "page" : undefined }, t(routeLabels[name as Route]));
+    const link = h("a", { href: "#" + name, "aria-current": name === route ? "page" : undefined }, navIcon(name as Route), h("span", {}, t(routeLabels[name as Route])));
     link.addEventListener("click", () => closeNav());
     return h("li", {}, link);
   }));
+}
+
+// Lucide outlines (ISC licence), drawn inline so the console needs no icon font.
+const navIcons: Record<Route, string> = {
+  live: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+  overview: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
+  settings: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+};
+
+function navIcon(route: Route): SVGSVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = navIcons[route];
+  return svg;
 }
 
 function openNav(open: boolean) {
