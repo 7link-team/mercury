@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,9 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+
+	"sevenlink.im/internal/realtime"
+	"sevenlink.im/internal/support"
 )
 
 func TestMonitoringReadinessAndMetrics(t *testing.T) {
@@ -76,5 +80,53 @@ func TestMonitoringOutboxSamples(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type fakeRealtime struct{ groups map[string]int }
+
+func (f fakeRealtime) ConnectionsBy() map[string]int { return f.groups }
+func (f fakeRealtime) Stats() realtime.Stats {
+	return realtime.Stats{Limited: 3, Disconnects: map[uint32]uint64{3501: 2}}
+}
+
+func TestRealtimeAndArchiveMetrics(t *testing.T) {
+	groups := map[string]int{}
+	for i := range maxTenantSeries + 2 {
+		groups[fmt.Sprintf("t%03d", i)] = i + 1
+	}
+	var labels atomic.Bool
+	monitor := NewMonitor(nil, func() int { return 0 })
+	monitor.WatchRealtime(fakeRealtime{groups: groups}, labels.Load)
+	backlog := int64(-1)
+	monitor.WatchArchive(func() support.ArchiveStats {
+		return support.ArchiveStats{Archived: 7, Failed: 1, ReadHits: 4, ReadMisses: 2, ReadErrors: 1,
+			PurgedConversations: 5, PurgedObjects: 9, Backlog: backlog}
+	})
+	scrape := func() string {
+		result := httptest.NewRecorder()
+		monitor.Handler().ServeHTTP(result, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		return result.Body.String()
+	}
+	body := scrape()
+	for _, want := range []string{
+		"im_websocket_limited_total 3", `im_websocket_disconnects_total{code="3501"} 2`,
+		`im_archive_conversations_total{result="archived"} 7`, `im_archive_conversations_total{result="failed"} 1`,
+		`im_archive_reads_total{result="hit"} 4`, `im_archive_reads_total{result="error"} 1`,
+		`im_retention_deleted_total{kind="conversation"} 5`, `im_retention_deleted_total{kind="object"} 9`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics lack %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "im_archive_backlog ") || strings.Contains(body, "im_websocket_tenant_connections") {
+		t.Fatal("unsampled backlog or disabled tenant labels were exported")
+	}
+	labels.Store(true)
+	backlog = 42
+	body = scrape()
+	if !strings.Contains(body, "im_archive_backlog 42") || !strings.Contains(body, `im_websocket_tenant_connections{tenant="t101"} 102`) ||
+		!strings.Contains(body, `im_websocket_tenant_connections{tenant="other"} 3`) || strings.Contains(body, `tenant="t000"`) {
+		t.Fatalf("unexpected tenant or backlog series:\n%s", body)
 	}
 }

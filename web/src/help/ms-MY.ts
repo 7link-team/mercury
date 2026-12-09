@@ -506,6 +506,88 @@ const content: HelpContent = {
       ],
     },
     {
+      id: "clients",
+      title: "Aplikasi klien",
+      intro: [
+        { type: "p", text: "Setiap klien menggunakan alamat perkhidmatan dan token yang sama. Backend anda menukar token peminta (lihat panduan Spring Boot); tetamu tanpa nama membuka sesi dengan slug penyewa. Klien hanya melukis antara muka: mesej, giliran, bot, isyarat panggilan dan peraturan lampiran semuanya berjalan pada pelayan." },
+      ],
+      sections: [
+        {
+          id: "clients-matrix",
+          title: "Ringkasan klien",
+          blocks: [
+            { type: "table", head: ["Klien", "Digunakan oleh", "Cara integrasi", "Masa nyata", "Makluman ketika tiada"], rows: [
+              ["Meja kerja Web", "Ejen, pentadbir", ["Buka alamat perkhidmatan dalam pelayar dan log masuk"], "WebSocket (JSON)", "—"],
+              ["Halaman peminta Web / H5", "Pelanggan, peniaga", ["Buka ", c("support_url#requester=token"), "; tiada pembangunan"], "WebSocket (JSON)", "—"],
+              ["Antara muka Web / H5 sendiri", "Pelanggan, peniaga", [c("@sevenlink/support-sdk"), " (TypeScript)"], "WebSocket (JSON)", "—"],
+              ["Android", "Pelanggan, peniaga, ejen", ["SDK Kotlin (AAR)"], "WebSocket (Protobuf)", "FCM"],
+              ["iOS", "Pelanggan, peniaga, ejen", ["Swift Package ", c("SevenLinkSupport")], "WebSocket (Protobuf)", "APNs, panggilan PushKit"],
+              ["Desktop (Windows, macOS, Linux)", "Ejen", ["Cangkerang Electron bagi meja kerja Web"], "Sama seperti Web", "—"],
+              ["Backend anda", "—", ["REST dengan rahsia penyewa; lihat panduan Spring Boot"], "—", "—"],
+            ] },
+          ],
+        },
+        {
+          id: "clients-rules",
+          title: "Peraturan untuk setiap klien",
+          blocks: [
+            { type: "list", items: [
+              ["Saluran masa nyata hanya menghantar isyarat ", c("{\"type\":\"sync\"}"), ", bukan kandungan. Apabila menerima isyarat, bersambung atau bersambung semula, ambil ", c("history(after = jujukan)"), " dari jujukan terakhir yang diproses dan buang pendua mengikut jujukan."],
+              "Mencipta perbualan, menghantar mesej dan memuat naik lampiran memerlukan kunci permintaan (UUID). Cubaan semula mesti menggunakan kunci yang sama; pelayan menulis sekali sahaja.",
+              "Token peminta sah selama 1 jam. Backend anda mengeluarkan token baharu sebelum tamat; penyewa + kind + subject + shop yang sama memulangkan peminta dan sejarah yang sama.",
+              "Laporkan jujukan dibaca selepas memaparkan mesej baharu supaya pihak lain melihat Dibaca.",
+              "Setiap lampiran sehingga 10 MiB; nota suara boleh dalam WebM, Ogg, MP4, MP3, WAV atau AAC.",
+              "Tutup pemerhatian masa nyata apabila aplikasi ke latar belakang; perhati semula dan kejar ketinggalan apabila kembali. Tolakan hanya membangunkan dan memaklumkan.",
+            ] },
+          ],
+        },
+        {
+          id: "clients-web",
+          title: "Web dan H5",
+          blocks: [
+            { type: "list", items: [
+              ["Paling pantas: selepas backend mendapat token, buka ", c("support_url"), " dengan token dalam serpihan ", c("#requester="), " (serpihan tidak sampai ke log pelayan). Hantar item dengan parameter ", c("item_*"), "."],
+              ["Antara muka sendiri: gunakan SDK TypeScript. Jalankan ", c("npm run build:sdk"), " dalam ", c("web"), " dan ", c("npm pack"), " dalam ", c("web/sdk"), ", kemudian pasang .tgz dalam bahagian hadapan anda."],
+              [c("pageContext()"), " SDK melaporkan halaman, perujuk, bahasa dan zon waktu untuk panel pelawat ejen."],
+            ] },
+            { type: "p", text: ["Contoh kod ada dalam ", a("Buka sokongan dari klien", "#spring-client-side"), "."] },
+          ],
+        },
+        {
+          id: "clients-android",
+          title: "Android",
+          blocks: [
+            { type: "list", items: [
+              ["Memerlukan JDK 17 dan Android SDK 36. ", c(":sdk:assembleRelease"), " membina AAR; aplikasi juga bergantung pada ", c("centrifuge-java 0.8.1"), "."],
+              "Panggilan SDK adalah menyekat: jalankan pada benang pekerja. Panggilan balik watch berjalan pada benang Centrifuge, jadi tukar ke benang utama untuk mengemas kini UI.",
+              ["Panggilan dan makluman mesej menggunakan FCM: tambah ", c("google-services.json"), " ke aplikasi dan panggil ", c("registerDevice"), " selepas log masuk."],
+            ] },
+            { type: "code", sample: s.androidClient },
+          ],
+        },
+        {
+          id: "clients-ios",
+          title: "iOS",
+          blocks: [
+            { type: "list", items: [
+              "Memerlukan Xcode 26.1 dan Swift 6.2, iOS 16 atau macOS 13 ke atas. Tambah Swift Package tempatan (direktori ios) dalam Xcode dan pautkan SevenLinkSupport.",
+              "Pegang objek yang dipulangkan watch() semasa di latar depan, panggil close() di latar belakang, dan perhati semula serta kejar ketinggalan apabila kembali.",
+              ["Makluman mesej menggunakan APNs, panggilan menggunakan PushKit dengan CallKit: panggil ", c("registerDevice"), " selepas log masuk, dengan konfigurasi APNs pelayan pada bundle ID yang sama."],
+            ] },
+            { type: "code", sample: s.iosClient },
+          ],
+        },
+        {
+          id: "clients-desktop",
+          title: "Desktop",
+          blocks: [
+            { type: "p", text: ["Aplikasi desktop ialah cangkerang Electron yang memuatkan meja kerja Web, dengan ciri, kotak pasir dan pengasingan konteks yang sama. Tetapkan ", c("IM_DESKTOP_URL"), " kepada penempatan anda dan jalankan ", c("npm run package"), " pada sistem sasaran untuk membina pemasang."] },
+            { type: "code", sample: s.desktopClient },
+          ],
+        },
+      ],
+    },
+    {
       id: "channels",
       title: "E-mel, pemberitahuan tolak dan panggilan",
       sections: [

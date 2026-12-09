@@ -506,6 +506,88 @@ const content: HelpContent = {
       ],
     },
     {
+      id: "clients",
+      title: "Client apps",
+      intro: [
+        { type: "p", text: "Every client uses the same service address and the same tokens. Your backend exchanges requester tokens (see the Spring Boot guide); anonymous guests open a session with the tenant slug. Clients only draw the interface: messages, queues, the bot, call signalling and attachment rules all run on the server." },
+      ],
+      sections: [
+        {
+          id: "clients-matrix",
+          title: "Clients at a glance",
+          blocks: [
+            { type: "table", head: ["Client", "Used by", "How to integrate", "Realtime", "Alerts when away"], rows: [
+              ["Web workbench", "Agents, admins", ["Open the service address in a browser and sign in"], "WebSocket (JSON)", "—"],
+              ["Web / H5 requester page", "Customers, merchants", ["Open ", c("support_url#requester=token"), "; no development"], "WebSocket (JSON)", "—"],
+              ["Your own Web / H5 interface", "Customers, merchants", [c("@sevenlink/support-sdk"), " (TypeScript)"], "WebSocket (JSON)", "—"],
+              ["Android", "Customers, merchants, agents", ["Kotlin SDK (AAR)"], "WebSocket (Protobuf)", "FCM"],
+              ["iOS", "Customers, merchants, agents", ["Swift Package ", c("SevenLinkSupport")], "WebSocket (Protobuf)", "APNs, PushKit calls"],
+              ["Desktop (Windows, macOS, Linux)", "Agents", ["Electron shell around the Web workbench"], "As Web", "—"],
+              ["Your backend", "—", ["REST with the tenant secret; see the Spring Boot guide"], "—", "—"],
+            ] },
+          ],
+        },
+        {
+          id: "clients-rules",
+          title: "Rules for every client",
+          blocks: [
+            { type: "list", items: [
+              ["The realtime channel sends only ", c("{\"type\":\"sync\"}"), " signals, never content. On a signal, a connect or a reconnect, fetch ", c("history(after = sequence)"), " from the last sequence you handled and de-duplicate by sequence."],
+              "Creating a conversation, sending a message and uploading an attachment take a request key (a UUID). Retries must reuse the same key; the server writes once.",
+              "Requester tokens last 1 hour. Your backend issues a new one before expiry; the same tenant + kind + subject + shop returns the same requester and all history.",
+              "Report the read sequence after showing new messages, so the other side sees Read.",
+              "Attachments are up to 10 MiB each; voice notes may be WebM, Ogg, MP4, MP3, WAV or AAC.",
+              "Close the realtime watch when the app goes to the background; watch again and catch up when it returns. Push only wakes and alerts.",
+            ] },
+          ],
+        },
+        {
+          id: "clients-web",
+          title: "Web and H5",
+          blocks: [
+            { type: "list", items: [
+              ["Fastest: after your backend gets a token, open ", c("support_url"), " with the token in the ", c("#requester="), " fragment (fragments never reach server logs). Pass the item with ", c("item_*"), " parameters."],
+              ["Your own interface: use the TypeScript SDK. Run ", c("npm run build:sdk"), " in ", c("web"), " and ", c("npm pack"), " in ", c("web/sdk"), ", then install the .tgz in your front end."],
+              ["The SDK's ", c("pageContext()"), " reports the page, referrer, language and time zone for the agent's visitor panel."],
+            ] },
+            { type: "p", text: ["Code samples are in ", a("Open support from the client", "#spring-client-side"), "."] },
+          ],
+        },
+        {
+          id: "clients-android",
+          title: "Android",
+          blocks: [
+            { type: "list", items: [
+              ["Needs JDK 17 and Android SDK 36. ", c(":sdk:assembleRelease"), " builds the AAR; the app also depends on ", c("centrifuge-java 0.8.1"), "."],
+              "SDK calls are blocking: run them on a worker thread. Watch callbacks run on the Centrifuge thread, so switch to the main thread for UI updates.",
+              ["Calls and message alerts use FCM: add ", c("google-services.json"), " to the app and call ", c("registerDevice"), " after sign-in."],
+            ] },
+            { type: "code", sample: s.androidClient },
+          ],
+        },
+        {
+          id: "clients-ios",
+          title: "iOS",
+          blocks: [
+            { type: "list", items: [
+              "Needs Xcode 26.1 and Swift 6.2, iOS 16 or macOS 13 and later. Add the local Swift Package (the ios directory) in Xcode and link SevenLinkSupport.",
+              "Hold the object watch() returns while in the foreground, call close() in the background, and watch again and catch up on return.",
+              ["Message alerts use APNs, calls use PushKit with CallKit: call ", c("registerDevice"), " after sign-in, with the server's APNs configuration on the same bundle ID."],
+            ] },
+            { type: "code", sample: s.iosClient },
+          ],
+        },
+        {
+          id: "clients-desktop",
+          title: "Desktop",
+          blocks: [
+            { type: "p", text: ["The desktop app is an Electron shell that loads the Web workbench, with the same features, sandboxing and context isolation. Point ", c("IM_DESKTOP_URL"), " at your deployment and run ", c("npm run package"), " on the target system to build the installer."] },
+            { type: "code", sample: s.desktopClient },
+          ],
+        },
+      ],
+    },
+    {
       id: "channels",
       title: "Email, push and calls",
       sections: [

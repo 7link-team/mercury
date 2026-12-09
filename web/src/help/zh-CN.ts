@@ -506,6 +506,88 @@ const content: HelpContent = {
       ],
     },
     {
+      id: "clients",
+      title: "各端接入",
+      intro: [
+        { type: "p", text: "所有客户端都用同一个服务地址和同一套令牌。访客令牌由你的后端换取（见 Spring Boot 接入指南），匿名访客用租户标识直接开启。各端只负责界面，消息、排队、机器人、通话信令和附件规则都在服务端统一执行。" },
+      ],
+      sections: [
+        {
+          id: "clients-matrix",
+          title: "各端一览",
+          blocks: [
+            { type: "table", head: ["端", "谁用", "怎么接入", "实时", "离线提醒"], rows: [
+              ["Web 工作台", "坐席、管理员", ["浏览器打开服务地址，账号登录"], "WebSocket（JSON）", "—"],
+              ["Web / H5 访客页", "顾客、商家", ["打开 ", c("support_url#requester=令牌"), "，无需开发"], "WebSocket（JSON）", "—"],
+              ["自研 Web / H5 界面", "顾客、商家", [c("@sevenlink/support-sdk"), "（TypeScript）"], "WebSocket（JSON）", "—"],
+              ["Android", "顾客、商家、坐席", ["Kotlin SDK（AAR）"], "WebSocket（Protobuf）", "FCM"],
+              ["iOS", "顾客、商家、坐席", ["Swift Package ", c("SevenLinkSupport")], "WebSocket（Protobuf）", "APNs、PushKit 来电"],
+              ["桌面（Windows、macOS、Linux）", "坐席", ["Electron 外壳加载 Web 工作台"], "同 Web", "—"],
+              ["你的后端", "—", ["REST + 租户密钥，见 Spring Boot 接入指南"], "—", "—"],
+            ] },
+          ],
+        },
+        {
+          id: "clients-rules",
+          title: "各端共同的规则",
+          blocks: [
+            { type: "list", items: [
+              ["实时通道只推 ", c("{\"type\":\"sync\"}"), " 信号，不推内容。收到信号、连接成功或重连后，用最后处理的序号拉取 ", c("history(after = 序号)"), "，按序号去重。"],
+              "创建会话、发消息、传附件都带请求键（UUID）。网络重试必须复用同一个键，服务端保证只写一次。",
+              ["访客令牌有效期 1 小时。过期前由你的后端重新换取；同一租户 + kind + subject + shop 得到同一访客和全部历史。"],
+              "处理完新消息后上报已读序号，对方会看到“已读”。",
+              "附件单个不超过 10 MiB；语音支持 WebM、Ogg、MP4、MP3、WAV、AAC。",
+              "应用进入后台时关闭实时监听，回到前台重新监听并补拉；推送只负责唤醒提醒。",
+            ] },
+          ],
+        },
+        {
+          id: "clients-web",
+          title: "Web 与 H5",
+          blocks: [
+            { type: "list", items: [
+              ["最快方式：后端换到令牌后打开 ", c("support_url"), "，把令牌放在 URL 的 ", c("#requester="), " 片段里（片段不会发到服务器日志）。商品信息用 ", c("item_*"), " 参数带上。"],
+              ["自研界面：用 TypeScript SDK。在 ", c("web"), " 目录运行 ", c("npm run build:sdk"), "，再在 ", c("web/sdk"), " 运行 ", c("npm pack"), "，前端安装生成的 .tgz。"],
+              ["SDK 的 ", c("pageContext()"), " 自动上报页面、来源、语言和时区，坐席在访客面板看到。"],
+            ] },
+            { type: "p", text: ["代码示例见 ", a("从客户端打开客服", "#spring-client-side"), "。"] },
+          ],
+        },
+        {
+          id: "clients-android",
+          title: "Android",
+          blocks: [
+            { type: "list", items: [
+              ["要求 JDK 17、Android SDK 36。构建 ", c(":sdk:assembleRelease"), " 得到 AAR，应用同时依赖 ", c("centrifuge-java 0.8.1"), "。"],
+              "SDK 调用是同步的，放到工作线程执行；watch 回调在 Centrifuge 线程，更新界面要切回主线程。",
+              ["来电和消息提醒用 FCM：把 ", c("google-services.json"), " 放进应用，登录后调用 ", c("registerDevice"), "。"],
+            ] },
+            { type: "code", sample: s.androidClient },
+          ],
+        },
+        {
+          id: "clients-ios",
+          title: "iOS",
+          blocks: [
+            { type: "list", items: [
+              "要求 Xcode 26.1、Swift 6.2，iOS 16 或 macOS 13 起。在 Xcode 添加本地 Swift Package（ios 目录），链接 SevenLinkSupport。",
+              "前台持有 watch() 返回的对象，进入后台调用 close()，回到前台重新 watch 并补拉。",
+              ["消息提醒用 APNs，来电用 PushKit + CallKit：登录后调用 ", c("registerDevice"), "，服务端 APNs 配置使用同一 Bundle ID。"],
+            ] },
+            { type: "code", sample: s.iosClient },
+          ],
+        },
+        {
+          id: "clients-desktop",
+          title: "桌面",
+          blocks: [
+            { type: "p", text: ["桌面版是加载 Web 工作台的 Electron 外壳，和浏览器功能一致，开启沙箱和上下文隔离。设置 ", c("IM_DESKTOP_URL"), " 指向部署地址，在目标系统上运行 ", c("npm run package"), " 生成安装包。"] },
+            { type: "code", sample: s.desktopClient },
+          ],
+        },
+      ],
+    },
+    {
       id: "channels",
       title: "邮件、推送与通话",
       sections: [

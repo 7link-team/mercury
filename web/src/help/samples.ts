@@ -438,3 +438,47 @@ export const migrate: Sample = { lang: "sh", code: `# Local
 go run ./cmd/7link-im migrate
 # Compose deployment
 docker compose -f deploy/compose.yml --profile tools run --rm --build migrate` };
+
+export const androidClient: Sample = { lang: "kotlin", code: `// build.gradle.kts: implementation(files("libs/sdk-release.aar"))
+//                   implementation("io.github.centrifugal:centrifuge-java:0.8.1")
+// Every SDK call is blocking: run it off the main thread.
+val api = SupportClient("https://support.example.com")
+val session = api.resumeRequester(tokenFromYourBackend)   // or api.openGuest("shop-7") for a guest
+val client = api.authenticated(session)
+
+val room = client.createConversation("Order question", requestKey,
+    context = ClientContext.app(applicationContext))
+client.send(room.id, "Hello, my parcel has not arrived.", messageKey)   // reuse the key on retry
+
+var last = 0L
+val watch = client.watch(onSync = {
+    val fresh = client.history(room.id, after = last)          // only the new messages
+    if (fresh.isNotEmpty()) { last = fresh.last().sequence; client.markRead(room.id, last) }
+    runOnUiThread { show(fresh) }
+})
+// onStop(): watch.close()` };
+
+export const iosClient: Sample = { lang: "swift", code: `// Xcode: File > Add Package Dependencies > Add Local... > ios/ ; link SevenLinkSupport
+import SevenLinkSupport
+
+let api = try SupportClient(origin: URL(string: "https://support.example.com")!)
+let session = try await api.resumeRequester(token: tokenFromYourBackend) // or api.openGuest(tenant:)
+let client = try api.authenticated(session)
+
+let room = try await client.createConversation(subject: "Order question", requestKey: key,
+                                               context: ClientContext.app())
+_ = try await client.send(conversationId: room.id, text: "Hello", requestKey: messageKey)
+
+var last: Int64 = 0
+let watch = try client.watch()                 // keep it while in the foreground
+for await event in watch.events where event == .sync {
+    let fresh = try await client.history(conversationId: room.id, after: last)
+    if let newest = fresh.last { last = newest.sequence
+        try await client.markRead(conversationId: room.id, sequence: last) }
+}
+// sceneDidEnterBackground: watch.close()` };
+
+export const desktopClient: Sample = { lang: "sh", code: `cd web && npm ci && npm run build          # the workbench the window loads
+cd ../desktop && npm ci
+IM_DESKTOP_URL=https://support.example.com npm start
+npm run package                             # installer for the current OS` };

@@ -148,15 +148,17 @@ func (m *MessageCounts) LastHour(ctx context.Context, tenants []string, now time
 }
 
 func (m *MessageCounts) values(ctx context.Context, keys []string) ([]int64, error) {
+	// One GET per key, pipelined: the keys live in different hash slots, so a
+	// multi-key MGET would fail with CROSSSLOT on Redis Cluster.
 	counts := make([]int64, len(keys))
 	for start := 0; start < len(keys); start += 500 {
 		end := min(start+500, len(keys))
-		values, err := m.client.Do(ctx, m.client.B().Mget().Key(keys[start:end]...).Build()).ToArray()
-		if err != nil {
-			return nil, err
+		commands := make(rueidis.Commands, 0, end-start)
+		for _, key := range keys[start:end] {
+			commands = append(commands, m.client.B().Get().Key(key).Build())
 		}
-		for i, value := range values {
-			count, err := value.AsInt64()
+		for i, reply := range m.client.DoMulti(ctx, commands...) {
+			count, err := reply.AsInt64()
 			if err != nil && !rueidis.IsRedisNil(err) {
 				var parse *strconv.NumError
 				if !errors.As(err, &parse) {

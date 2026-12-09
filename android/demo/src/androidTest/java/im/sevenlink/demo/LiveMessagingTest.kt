@@ -31,7 +31,8 @@ class LiveMessagingTest {
             val second = guest.send(room.id, "Second message", UUID.randomUUID().toString())
             assertNotEquals(id, requireNotNull(second.id))
             val resumed = client.authenticated(client.resumeRequester(session.token))
-            assertEquals(listOf(first, second), resumed.history(room.id))
+            // The queue bot's welcome comes before the requester's messages.
+            assertEquals(listOf(first, second), resumed.history(room.id).filter { it.sequence >= first.sequence })
             assertEquals(listOf(second), resumed.history(room.id, after = first.sequence))
         } finally {
             guest.logout()

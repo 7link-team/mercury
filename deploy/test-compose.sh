@@ -71,10 +71,10 @@ room="$(jq -er '.id | select(length > 0)' <<<"$created")"
 "${request[@]}" "$origin/readyz" | jq -e '.status == "ready"' >/dev/null
 "${request[@]}" "${auth[@]}" -H 'Content-Type: application/json' \
     -d '{"body":"Message after stopping im-a","request_key":"compose-message"}' \
-    "$origin/v1/conversations/$room/messages" | jq -e '.sequence == 1' >/dev/null
+    "$origin/v1/conversations/$room/messages" | jq -e '.sequence >= 1 and .body == "Message after stopping im-a"' >/dev/null
 
 "${stack[@]}" up -d --wait im-a
 "${stack[@]}" stop im-b
 "${request[@]}" --retry 6 --retry-delay 1 "${auth[@]}" "$origin/v1/conversations/$room/messages" |
-    jq -e 'length == 1 and .[0].body == "Message after stopping im-a"' >/dev/null
+    jq -e '.[-1].body == "Message after stopping im-a"' >/dev/null
 printf '%s\n' 'Compose deployment, frontend assets, session and replica failover passed.'
