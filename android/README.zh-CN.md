@@ -14,6 +14,23 @@ SDK 模块可构建 AAR。直接使用本地 AAR 时，应用需同时声明 `io
 
 SDK 提供 `watch` 监听实时状态和同步信号。回调运行在 Centrifuge 客户端线程，应用应将界面更新分派到主线程，并在停止监听时关闭返回的 `AutoCloseable`。SDK 还提供会话、文本消息、历史补拉、已读、设备令牌注册、来电信令和 RTC 凭证接口。示例可以发起、接听、拒绝和挂断通话信令。
 
+### 附件、访客信息与联系平台
+
+```kotlin
+val context = ClientContext.app(applicationContext,
+    ContextItem(ContextItemType.PRODUCT, id = "sku-77", title = "Rain jacket", price = "RM 199"))
+val room = client.createConversation("Order question", requestKey, context = context)
+val sent = client.sendAttachment(room.id, bytes, "receipt.pdf", AttachmentKind.FILE, attachmentKey)
+val bytes = client.downloadAttachment(room.id, sent.sequence)
+when (sent.attachment?.preview?.kind) { AttachmentPreviewKind.PDF -> showPdf(bytes); null -> offerDownload(bytes); else -> play(bytes) }
+```
+
+- `sendAttachment(conversationId, content, name, kind, requestKey)` 以 `application/octet-stream` 上传不超过 `MAX_ATTACHMENT_BYTES`（10 MiB）的内容，请求键作为 `Idempotency-Key`，重试时复用。语音须为 WebM、Ogg、MP4（M4A）、MP3、WAV 或 AAC，由服务端校验格式。`downloadAttachment(conversationId, sequence)` 返回文件内容。`Message.attachment` 包含文件名、类型、媒体类型和大小。
+- `attachmentPreview(name, kind, mediaType)` 与 `Attachment.preview` 和 Web SDK 规则一致：语音按服务端校验的媒体类型播放；文件按扩展名预览图片、音频、视频或 PDF。SVG、HTML 和其他类型返回 `null`，应提供下载。
+- `ClientContext.app(context, item)` 上报渠道 `app`、设备语言（BCP 47）、IANA 时区、应用名称和版本，以及 `Android 14` 形式的系统版本。服务端会拒绝的值不会上报。坐席看到的这些值标记为未核实。已核实的 `attributes` 由集成方后端设置，SDK 不提供。
+- 坐席调用 `conversationContext(conversationId)` 查看服务端记录与客户端上报的信息，调用 `inbox(query, cursor, limit)` 获取带发起人身份（`kind`、`shop`、`name`）的收件箱。
+- 商家坐席检查 `capabilities().platformSupport`，调用 `openPlatformSupport()` 获得平台访客会话，再传给 `authenticated`。`identity()` 返回租户名称和访客会话绑定的队列。
+
 启用服务端 Agora 提供方后，通话接通时可在示例点击 **Join audio** 并授权麦克风。加入后可以静音，挂断或退到后台时释放音频。Agora 依赖在示例应用内。Android 与 Web 的双向音频仍待集成验收。
 
 ## SDK 测试

@@ -182,7 +182,8 @@ private struct VisitorView: View {
 
     private func createConversation() async throws {
         guard let session else { return }
-        let created = try await session.client.createConversation(subject: subject, requestKey: createKey.uuidString)
+        let created = try await session.client.createConversation(subject: subject, requestKey: createKey.uuidString,
+                                                                  context: .app())
         subject = ""
         select(created)
     }

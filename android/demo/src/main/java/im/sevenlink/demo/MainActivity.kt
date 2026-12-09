@@ -22,6 +22,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import im.sevenlink.sdk.ApiException
 import im.sevenlink.sdk.Call
 import im.sevenlink.sdk.CallAction
+import im.sevenlink.sdk.ClientContext
 import im.sevenlink.sdk.Conversation
 import im.sevenlink.sdk.Message
 import im.sevenlink.sdk.PushPlatform
@@ -157,7 +158,8 @@ class MainActivity : Activity() {
             if (title.isEmpty()) return@button
             val key = createKey?.takeIf { it.first == title }?.second ?: UUID.randomUUID().toString()
             createKey = title to key
-            perform({ api.createConversation(title, key) }) { selected ->
+            val context = ClientContext.app(this)
+            perform({ api.createConversation(title, key, context = context) }) { selected ->
                 createKey = null
                 selectConversation(selected)
             }

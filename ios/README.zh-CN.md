@@ -19,6 +19,23 @@ let messages = try await client.history(conversationId: conversation.id)
 
 发送或创建会话重试时复用原请求键。实时监听通过 `client.watch()`，前台持有返回的监听对象，后台调用 `close()`，重新进入前台后创建监听。连接成功、重连或收到推送时，`events` 会发出 `.sync`。应用用最后一条已处理的消息序号补拉历史，并按序号去重。SDK 也提供设备令牌绑定、来电状态和 RTC 凭证接口。
 
+### 附件、访客信息与联系平台
+
+```swift
+let context = ClientContext.app(item: ContextItem(type: .product, id: "sku-77", title: "Rain jacket", price: "RM 199"))
+let room = try await client.createConversation(subject: "Order question", requestKey: key, context: context)
+let sent = try await client.sendAttachment(conversationId: room.id, content: data, name: "receipt.pdf",
+                                           kind: .file, requestKey: attachmentKey)
+let bytes = try await client.downloadAttachment(conversationId: room.id, sequence: sent.sequence)
+let preview = sent.attachment?.preview // nil 表示仅提供下载
+```
+
+- `sendAttachment` 以 `application/octet-stream` 上传不超过 `maxAttachmentBytes`（10 MiB）的内容，请求键作为 `Idempotency-Key`，重试时复用。语音须为 WebM、Ogg、MP4（M4A）、MP3、WAV 或 AAC，由服务端校验格式。`downloadAttachment` 返回文件内容。`Message.attachment` 包含文件名、类型、媒体类型和大小。会话的单次请求上限为 30 秒，大文件需要较快的网络。
+- `attachmentPreview(name:kind:mediaType:)` 与 `Attachment.preview` 和 Web SDK 规则一致：语音按服务端校验的媒体类型播放；文件按扩展名预览图片、音频、视频或 PDF。SVG、HTML 和其他类型返回 nil。
+- `ClientContext.app(item:bundle:)` 上报渠道 `app`、设备语言（BCP 47）、IANA 时区、Bundle 显示名称和版本号，以及 `iOS 18.1` 形式的系统版本。服务端会拒绝的值不会上报。坐席看到的这些值标记为未核实。已核实的 `attributes` 由集成方后端设置，SDK 不提供。
+- 坐席调用 `conversationContext(conversationId:)` 查看服务端记录与客户端上报的信息，调用 `inbox(query:cursor:limit:)` 获取带发起人身份（`kind`、`shop`、`name`）的收件箱。
+- 商家坐席检查 `capabilities().platformSupport`，调用 `openPlatformSupport()` 获得平台访客会话，再传给 `authenticated(_:)`。`identity()` 返回租户名称和访客会话绑定的队列。
+
 `IncomingCall` 可读取 PushKit 事件，使用服务端呼叫 ID 生成稳定的 CallKit UUID。`ringingCall` 查询服务端状态，校验会话、接听者及有效期。
 
 在 macOS 运行测试与 iOS Simulator 构建。

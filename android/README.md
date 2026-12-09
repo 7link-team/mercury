@@ -14,6 +14,23 @@ Launch the demo with a test tenant and create a conversation as a guest. Claim i
 
 The SDK exposes `watch` for connection status and sync events. Callbacks run on the Centrifuge client thread. Dispatch UI updates to the main thread and close the returned `AutoCloseable` when finished. The SDK also handles conversations, history, read cursors, device registration, call signaling, and RTC credentials.
 
+### Attachments, visitor context, and platform support
+
+~~~kotlin
+val context = ClientContext.app(applicationContext,
+    ContextItem(ContextItemType.PRODUCT, id = "sku-77", title = "Rain jacket", price = "RM 199"))
+val room = client.createConversation("Order question", requestKey, context = context)
+val sent = client.sendAttachment(room.id, bytes, "receipt.pdf", AttachmentKind.FILE, attachmentKey)
+val bytes = client.downloadAttachment(room.id, sent.sequence)
+when (sent.attachment?.preview?.kind) { AttachmentPreviewKind.PDF -> showPdf(bytes); null -> offerDownload(bytes); else -> play(bytes) }
+~~~
+
+- `sendAttachment(conversationId, content, name, kind, requestKey)` uploads at most `MAX_ATTACHMENT_BYTES` (10 MiB) as `application/octet-stream` with the request key as `Idempotency-Key`. Reuse the key when retrying. Voice notes must be WebM, Ogg, MP4 (M4A), MP3, WAV, or AAC; the server verifies the type. `downloadAttachment(conversationId, sequence)` returns the bytes. `Message.attachment` carries the name, kind, media type, and size.
+- `attachmentPreview(name, kind, mediaType)` and `Attachment.preview` match the Web SDK: voice notes play with the verified media type; files preview as image, audio, video, or PDF by extension. SVG, HTML, and other types return `null`, so offer a download instead.
+- `ClientContext.app(context, item)` reports channel `app`, the device locale (BCP 47) and IANA time zone, the app label and version, and the Android release such as `Android 14`. Values the server would reject are left out. Agents see these values as unverified. Backend-verified requester `attributes` are set by the integrating backend, not the SDK.
+- Agents call `conversationContext(conversationId)` for what the server observed and the client reported, and `inbox(query, cursor, limit)` for inbox items with the requester profile (`kind`, `shop`, `name`).
+- Merchant staff check `capabilities().platformSupport` and call `openPlatformSupport()` to get a platform requester session; pass it to `authenticated`. `identity()` returns the tenant name and the queue a requester session is bound to.
+
 With Agora enabled, choose **Join audio** in an accepted call and grant microphone access. The demo supports muting and releases audio on hangup or backgrounding.
 
 ## Test and verify notifications

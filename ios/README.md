@@ -19,6 +19,23 @@ let messages = try await client.history(conversationId: conversation.id)
 
 Reuse the original request key when retrying a send or conversation creation. Retain the listener returned by `client.watch()` in the foreground. Close it in the background and create a new listener on return. On sync, fetch history after the last processed sequence and deduplicate by sequence.
 
+### Attachments, visitor context, and platform support
+
+~~~swift
+let context = ClientContext.app(item: ContextItem(type: .product, id: "sku-77", title: "Rain jacket", price: "RM 199"))
+let room = try await client.createConversation(subject: "Order question", requestKey: key, context: context)
+let sent = try await client.sendAttachment(conversationId: room.id, content: data, name: "receipt.pdf",
+                                           kind: .file, requestKey: attachmentKey)
+let bytes = try await client.downloadAttachment(conversationId: room.id, sequence: sent.sequence)
+let preview = sent.attachment?.preview // nil: offer a download
+~~~
+
+- `sendAttachment` uploads at most `maxAttachmentBytes` (10 MiB) as `application/octet-stream` with the request key as `Idempotency-Key`. Reuse the key when retrying. Voice notes must be WebM, Ogg, MP4 (M4A), MP3, WAV, or AAC; the server verifies the type. `downloadAttachment` returns the bytes. `Message.attachment` carries the name, kind, media type, and size. The session allows 30 seconds per request, so large uploads need a fast connection.
+- `attachmentPreview(name:kind:mediaType:)` and `Attachment.preview` match the Web SDK: voice notes play with the verified media type; files preview as image, audio, video, or PDF by extension. SVG, HTML, and other types return nil.
+- `ClientContext.app(item:bundle:)` reports channel `app`, the device locale (BCP 47) and IANA time zone, the bundle display name and short version, and the OS version such as `iOS 18.1`. Values the server would reject are left out. Agents see these values as unverified. Backend-verified requester `attributes` are set by the integrating backend, not the SDK.
+- Agents call `conversationContext(conversationId:)` for what the server observed and the client reported, and `inbox(query:cursor:limit:)` for inbox items with the requester profile (`kind`, `shop`, `name`).
+- Merchant staff check `capabilities().platformSupport` and call `openPlatformSupport()` to get a platform requester session; pass it to `authenticated(_:)`. `identity()` returns the tenant name and the queue a requester session is bound to.
+
 `IncomingCall` maps each PushKit call ID to a stable CallKit UUID. Use `ringingCall` to verify the conversation, recipient, and expiry before presenting actions.
 
 ## Build and run

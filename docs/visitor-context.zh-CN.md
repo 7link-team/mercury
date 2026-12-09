@@ -13,9 +13,10 @@
 - 客户端在 `POST /v1/conversations` 的 `context` 中上报：渠道、页面地址与标题、来源页、语言、时区、应用名称/版本/平台，以及咨询对象（类型、ID、标题、链接、价格文本）。
 - 请求方会话的 `attributes` 由集成后端核实，例如会员等级。再次签发时传入则整体替换，不传则保留。
 - 坐席接口 `GET /v1/conversations/{id}/context` 和 Web 工作台的访客信息面板。
+- Android 与 iOS SDK：`ClientContext.app` 上报渠道 `app`、设备语言与时区、应用名称与版本和系统版本；`conversationContext` 读取坐席视图。
 - `GET /v1/session` 返回租户名称，界面始终显示当前租户。访客表单不再预填租户，可用 `?tenant=` 预填，Web demo 可用 `?item_type=`、`?item_id=`、`?item_title=`、`?item_url=`、`?item_price=` 指定咨询对象。
 
-不包含：实时在线状态、会话开始后的浏览轨迹、商品图片（加载客户端提供的图片会向第三方暴露坐席地址）、Android 和 iOS SDK（与附件一起在移动端批次实现）、邮件会话。
+不包含：实时在线状态、会话开始后的浏览轨迹、商品图片（加载客户端提供的图片会向第三方暴露坐席地址）、邮件会话。
 
 ## 规则
 

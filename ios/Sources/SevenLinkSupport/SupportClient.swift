@@ -18,6 +18,66 @@ public struct Message: Decodable, Sendable {
     public let sequence: Int64
     public let authorId: String
     public let body: String
+    public let attachment: Attachment?
+}
+
+public struct Capabilities: Decodable, Sendable {
+    public let voice: Bool
+    public let attachments: Bool
+    /// Whether agents of this tenant can contact the linked platform tenant.
+    public let platformSupport: Bool
+
+    private enum CodingKeys: String, CodingKey { case voice, attachments, platformSupport }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        voice = try container.decodeIfPresent(Bool.self, forKey: .voice) ?? false
+        attachments = try container.decodeIfPresent(Bool.self, forKey: .attachments) ?? false
+        platformSupport = try container.decodeIfPresent(Bool.self, forKey: .platformSupport) ?? false
+    }
+}
+
+public struct SessionTenant: Decodable, Sendable {
+    public let slug: String
+    public let name: String
+}
+
+/// The signed-in actor. `queueId` is set when a requester session is bound to one queue.
+public struct SessionInfo: Decodable, Sendable {
+    public let actorId: String
+    public let role: String
+    public let admin: Bool
+    public let expiresAt: String
+    public let queueId: String?
+    public let tenant: SessionTenant
+}
+
+/// A conversation in an agent's inbox. `requester` is set for chat conversations.
+public struct InboxItem: Decodable, Identifiable, Sendable {
+    public let conversation: Conversation
+    public let channel: String
+    public let unread: Int64
+    public let readSequence: Int64
+    public let peerReadSequence: Int64
+    public let requester: RequesterProfile?
+    public var id: String { conversation.id }
+
+    private enum CodingKeys: String, CodingKey { case channel, unread, readSequence, peerReadSequence, requester }
+
+    public init(from decoder: any Decoder) throws {
+        conversation = try Conversation(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        channel = try container.decode(String.self, forKey: .channel)
+        unread = try container.decodeIfPresent(Int64.self, forKey: .unread) ?? 0
+        readSequence = try container.decodeIfPresent(Int64.self, forKey: .readSequence) ?? 0
+        peerReadSequence = try container.decodeIfPresent(Int64.self, forKey: .peerReadSequence) ?? 0
+        requester = try container.decodeIfPresent(RequesterProfile.self, forKey: .requester)
+    }
+}
+
+public struct InboxPage: Decodable, Sendable {
+    public let items: [InboxItem]
+    public let nextCursor: String?
 }
 
 public struct SupportCall: Decodable, Identifiable, Sendable {
@@ -98,12 +158,59 @@ public struct SupportClient: Sendable {
         try await decode("POST", ["v1", "tenants", tenant, "guest-sessions"], authenticated: false)
     }
 
-    public func createConversation(subject: String, requestKey: String, queueId: String = "") async throws -> Conversation {
-        try await decode("POST", ["v1", "conversations"], body: ["subject": subject, "request_key": requestKey, "queue_id": queueId])
+    public func identity() async throws -> SessionInfo { try await decode("GET", ["v1", "session"]) }
+
+    public func capabilities() async throws -> Capabilities { try await decode("GET", ["v1", "capabilities"]) }
+
+    /// Opens a platform support session for an agent of a linked merchant tenant.
+    /// Offer it when `Capabilities.platformSupport` is true, then pass the result
+    /// to `authenticated(_:)` to contact the platform as a merchant requester.
+    public func openPlatformSupport() async throws -> SupportSession {
+        try await decode("POST", ["v1", "platform-support", "sessions"])
+    }
+
+    /// Creates a conversation. Pass `context`, for example `ClientContext.app()`, to describe the app and item.
+    public func createConversation(subject: String, requestKey: String, queueId: String = "",
+                                   context: ClientContext? = nil) async throws -> Conversation {
+        var body: [String: any Sendable] = ["subject": subject, "request_key": requestKey, "queue_id": queueId]
+        if let context { body["context"] = context.json }
+        return try await decode("POST", ["v1", "conversations"], body: body)
     }
 
     public func conversations() async throws -> [Conversation] {
         try await decode("GET", ["v1", "conversations"])
+    }
+
+    /// Lists an agent's inbox.
+    public func inbox(query: String = "", cursor: String = "", limit: Int = 30) async throws -> InboxPage {
+        guard (1...100).contains(limit) else { throw SupportError.invalidPagination }
+        return try await decode("GET", ["v1", "conversations", "page"], query: [
+            URLQueryItem(name: "q", value: query), URLQueryItem(name: "cursor", value: cursor),
+            URLQueryItem(name: "limit", value: String(limit))
+        ])
+    }
+
+    /// Returns what an agent may see about the requester of a chat conversation.
+    public func conversationContext(conversationId: String) async throws -> ConversationContext {
+        try await decode("GET", room(conversationId) + ["context"], snakeCase: false)
+    }
+
+    /// Sends a file or voice note of at most `maxAttachmentBytes`. Reuse `requestKey` when retrying.
+    /// The server accepts voice notes in WebM, Ogg, MP4 (M4A), MP3, WAV, or AAC and verifies the type.
+    public func sendAttachment(conversationId: String, content: Data, name: String, kind: AttachmentKind,
+                               requestKey: String) async throws -> Message {
+        let query = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "kind", value: kind.rawValue)]
+        let bytes = try await request("POST", room(conversationId) + ["attachments"], payload: (content, "application/octet-stream"),
+                                      query: query, headers: ["Idempotency-Key": requestKey])
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(Message.self, from: bytes)
+    }
+
+    /// Downloads the attachment of the message at `sequence`.
+    public func downloadAttachment(conversationId: String, sequence: Int64) async throws -> Data {
+        guard sequence >= 1 else { throw SupportError.invalidPath }
+        return try await request("GET", room(conversationId) + ["attachments", String(sequence)], accept: nil)
     }
 
     public func send(conversationId: String, text: String, requestKey: String) async throws -> Message {
@@ -160,15 +267,23 @@ public struct SupportClient: Sendable {
     private func room(_ id: String) -> [String] { ["v1", "conversations", id] }
 
     private func decode<T: Decodable>(_ method: String, _ path: [String], body: [String: any Sendable]? = nil,
-                                     query: [URLQueryItem] = [], authenticated: Bool = true) async throws -> T {
-        let bytes = try await request(method, path, body: body, query: query, authenticated: authenticated)
+                                     query: [URLQueryItem] = [], authenticated: Bool = true,
+                                     snakeCase: Bool = true) async throws -> T {
+        let payload = try body.map { (try JSONSerialization.data(withJSONObject: $0), "application/json") }
+        let bytes = try await request(method, path, payload: payload, query: query, authenticated: authenticated)
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        // The context response keeps attribute labels as sent, so it is decoded without key conversion.
+        if snakeCase { decoder.keyDecodingStrategy = .convertFromSnakeCase }
         return try decoder.decode(T.self, from: bytes)
     }
 
-    private func request(_ method: String, _ path: [String], body: [String: any Sendable]? = nil,
-                         query: [URLQueryItem] = [], authenticated: Bool = true) async throws -> Data {
+    private func request(_ method: String, _ path: [String], body: [String: any Sendable]) async throws -> Data {
+        try await request(method, path, payload: (try JSONSerialization.data(withJSONObject: body), "application/json"))
+    }
+
+    private func request(_ method: String, _ path: [String], payload: (Data, String)? = nil,
+                         query: [URLQueryItem] = [], headers: [String: String] = [:],
+                         accept: String? = "application/json", authenticated: Bool = true) async throws -> Data {
         guard var components = URLComponents(url: origin, resolvingAgainstBaseURL: false) else { throw SupportError.invalidOrigin }
         let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-~.")
         let segments = try path.map { segment in
@@ -178,18 +293,25 @@ public struct SupportClient: Sendable {
             return encoded
         }
         components.percentEncodedPath = "/" + segments.joined(separator: "/")
-        if !query.isEmpty { components.queryItems = query }
+        if !query.isEmpty {
+            // Percent-encode "+" and other reserved characters so the server reads values literally.
+            components.percentEncodedQuery = query.map { item in
+                [item.name, item.value ?? ""].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+                    .joined(separator: "=")
+            }.joined(separator: "&")
+        }
         guard let url = components.url else { throw SupportError.invalidPath }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if authenticated {
             guard let token, !token.isEmpty else { throw SupportError.missingSession }
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
-        if let body {
-            request.httpBody = try JSONSerialization.data(withJSONObject: body)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let payload {
+            request.httpBody = payload.0
+            request.setValue(payload.1, forHTTPHeaderField: "Content-Type")
         }
         let (data, result) = try await transport.data(for: request)
         guard let response = result as? HTTPURLResponse else { throw SupportError.invalidResponse }

@@ -13,12 +13,12 @@ Included:
 - Client-reported values in `POST /v1/conversations` under `context`: channel, page URL and title, referrer, locale, time zone, app name, version and platform, and the item being discussed (type, ID, title, URL, price text).
 - Backend-verified `attributes` on requester sessions, such as membership level. A later exchange that includes `attributes` replaces them; an exchange without them keeps the stored values.
 - `GET /v1/conversations/{id}/context` for agents, and a visitor information panel in the Web workbench.
+- Android and iOS SDKs: `ClientContext.app` reports channel `app`, the device locale and time zone, the app name and version, and the OS version; `conversationContext` reads the agent view.
 - The tenant name in `GET /v1/session` and on screen for every signed-in user. The guest form no longer pre-fills a tenant. `?tenant=` pre-fills it, and `?item_type=`, `?item_id=`, `?item_title=`, `?item_url=`, and `?item_price=` describe the item in the Web demo.
 
 Excluded:
 
 - Live online presence, browsing history after the conversation starts, and product images. Images from client URLs would reveal agents' addresses to third parties.
-- Android and iOS SDK support. Those SDKs gain the same `context` fields together with attachments in the mobile batch.
 - Email conversations, which have no client context.
 
 ## Rules

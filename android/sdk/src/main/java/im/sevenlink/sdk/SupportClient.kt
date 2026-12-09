@@ -10,7 +10,23 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 data class Session(val token: String, val actorId: String, val expiresAt: String)
 data class Conversation(val id: String, val subject: String, val agentId: String, val closed: Boolean)
-data class Message(val sequence: Long, val authorId: String, val body: String, val id: String? = null)
+data class Message(
+    val sequence: Long, val authorId: String, val body: String, val id: String? = null,
+    val attachment: Attachment? = null,
+)
+data class Capabilities(val voice: Boolean, val attachments: Boolean, val platformSupport: Boolean)
+data class SessionTenant(val slug: String, val name: String)
+/** The signed-in actor. [queueId] is set when a requester session is bound to one queue. */
+data class SessionInfo(
+    val actorId: String, val role: String, val admin: Boolean, val expiresAt: String,
+    val queueId: String?, val tenant: SessionTenant,
+)
+/** A conversation in an agent's inbox. [requester] is set for chat conversations. */
+data class InboxItem(
+    val conversation: Conversation, val channel: String, val unread: Long, val readSequence: Long,
+    val peerReadSequence: Long, val requester: RequesterProfile?,
+)
+data class InboxPage(val items: List<InboxItem>, val nextCursor: String?)
 data class Call(
     val id: String, val conversationId: String, val callerId: String, val calleeId: String,
     val state: String, val deadline: String,
@@ -44,17 +60,52 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
         return Session(token, identity.getString("actor_id"), identity.getString("expires_at"))
     }
 
-    fun openGuest(tenant: String): Session {
-        val result = objectRequest("POST", "/v1/tenants/${encode(tenant)}/guest-sessions")
-        return Session(result.getString("token"), result.getString("actor_id"), result.getString("expires_at"))
+    fun openGuest(tenant: String): Session = session(objectRequest("POST", "/v1/tenants/${encode(tenant)}/guest-sessions"))
+
+    fun identity(): SessionInfo {
+        val value = objectRequest("GET", "/v1/session")
+        val tenant = value.getJSONObject("tenant")
+        return SessionInfo(value.getString("actor_id"), value.getString("role"), value.optBoolean("admin"),
+            value.getString("expires_at"), value.text("queue_id"), SessionTenant(tenant.getString("slug"), tenant.getString("name")))
     }
 
-    fun createConversation(subject: String, requestKey: String, queueId: String = ""): Conversation =
-        conversation(objectRequest("POST", "/v1/conversations",
-            body("subject" to subject, "request_key" to requestKey, "queue_id" to queueId)))
+    fun capabilities(): Capabilities {
+        val value = objectRequest("GET", "/v1/capabilities")
+        return Capabilities(value.optBoolean("voice"), value.optBoolean("attachments"), value.optBoolean("platform_support"))
+    }
+
+    /**
+     * Opens a platform support session for an agent of a linked merchant tenant.
+     * Offer it when [Capabilities.platformSupport] is true, then pass the result
+     * to [authenticated] to contact the platform as a merchant requester.
+     */
+    fun openPlatformSupport(): Session = session(objectRequest("POST", "/v1/platform-support/sessions"))
+
+    /** Creates a conversation. Pass [context], for example [ClientContext.app], to describe the app and item. */
+    fun createConversation(subject: String, requestKey: String, queueId: String = "", context: ClientContext? = null): Conversation {
+        val content = body("subject" to subject, "request_key" to requestKey, "queue_id" to queueId)
+        context?.let { content.put("context", it.toJson()) }
+        return conversation(objectRequest("POST", "/v1/conversations", content))
+    }
 
     fun conversations(): List<Conversation> =
         arrayRequest("/v1/conversations").map(::conversation)
+
+    /** Lists an agent's inbox. */
+    fun inbox(query: String = "", cursor: String = "", limit: Int = 30): InboxPage {
+        require(limit in 1..100)
+        val page = objectRequest("GET", "/v1/conversations/page?q=${encode(query)}&cursor=${encode(cursor)}&limit=$limit")
+        val items = page.optJSONArray("items") ?: JSONArray()
+        return InboxPage(List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            InboxItem(conversation(item), item.getString("channel"), item.optLong("unread"), item.optLong("read_sequence"),
+                item.optLong("peer_read_sequence"), item.optJSONObject("requester")?.let(::requesterProfile))
+        }, page.text("next_cursor"))
+    }
+
+    /** Returns what an agent may see about the requester of a chat conversation. */
+    fun conversationContext(conversationId: String): ConversationContext =
+        conversationContext(objectRequest("GET", room(conversationId) + "/context"))
 
     fun send(conversationId: String, text: String, requestKey: String): Message =
         message(objectRequest("POST", room(conversationId) + "/messages",
@@ -63,6 +114,23 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
     fun history(conversationId: String, after: Long = 0, limit: Int = 100): List<Message> {
         require(after >= 0 && limit in 1..100)
         return arrayRequest(room(conversationId) + "/messages?after=$after&limit=$limit").map(::message)
+    }
+
+    /**
+     * Sends a file or voice note of at most [MAX_ATTACHMENT_BYTES]. Reuse [requestKey] when retrying.
+     * The server accepts voice notes in WebM, Ogg, MP4 (M4A), MP3, WAV, or AAC and verifies the type.
+     */
+    fun sendAttachment(conversationId: String, content: ByteArray, name: String, kind: AttachmentKind,
+                       requestKey: String): Message {
+        val path = room(conversationId) + "/attachments?name=${encode(name)}&kind=${kind.wire}"
+        val reply = transfer("POST", path, content to "application/octet-stream", requestKey, json = true, ATTACHMENT_TIMEOUT)
+        return message(JSONObject(String(reply, UTF_8)))
+    }
+
+    /** Downloads the attachment of the message at [sequence]. */
+    fun downloadAttachment(conversationId: String, sequence: Long): ByteArray {
+        require(sequence >= 1)
+        return transfer("GET", room(conversationId) + "/attachments/$sequence", null, null, json = false, ATTACHMENT_TIMEOUT)
     }
 
     fun markRead(conversationId: String, sequence: Long) {
@@ -98,8 +166,13 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
         value.getString("caller_id"), value.getString("callee_id"), value.getString("state"), value.getString("deadline"))
     private fun conversation(value: JSONObject) = Conversation(value.getString("id"), value.getString("subject"),
         value.optString("agent_id"), !value.isNull("closed_at"))
+    private fun session(value: JSONObject) =
+        Session(value.getString("token"), value.getString("actor_id"), value.getString("expires_at"))
     private fun message(value: JSONObject) = Message(value.getLong("sequence"), value.getString("author_id"), value.getString("body"),
-        value.optString("id").takeUnless { value.isNull("id") })
+        value.optString("id").takeUnless { value.isNull("id") }, value.optJSONObject("attachment")?.let(::attachment))
+    private fun attachment(value: JSONObject) = Attachment(value.getString("name"),
+        if (value.getString("kind") == AttachmentKind.VOICE.wire) AttachmentKind.VOICE else AttachmentKind.FILE,
+        value.getString("media_type"), value.getLong("size"))
     private fun room(id: String) = "/v1/conversations/${encode(id)}"
     private fun callPath(call: Call) = room(call.conversationId) + "/calls/${encode(call.id)}"
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
@@ -111,18 +184,25 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
     }
 
     private fun request(method: String, path: String, body: JSONObject? = null): String {
+        val payload = body?.let { it.toString().toByteArray(UTF_8) to "application/json" }
+        return String(transfer(method, path, payload, null, json = true, readTimeout = 10000), UTF_8)
+    }
+
+    private fun transfer(method: String, path: String, payload: Pair<ByteArray, String>?, idempotencyKey: String?,
+                         json: Boolean, readTimeout: Int): ByteArray {
         val connection = base.resolve(path).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 5000
-            connection.readTimeout = 10000
-            connection.setRequestProperty("Accept", "application/json")
+            connection.readTimeout = readTimeout
+            if (json) connection.setRequestProperty("Accept", "application/json")
             token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
-            if (body != null) {
-                val content = body.toString().toByteArray(UTF_8)
+            idempotencyKey?.let { connection.setRequestProperty("Idempotency-Key", it) }
+            if (payload != null) {
+                val (content, type) = payload
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
+                connection.setRequestProperty("Content-Type", type)
                 connection.setFixedLengthStreamingMode(content.size)
                 connection.outputStream.use { it.write(content) }
             }
@@ -132,9 +212,14 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
                 val problem = runCatching { JSONObject(detail.orEmpty()).optString("detail") }.getOrNull().orEmpty()
                 throw ApiException(status, problem.ifEmpty { "HTTP $status" })
             }
-            return connection.inputStream.bufferedReader(UTF_8).use { it.readText() }
+            return connection.inputStream.use { it.readBytes() }
         } finally {
             connection.disconnect()
         }
+    }
+
+    private companion object {
+        /** The server allows 30 seconds to store an attachment. */
+        const val ATTACHMENT_TIMEOUT = 35000
     }
 }

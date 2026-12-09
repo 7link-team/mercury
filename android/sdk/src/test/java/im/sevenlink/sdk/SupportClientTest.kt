@@ -2,6 +2,8 @@ package im.sevenlink.sdk
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
@@ -86,6 +88,137 @@ class SupportClientTest {
     }
 
     @Test
+    fun attachmentsTransferBinaryWithIdempotency() = withServer {
+        val signedIn = SupportClient(origin, "test-token")
+        replies.add(200 to """{"sequence":12,"author_id":"visitor","body":"","attachment":{"name":"附件 a+b.txt","kind":"file","media_type":"application/octet-stream","size":15}}""")
+        val sent = signedIn.sendAttachment("room/01", "private content".toByteArray(), "附件 a+b.txt", AttachmentKind.FILE, "request-4")
+        assertEquals(Attachment("附件 a+b.txt", AttachmentKind.FILE, "application/octet-stream", 15), sent.attachment)
+        val upload = raw("POST", "/v1/conversations/room%2F01/attachments?name=%E9%99%84%E4%BB%B6%20a%2Bb.txt&kind=file")
+        assertEquals("private content", upload.body)
+        assertEquals("application/octet-stream", upload.contentType)
+        assertEquals("request-4", upload.idempotencyKey)
+
+        replies.add(200 to "private content")
+        assertEquals("private content", String(signedIn.downloadAttachment("room/01", 12)))
+        assertNotEquals("application/json", raw("GET", "/v1/conversations/room%2F01/attachments/12").accept)
+        assertThrows(IllegalArgumentException::class.java) { signedIn.downloadAttachment("room", 0) }
+
+        replies.add(200 to """[{"sequence":3,"author_id":"agent","body":"","attachment":{"name":"voice-1.m4a","kind":"voice","media_type":"audio/mp4","size":9}},{"sequence":4,"author_id":"agent","body":"Hi"}]""")
+        val (voice, text) = signedIn.history("room")
+        assertEquals(AttachmentPreview(AttachmentPreviewKind.AUDIO, "audio/mp4"), voice.attachment?.preview)
+        assertNull(text.attachment)
+        request("GET", "/v1/conversations/room/messages?after=0&limit=100")
+    }
+
+    @Test
+    fun attachmentPreviewsFollowVerifiedVoiceTypesAndExtensions() {
+        assertEquals(AttachmentPreview(AttachmentPreviewKind.AUDIO, "audio/webm"),
+            attachmentPreview("voice-1.webm", AttachmentKind.VOICE, "audio/webm"))
+        assertEquals(AttachmentPreview(AttachmentPreviewKind.AUDIO, "audio/mpeg"),
+            attachmentPreview("录音.MP3", AttachmentKind.VOICE, "audio/mpeg"))
+        for ((name, kind, type) in listOf(
+            Triple("Photo.JPG", AttachmentPreviewKind.IMAGE, "image/jpeg"), Triple("scan.png", AttachmentPreviewKind.IMAGE, "image/png"),
+            Triple("a.b.webp", AttachmentPreviewKind.IMAGE, "image/webp"), Triple("note.mp3", AttachmentPreviewKind.AUDIO, "audio/mpeg"),
+            Triple("note.wav", AttachmentPreviewKind.AUDIO, "audio/wav"), Triple("memo.m4a", AttachmentPreviewKind.AUDIO, "audio/mp4"),
+            Triple("clip.mp4", AttachmentPreviewKind.VIDEO, "video/mp4"), Triple("IMG_0001.MOV", AttachmentPreviewKind.VIDEO, "video/quicktime"),
+            Triple("invoice.pdf", AttachmentPreviewKind.PDF, "application/pdf"),
+        )) assertEquals(name, AttachmentPreview(kind, type), attachmentPreview(name, AttachmentKind.FILE, "application/octet-stream"))
+        for (name in listOf("report.docx", "archive.zip", "noextension", "image.svg", "page.html", ".pdf.exe", "x.pdfx")) {
+            assertNull(name, attachmentPreview(name, AttachmentKind.FILE, "application/octet-stream"))
+        }
+    }
+
+    @Test
+    fun platformSupportIdentityAndInboxRequesters() = withServer {
+        val signedIn = SupportClient(origin, "test-token")
+        replies.add(200 to """{"voice":true,"attachments":false,"platform_support":true}""")
+        assertEquals(Capabilities(voice = true, attachments = false, platformSupport = true), signedIn.capabilities())
+        request("GET", "/v1/capabilities")
+        replies.add(200 to """{"voice":false,"attachments":true}""")
+        assertFalse(signedIn.capabilities().platformSupport)
+        request("GET", "/v1/capabilities")
+
+        replies.add(200 to """{"token":"platform-token","actor_id":"merchant","expires_at":"2030-01-01T00:00:00Z"}""")
+        assertEquals(Session("platform-token", "merchant", "2030-01-01T00:00:00Z"), signedIn.openPlatformSupport())
+        request("POST", "/v1/platform-support/sessions")
+        replies.add(404 to """{"detail":"not found"}""")
+        assertEquals(404, assertThrows(ApiException::class.java) { signedIn.openPlatformSupport() }.status)
+        request("POST", "/v1/platform-support/sessions")
+
+        replies.add(200 to """{"actor_id":"merchant","role":"guest","admin":false,"expires_at":"2030-01-01T00:00:00Z","queue_id":"queue/1","tenant":{"slug":"platform","name":"Platform 平台"}}""")
+        assertEquals(SessionInfo("merchant", "guest", false, "2030-01-01T00:00:00Z", "queue/1", SessionTenant("platform", "Platform 平台")),
+            signedIn.identity())
+        request("GET", "/v1/session")
+        replies.add(200 to """{"actor_id":"agent","role":"agent","admin":true,"expires_at":"2030-01-01T00:00:00Z","tenant":{"slug":"shop","name":"Shop"}}""")
+        assertNull(signedIn.identity().queueId)
+        request("GET", "/v1/session")
+
+        replies.add(200 to """{"items":[
+            {"id":"room","subject":"Refund","agent_id":"","channel":"chat","unread":2,"read_sequence":1,"peer_read_sequence":3,"requester":{"kind":"merchant","shop":"Shop A","name":"Shop A · ops"}},
+            {"id":"mail","subject":"Invoice","agent_id":"agent","channel":"email","unread":0,"read_sequence":4,"peer_read_sequence":0}],
+            "next_cursor":"cursor/2"}""")
+        val page = signedIn.inbox("new + old", "cursor/1", 10)
+        request("GET", "/v1/conversations/page?q=new%20%2B%20old&cursor=cursor%2F1&limit=10")
+        assertEquals("cursor/2", page.nextCursor)
+        assertEquals(RequesterProfile("merchant", "Shop A", "Shop A · ops"), page.items[0].requester)
+        assertEquals(2L, page.items[0].unread)
+        assertEquals("Invoice", page.items[1].conversation.subject)
+        assertNull(page.items[1].requester)
+        replies.add(200 to """{"items":[]}""")
+        assertNull(signedIn.inbox().nextCursor)
+        request("GET", "/v1/conversations/page?q=&cursor=&limit=30")
+        assertThrows(IllegalArgumentException::class.java) { signedIn.inbox(limit = 0) }
+    }
+
+    @Test
+    fun conversationsCarryClientContextAndAgentsReadIt() = withServer {
+        val signedIn = SupportClient(origin, "test-token")
+        val context = ClientContext.app(" Shop\u0007App ".padEnd(80, 'x'), "2.4.1", "Android 14", Locale.forLanguageTag("ms-MY"),
+            ZoneId.of("Asia/Kuala_Lumpur"), ContextItem(ContextItemType.PRODUCT, "sku-77", "Rain Jacket", "data:text/html,x", "RM 199"))
+        assertEquals(ContextChannel.APP, context.channel)
+        assertEquals(64, context.appName!!.codePointCount(0, context.appName!!.length))
+        assertFalse(context.appName!!.contains('\u0007'))
+        assertEquals(ContextItem(ContextItemType.PRODUCT, "sku-77", "Rain Jacket", null, "RM 199"), context.item)
+        replies.add(200 to """{"id":"room","subject":"Jacket","agent_id":""}""")
+        signedIn.createConversation("Jacket", "create-id", context = context)
+        val sent = request("POST", "/v1/conversations").getJSONObject("context")
+        assertEquals("app", sent.getString("channel"))
+        assertEquals("ms-MY", sent.getString("locale"))
+        assertEquals("Asia/Kuala_Lumpur", sent.getString("time_zone"))
+        assertEquals("2.4.1", sent.getString("app_version"))
+        assertEquals("Android 14", sent.getString("app_platform"))
+        assertEquals("product", sent.getJSONObject("item").getString("type"))
+        assertFalse(sent.getJSONObject("item").has("url"))
+        assertFalse(sent.has("page_url"))
+
+        replies.add(200 to """{"id":"room","subject":"Jacket","agent_id":""}""")
+        signedIn.createConversation("Jacket", "create-id")
+        assertFalse(request("POST", "/v1/conversations").has("context"))
+
+        val bare = ClientContext.app(null, " ", "Android ", Locale.ROOT, ZoneId.of("GMT+08:00"), ContextItem(title = " "))
+        assertEquals(ClientContext(channel = ContextChannel.APP, appPlatform = "Android"), bare)
+        assertEquals("zh-Hans-CN", ClientContext.app(null, null, "", Locale.forLanguageTag("zh-Hans-CN"), ZoneId.of("UTC"), null).locale)
+
+        replies.add(200 to """{"client_ip":"203.0.113.9","location":{"country_code":"MY","city":"Kuala Lumpur"},"user_agent":"okhttp","channel":"app",
+            "app_name":"Shop","locale":"ms-MY","time_zone":"Asia/Kuala_Lumpur","item":{"type":"order","id":"A-1"},
+            "requester":{"kind":"customer","name":"Aminah","attributes":{"member_level":"Gold"}},"created_at":"2030-01-01T00:00:00Z"}""")
+        val seen = signedIn.conversationContext("A/B")
+        request("GET", "/v1/conversations/A%2FB/context")
+        assertEquals("203.0.113.9", seen.clientIp)
+        assertEquals(VisitorLocation("MY", null, "Kuala Lumpur"), seen.location)
+        assertEquals(ContextChannel.APP, seen.reported.channel)
+        assertEquals(ContextItem(ContextItemType.ORDER, "A-1"), seen.reported.item)
+        assertEquals(RequesterProfile("customer", null, "Aminah"), seen.requester)
+        assertEquals(mapOf("member_level" to "Gold"), seen.attributes)
+        replies.add(200 to """{"requester":{"kind":"guest"}}""")
+        val empty = signedIn.conversationContext("room")
+        request("GET", "/v1/conversations/room/context")
+        assertEquals(ClientContext(), empty.reported)
+        assertNull(empty.location)
+        assertTrue(empty.attributes.isEmpty())
+    }
+
+    @Test
     fun transportReportsProblemsAndRejectsRedirects() = withServer {
         val signedIn = SupportClient(origin, "test-token")
         replies.add(409 to """{"detail":"revision conflict"}""")
@@ -110,7 +243,8 @@ class SupportClientTest {
     }
 
     private class Fixture : AutoCloseable {
-        private data class Request(val method: String, val target: String, val authorization: String?, val body: String)
+        data class Request(val method: String, val target: String, val authorization: String?, val body: String,
+                           val contentType: String?, val idempotencyKey: String?, val accept: String?)
 
         val replies = LinkedBlockingQueue<Pair<Int, String>>()
         private val received = LinkedBlockingQueue<Request>()
@@ -124,7 +258,9 @@ class SupportClientTest {
                 exchange.use {
                     received.add(Request(exchange.requestMethod, exchange.requestURI.toString(),
                         exchange.requestHeaders.getFirst("Authorization"),
-                        exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() }))
+                        exchange.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() },
+                        exchange.requestHeaders.getFirst("Content-Type"), exchange.requestHeaders.getFirst("Idempotency-Key"),
+                        exchange.requestHeaders.getFirst("Accept")))
                     val (status, response) = replies.poll() ?: (500 to "Unexpected request")
                     if (status == 302) exchange.responseHeaders.set("Location", "$origin/unexpected")
                     val content = response.toByteArray(Charsets.UTF_8)
@@ -135,12 +271,15 @@ class SupportClientTest {
             server.start()
         }
 
-        fun request(method: String, target: String, authenticated: Boolean = true): JSONObject {
+        fun request(method: String, target: String, authenticated: Boolean = true): JSONObject =
+            JSONObject(raw(method, target, authenticated).body.ifEmpty { "{}" })
+
+        fun raw(method: String, target: String, authenticated: Boolean = true): Request {
             val captured = checkNotNull(received.poll(2, TimeUnit.SECONDS))
             assertEquals(method, captured.method)
             assertEquals(target, captured.target)
             assertEquals(if (authenticated) "Bearer test-token" else null, captured.authorization)
-            return JSONObject(captured.body.ifEmpty { "{}" })
+            return captured
         }
 
         override fun close() = server.stop(0)
