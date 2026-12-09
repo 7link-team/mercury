@@ -68,10 +68,10 @@ func New(router chi.Router, settings Config) huma.API {
 	// The application contract is the exact {code,message,meta,data} envelope.
 	config.CreateHooks = nil
 	if settings.PlainResponses {
-		config.DocsPath = ""
 		if !settings.OpenAPI.Enabled {
 			config.OpenAPIPath = ""
 		}
+		config = registerDocs(router, config, name, settings)
 		return humachi.New(router, config)
 	}
 	config.OnAddOperation = append(config.OnAddOperation, respx.DocumentValidationErrors, func(_ *huma.OpenAPI, op *huma.Operation) {
@@ -84,6 +84,14 @@ func New(router chi.Router, settings Config) huma.API {
 		config.OpenAPIPath = ""
 	}
 	config.Transformers = append(config.Transformers, respx.LocalizeMessage)
+	config = registerDocs(router, config, name, settings)
+
+	respx.Install()
+	return humachi.New(router, config)
+}
+
+// registerDocs mounts the landing page and the embedded documentation site.
+func registerDocs(router chi.Router, config huma.Config, name string, settings Config) huma.Config {
 	resources := make([]docs.Resource, len(settings.Landing.Resources))
 	for index, resource := range settings.Landing.Resources {
 		resources[index] = docs.Resource{
@@ -93,7 +101,7 @@ func New(router chi.Router, settings Config) huma.API {
 			Href:        resource.Href,
 		}
 	}
-	config = docs.Register(router, config, docs.Options{
+	return docs.Register(router, config, docs.Options{
 		Name:             name,
 		LandingEnabled:   settings.Landing.Enabled,
 		DocsEnabled:      settings.Docs.Enabled,
@@ -102,7 +110,4 @@ func New(router chi.Router, settings Config) huma.API {
 		AdvertiseHealth:  settings.Landing.AdvertiseHealth,
 		Resources:        resources,
 	})
-
-	respx.Install()
-	return humachi.New(router, config)
 }

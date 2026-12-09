@@ -115,6 +115,7 @@ Tickets support assignment, priority, internal notes, revision checks, and resol
 
 ## Integrations
 
+- **API reference and help center.** The service publishes the OpenAPI document at `/openapi.json` and `/openapi.yaml`, an interactive reference at `/docs`, and a landing page at `/`. Set `IM_API_DOCS=off` to remove them. `7link-im openapi --out docs/openapi.json [--format json|yaml]` exports the same document without a database, and a test fails when the committed [docs/openapi.json](docs/openapi.json) drifts. The Web help center at `/help.html` covers the visitor, agent, admin and operator workflows and the Spring Boot integration, in three languages. Architecture, security and deployment of a B2B2C integration: [docs/b2b2c-integration.md](docs/b2b2c-integration.md). Design: [docs/api-docs-and-help.md](docs/api-docs-and-help.md).
 - **Attachments.** Set `IM_S3_ENDPOINT`, `IM_S3_BUCKET`, `IM_S3_ACCESS_KEY`, and `IM_S3_SECRET_KEY` to use a private S3-compatible bucket. `IM_S3_REGION` and `IM_S3_SESSION_TOKEN` are optional. Uploads accept up to 10 MiB, and the Web demo records voice notes up to 60 seconds. Voice notes accept WebM, Ogg, MP4, MP3, WAV, and AAC recordings. The Web demo previews images and PDF files and plays audio and video according to the file extension. Every attachment remains available for download. Upload with `POST /v1/conversations/{id}/attachments?name=example.pdf&kind=file`, `application/octet-stream`, and an `Idempotency-Key`. Download by message sequence.
 - **Email.** Set `IM_MAIL_CONFIG` to a JSON mailbox array with `id`, `tenant`, optional `queue_id`, and `token` of at least 32 bytes. A trusted gateway posts messages to `/v1/mail/inbound/{mailbox}` with `X-IM-Mail-Token`. For agent replies, configure the mailbox's `outbound` object with `url`, `token`, and `message_id_domain`. The gateway persists `Idempotency-Key` and preserves the supplied Message-ID. The workbench reports acceptance by the gateway and the gateway handles final delivery and bounces.
 - **Mobile notifications.** Set `IM_PUSH_CONFIG` to the shared provider configuration. The APNs object uses `key_file`, `key_id`, `team_id`, `topic`, and `sandbox`. Enable `pushkit` for background calls. The FCM object uses `credentials_file` and `project_id`. Clients register tokens against a signed-in session.
@@ -142,7 +143,7 @@ curl --fail http://127.0.0.1:18080/readyz
 
 The template binds Nginx to the deployment host's loopback interface. Terminate public HTTPS at the upstream ingress and forward `/v1` and `/connection` on the same origin. Preserve `Host` and `Origin` for WebSockets and configure trusted proxy ranges for source-based rate limits.
 
-The service supplies `/livez` and `/readyz`. Optional metrics are exposed on a separate listener configured by `IM_METRICS_ADDR`. Monitoring examples live under [deploy/monitoring](deploy/monitoring).
+The service supplies `/livez` and `/readyz`. Optional metrics are exposed on a separate listener configured by `IM_METRICS_ADDR`; keep it on the private network. The metric list is in [docs/metrics.md](docs/metrics.md), and monitoring examples live under [deploy/monitoring](deploy/monitoring).
 
 ## Verify a release
 

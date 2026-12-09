@@ -92,7 +92,10 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 		service.SetIDSource(base.IDs)
 		return service.BootstrapAdmin(setupCtx, args[1], args[2], args[3], os.Getenv("IM_BOOTSTRAP_PASSWORD"))
 	}
-	return fmt.Errorf("usage: 7link-im [migrate | provision <tenant-slug> <name> | bootstrap-admin <tenant-slug> <name> <login>]")
+	if len(args) > 0 && args[0] == "openapi" {
+		return exportOpenAPI(args[1:])
+	}
+	return fmt.Errorf("usage: 7link-im [migrate | provision <tenant-slug> <name> | bootstrap-admin <tenant-slug> <name> <login> | openapi --out <file> [--format json|yaml]]")
 }
 
 func run(ctx context.Context, address string, logger *slog.Logger) error {
@@ -139,6 +142,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	redisURL := os.Getenv("IM_REDIS_URL")
 	if redisURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_REDIS_URL")
+	}
+	switch os.Getenv("IM_API_DOCS") {
+	case "", "on":
+	case "off":
+		settings.DisableDocs = true
+	default:
+		return fmt.Errorf("IM_API_DOCS must be on or off")
 	}
 	if dsn := os.Getenv("IM_MYSQL_DSN"); dsn != "" {
 		db, err := storage.Open(dsn)

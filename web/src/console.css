@@ -73,6 +73,8 @@ code { font-family: var(--mono); font-size: .88em; }
 .console-mast select option { color: #0f172a; background: #fff; }
 .console-mast :focus-visible { outline-color: #93c5fd; }
 .console-who { font-size: 13px; color: var(--frame-muted); }
+.console-help { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: var(--frame-muted); text-underline-offset: 3px; }
+.console-help:hover { color: inherit; }
 .nav-toggle { display: inline-flex; align-items: center; gap: 8px; }
 .burger, .burger::before, .burger::after { display: block; width: 18px; height: 2px; background: currentColor; border-radius: 2px; position: relative; }
 .burger::before, .burger::after { content: ""; position: absolute; left: 0; }

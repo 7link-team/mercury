@@ -1,0 +1,586 @@
+import * as s from "./samples";
+import { a, b, c, type HelpContent } from "./types";
+
+const content: HelpContent = {
+  locale: "ms-MY",
+  ui: {
+    title: "Pusat bantuan",
+    tagline: "Cara pelawat, pelanggan, peniaga, ejen, pentadbir dan pengendali menggunakan 7link Khidmat pelanggan, serta cara mengintegrasikannya daripada backend Spring Boot.",
+    brand: "7link Khidmat pelanggan",
+    language: "Bahasa",
+    contents: "Kandungan",
+    openApp: "Buka aplikasi sokongan",
+    console: "Konsol operasi",
+    apiReference: "Rujukan API",
+    skip: "Langkau ke kandungan",
+    copy: "Salin",
+    copied: "Disalin",
+    copyFailed: "Gagal menyalin, pilih teks secara manual",
+    copyLabel: "Salin kod {lang}",
+    note: "Nota",
+    warning: "Amaran",
+    backToTop: "Kembali ke atas",
+  },
+  chapters: [
+    {
+      id: "overview",
+      title: "Gambaran keseluruhan dan peranan",
+      intro: [
+        { type: "p", text: "7link Khidmat pelanggan (Mercury) ialah perkhidmatan sokongan pelanggan berbilang penyewa untuk pasaran dalam talian dan aplikasi SaaS. Ia menyediakan sembang langsung dengan giliran ejen, tiket dengan penjejakan SLA, pangkalan pengetahuan, perbualan e-mel, pemberitahuan mudah alih dan panggilan suara pilihan. Perkhidmatan Go berjalan sebagai beberapa replika yang disokong oleh MySQL dan Redis." },
+      ],
+      sections: [
+        {
+          id: "roles",
+          title: "Peranan",
+          blocks: [
+            { type: "table", head: ["Peranan", "Siapa", "Tempat mereka bekerja"], rows: [
+              ["Pelawat (tetamu)", "Seseorang yang belum log masuk dan memasuki penyewa sebagai tetamu", ["Aplikasi sokongan (", c("/"), ")"]],
+              ["Pelanggan yang log masuk", "Pengguna platform anda, yang log masuk ke platform anda, dihantar ke sokongan dengan sesi peminta", "Aplikasi sokongan, Web SDK terbenam, atau SDK Android dan iOS"],
+              ["Ahli peniaga", "Ahli sesebuah kedai yang menghubungi platform bagi pihak kedai tersebut", "Aplikasi sokongan dengan sesi peminta peniaga, atau \"Hubungi sokongan platform\" dalam meja kerja peniaga"],
+              ["Ejen", "Kakitangan penyewa yang menjawab perbualan", "Meja kerja ejen dalam aplikasi sokongan"],
+              ["Pentadbir penyewa", "Pentadbir sesebuah penyewa", "Meja kerja (staf, giliran, syif, kapasiti) dan Konsol operasi untuk penyewa mereka sendiri"],
+              ["Pengendali platform", ["Pentadbir penyewa yang dinamakan oleh ", c("IM_OPERATOR_TENANT")], "Konsol operasi untuk setiap penyewa, gambaran keseluruhan platform dan tetapan masa jalan"],
+            ] },
+          ],
+        },
+        {
+          id: "tenants",
+          title: "Penyewa",
+          blocks: [
+            { type: "p", text: "Setiap perbualan, ejen, giliran dan tetapan dimiliki oleh penyewa, yang dikenal pasti dengan slug pendek seperti demo atau shop-7. Platform B2B2C biasanya menjalankan dua jenis penyewa:" },
+            { type: "list", items: [
+              [b("Penyewa platform"), " — dikendalikan oleh pasukan platform itu sendiri. Pelanggan dan peniaga bertanya kepada platform di sini."],
+              [b("Penyewa sokongan kedai (Peniaga)"), " — satu bagi setiap peniaga. Pelanggan yang bertanya kepada kedai bercakap dengan ejen kedai itu sendiri di sini."],
+            ] },
+            { type: "note", tone: "note", text: ["Setiap penyewa mempunyai rahsia integrasinya sendiri dalam ", c("IM_REQUESTER_CONFIG"), ". Penyewa peniaga boleh dipautkan kepada satu penyewa platform supaya Ejennya boleh menghubungi sokongan platform dari meja kerja mereka."] },
+          ],
+        },
+      ],
+    },
+    {
+      id: "visitor",
+      title: "Aliran kerja pelawat (tetamu)",
+      sections: [
+        {
+          id: "visitor-start",
+          title: "Mulakan perbualan",
+          blocks: [
+            { type: "steps", items: [
+              ["Buka aplikasi sokongan. Pautan dengan ", c("?tenant=<slug>"), " mengisi penyewa terlebih dahulu; jika tidak, masukkan ID Penyewa."],
+              "Pilih \"Teruskan sebagai pelawat\".",
+              "Masukkan subjek dan pilih \"Perbualan baharu\". Perbualan menunggu dalam giliran sehingga ejen mengambilnya.",
+            ] },
+            { type: "p", text: ["Pautan juga boleh menerangkan item yang dibincangkan dengan ", c("item_type"), ", ", c("item_id"), ", ", c("item_title"), ", ", c("item_url"), " dan ", c("item_price"), ". Ejen melihatnya dalam panel pelawat."] },
+            { type: "code", sample: s.itemLink },
+            { type: "note", tone: "note", text: ["Kemasukan tetamu hanya tersedia untuk penyewa yang menerima permintaan tanpa nama. Penyewa yang dikonfigurasikan dengan ", c("require_routed_requesters"), " tidak mengeluarkan sesi tetamu."] },
+          ],
+        },
+        {
+          id: "visitor-waiting",
+          title: "Semasa menunggu",
+          blocks: [
+            { type: "p", text: "Sepanduk di atas mesej menunjukkan kedudukan pelawat:" },
+            { type: "list", items: [
+              "kedudukan dalam giliran dan bilangan orang yang menunggu;",
+              "anggaran masa menunggu, dilabel \"kira-kira\", atau \"lebih daripada 2 jam\" untuk penantian yang panjang;",
+              "\"Tiada ejen tersedia sekarang\" apabila tiada sesiapa yang menerima sembang; kedudukan dan bilangan masih dipaparkan.",
+            ] },
+            { type: "p", text: ["Bot menghantar ucapan alu-aluan dengan kedudukan dan anggaran masa menunggu. Mesej bot membawa label ", b("Bot"), " dan bermula dengan ", c("[Auto-reply]"), " (", c("【自动回复】"), " dalam bahasa Cina, ", c("[Balasan automatik]"), " dalam bahasa Melayu)."] },
+            { type: "p", text: "Apabila pelawat menulis semasa menunggu, bot mungkin mencadangkan sehingga 3 artikel pangkalan pengetahuan yang diterbitkan yang sepadan dengan mesej tersebut. Pelawat boleh membuka artikel yang dicadangkan daripada perbualan. Apabila tiada yang sepadan, bot berdiam diri." },
+          ],
+        },
+        {
+          id: "visitor-leave-message",
+          title: "Tinggalkan mesej",
+          blocks: [
+            { type: "p", text: "Daripada menunggu, pelawat boleh meninggalkan mesej pada bila-bila masa melalui pautan \"Tinggalkan mesej sahaja\". Selepas penantian yang panjang (15 minit secara lalai), bot juga menawarkannya sekali." },
+            { type: "list", items: [
+              "E-mel atau nombor telefon diperlukan (sekurang-kurangnya satu). Nama dan nota adalah pilihan.",
+              "Perbualan kekal dalam giliran dan ejen mengambilnya seperti biasa; ia tidak sekali-kali ditutup sebagai ditinggalkan.",
+              "Ejen melihat lencana Mesej dan butiran hubungan dalam panel pelawat.",
+            ] },
+          ],
+        },
+        {
+          id: "visitor-end",
+          title: "Ejen menyertai dan penutupan",
+          blocks: [
+            { type: "list", items: [
+              "Apabila ejen mengambil perbualan, bot menghantar \"Seorang ejen telah menyertai\" dan sepanduk hilang.",
+              "Pelawat atau ejen boleh menutup perbualan.",
+              "Jika pelawat berada di luar talian semasa masih menunggu, perbualan ditutup sebagai ditinggalkan selepas 10 minit secara lalai, dan bot menghantar nota penutupan. Peminta yang mempunyai peranti tolak mudah alih berdaftar dikecualikan.",
+            ] },
+          ],
+        },
+      ],
+    },
+    {
+      id: "b2b2c",
+      title: "Aliran kerja pelanggan dan peniaga yang log masuk (B2B2C)",
+      intro: [
+        { type: "p", text: "Pengguna yang log masuk tidak pernah melihat kata laluan sokongan. Backend platform anda menjamin mereka dengan sesi peminta." },
+        { type: "flow", label: "Aliran sesi peminta", steps: [
+          { title: "Pengguna platform", detail: "Log masuk ke platform anda" },
+          { title: "Backend Spring Boot", detail: "Mengesahkan identiti dan membenarkan destinasi" },
+          { title: "POST requester-sessions", detail: "Dengan rahsia penyewa" },
+          { title: "Token", detail: "Sah selama satu jam" },
+          { title: "Klien", detail: "#requester=<token> atau SDK" },
+          { title: "Perbualan", detail: "Dalam penyewa kedai atau penyewa platform" },
+        ] },
+      ],
+      sections: [
+        {
+          id: "b2b2c-destinations",
+          title: "Siapa bercakap dengan siapa",
+          blocks: [
+            { type: "table", head: ["Peminta", "Destinasi", "Badan sesi"], rows: [
+              ["Pelanggan yang bertanya kepada kedai", "Penyewa sokongan kedai", ["kind ", c("customer"), ", subject = ID akaun pelanggan"]],
+              ["Pelanggan yang bertanya kepada platform", "Penyewa platform", ["kind ", c("customer"), ", secara pilihan ", c("queue_id"), " Pelanggan"]],
+              ["Ahli peniaga yang bertanya kepada platform", "Penyewa platform", ["kind ", c("merchant"), ", subject = ID ahli, ", c("shop"), " = kedai, selepas menyemak bahawa ahli itu boleh mewakili kedai"]],
+              ["Ejen peniaga yang bertanya kepada platform", "Penyewa platform yang dipautkan", "\"Hubungi sokongan platform\" dalam meja kerja (tiada panggilan backend)"],
+            ] },
+            { type: "p", text: "Identiti — dan oleh itu sejarah perbualan — kekal sama untuk penyewa, kind, subject dan shop yang sama." },
+          ],
+        },
+        {
+          id: "b2b2c-queues",
+          title: "Pengikatan giliran",
+          blocks: [
+            { type: "list", items: [
+              ["Hantar ", c("queue_id"), " apabila backend anda memilih giliran bernama. Mercury menyemak bahawa giliran itu milik penyewa, dan sesi kemudian menggunakannya untuk perbualan baharu walaupun klien tidak menyatakannya."],
+              "Mencipta perbualan dalam giliran lain dengan sesi tersebut mengembalikan HTTP 403.",
+              ["Dengan ", c("\"require_routed_requesters\": true"), " dalam entri penyewa, ", c("queue_id"), " diperlukan, dan sesi tetamu dinyahdayakan untuk penyewa tersebut."],
+              "Berikan giliran bernama yang berasingan untuk pertanyaan pelanggan dan peniaga platform apabila staf yang berbeza mengendalikannya.",
+            ] },
+          ],
+        },
+        {
+          id: "b2b2c-context",
+          title: "Atribut yang disahkan dan konteks item",
+          blocks: [
+            { type: "list", items: [
+              [c("display_name"), " (sehingga 160 aksara) memberitahu ejen siapa peminta. Sesi kemudian tanpanya mengekalkan nama yang disimpan."],
+              [c("attributes"), ": sehingga 12 fakta yang disahkan seperti tahap keahlian; setiap label sehingga 32 dan setiap nilai sehingga 200 aksara. Ejen melihatnya sebagai butiran yang disahkan. Menghantar atribut menggantikan set yang disimpan; tidak menghantarnya mengekalkan set tersebut."],
+              ["Item yang dibincangkan datang daripada pautan sokongan: ", c("?item_type=&item_id=&item_title=&item_url=&item_price="), ". Ia dilaporkan oleh klien, jadi ejen melihatnya sebagai tidak disahkan."],
+            ] },
+          ],
+        },
+        {
+          id: "b2b2c-revoke",
+          title: "Log keluar dan pembatalan",
+          blocks: [
+            { type: "p", text: ["Apabila pengguna log keluar, digantung, atau ahli kehilangan akses kepada kedai, panggil ", c("POST /v1/tenants/{slug}/requester-sessions/revoke"), " dengan kind, subject dan shop yang sama. Ia membatalkan setiap token yang masih aktif untuk identiti tersebut dan memutuskan sambungan masa nyatanya pada semua replika. Panggilan ini idempoten."] },
+            { type: "p", text: "Sebelum jam tamat, klien meminta sesi baharu daripada backend anda." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "workbench",
+      title: "Meja kerja ejen",
+      sections: [
+        {
+          id: "workbench-start",
+          title: "Log masuk dan terima sembang",
+          blocks: [
+            { type: "steps", items: [
+              "Buka aplikasi sokongan dan log masuk dengan \"Log masuk staf\" (Penyewa, nama pengguna dan kata laluan).",
+              "Pilih \"Mula terima sembang\". Meja kerja menyegarkan ketersediaan anda setiap 15 saat; jika ia berhenti (contohnya tab ditutup), ketersediaan anda luput selepas 45 saat.",
+              "Pilih \"Jeda sembang baharu\" untuk berhenti menerima perbualan baharu sementara anda menyelesaikan perbualan semasa.",
+            ] },
+            { type: "p", text: "Tugasan automatik memberikan ejen yang tersedia dan masih mempunyai kapasiti perbualan layak yang paling lama dalam giliran yang dianggotainya. Anda juga boleh memilih perbualan yang menunggu dan menekan \"Ambil perbualan\". Pengambilan manual dan serahan juga mematuhi kapasiti." },
+          ],
+        },
+        {
+          id: "workbench-conversation",
+          title: "Mengendalikan perbualan",
+          blocks: [
+            { type: "list", items: [
+              "Pindah: serahkan perbualan kepada ejen lain. Dalam giliran bernama, hanya ahli giliran tersebut boleh menerimanya.",
+              "Panel pelawat: alamat IP dan lokasi anggaran, peranti dan saluran, bahasa dan zon waktu, halaman dan item yang dibincangkan, status log masuk, atribut yang disahkan, status dalam talian dan kali terakhir dilihat, serta butiran hubungan bagi mesej yang ditinggalkan.",
+              "Lampiran sehingga 10 MiB dan nota suara sehingga 60 saat. Imej dan fail PDF boleh dipratonton; audio dan video dimainkan di tempat.",
+              "Pangkalan pengetahuan: cari artikel yang diterbitkan dan masukkan satu ke dalam balasan anda.",
+              "Tiket: tukar perbualan menjadi tiket dengan tugasan, keutamaan, nota dalaman dan sejarah penyelesaian; tiket yang telah diselesaikan boleh dibuka semula.",
+              "Tutup perbualan apabila selesai.",
+            ] },
+          ],
+        },
+        {
+          id: "workbench-more",
+          title: "Laporan dan sokongan platform",
+          blocks: [
+            { type: "list", items: [
+              "Laporan: laporan operasi merangkumi julat tarikh bagi setiap giliran, dengan angka perjawatan dan sokongan.",
+              "SLA: dasar giliran menetapkan sasaran respons pertama dan penyelesaian, waktu perniagaan dan eskalasi automatik.",
+              "Ejen peniaga: apabila penyewa peniaga dipautkan kepada penyewa platform, \"Hubungi sokongan platform\" membuka sesi platform selama satu jam dalam tetingkap baharu sebagai peminta peniaga untuk kedai yang dipautkan. Benarkan tetingkap timbul untuk laman sokongan.",
+            ] },
+          ],
+        },
+      ],
+    },
+    {
+      id: "queue-experience",
+      title: "Pengalaman giliran",
+      sections: [
+        {
+          id: "queue-states",
+          title: "Keadaan perbualan",
+          blocks: [
+            { type: "table", head: ["Keadaan", "Maksud"], rows: [
+              ["waiting", "Belum ditugaskan, belum ditutup, tiada mesej ditinggalkan"],
+              ["message", "Belum ditugaskan, belum ditutup, peminta telah meninggalkan mesej"],
+              ["assigned", "Seorang ejen sedang mengendalikannya"],
+              ["closed", ["Ditutup, dengan sebab ", c("closed"), " atau ", c("abandoned")]],
+            ] },
+            { type: "p", text: "Meninggalkan mesej hanya dibenarkan semasa menunggu; pada perbualan yang telah ditugaskan atau ditutup, atau untuk kali kedua, ia mengembalikan 409 \"Perbualan tidak dalam keadaan menunggu\"." },
+          ],
+        },
+        {
+          id: "queue-calculations",
+          title: "Cara angka dikira",
+          blocks: [
+            { type: "list", items: [
+              [b("Kedudukan"), ": 1 + Perbualan waiting dan message yang dicipta lebih awal dalam penyewa dan giliran yang sama, mengikut susunan penghalaan."],
+              [b("Menunggu"), ": perbualan waiting dan message dalam giliran tersebut."],
+              [b("Masa pengendalian"), ": purata (ditutup − pertama kali ditugaskan) bagi perbualan giliran itu yang ditutup dalam 24 jam terakhir; jika kurang daripada 3, nilainya 300 saat."],
+              [b("Anggaran masa menunggu"), ": ceil(kedudukan ÷ max(1, ejen yang menerima)) × masa pengendalian, dibundarkan ke atas kepada minit penuh. Ejen yang menerima ialah ejen yang diaktifkan, dalam syif, hadir dan ahli giliran tersebut (mana-mana ejen untuk giliran lalai)."],
+              "Tanpa ejen yang menerima, tiada anggaran, dan peminta melihat \"Tiada ejen tersedia sekarang\".",
+            ] },
+            { type: "code", sample: s.queueStatus, caption: "GET /v1/conversations/{id}/queue" },
+          ],
+        },
+        {
+          id: "queue-bot",
+          title: "Peraturan bot",
+          blocks: [
+            { type: "list", items: [
+              "Bot tidak menggunakan model bahasa luaran. Ia menghantar ucapan alu-aluan, cadangan artikel, nota ejen telah menyertai, tawaran meninggalkan mesej dan nota ditinggalkan.",
+              "Paling banyak 10 mesej bot bagi setiap perbualan, dan paling banyak 1 balasan cadangan setiap 30 saat.",
+              "Cadangan menyenaraikan sehingga 3 tajuk artikel yang diterbitkan. Mesej yang lebih pendek daripada 2 aksara tidak dicari.",
+            ] },
+          ],
+        },
+        {
+          id: "queue-settings",
+          title: "Tetapan",
+          blocks: [
+            { type: "table", head: ["Tetapan masa jalan", "Lalai", "Maksud"], rows: [
+              [[c("queue.abandon_minutes")], "10", "Tutup perbualan yang menunggu selepas peminta berada di luar talian selama tempoh ini (0–1440)"],
+              [[c("queue.message_minutes")], "15", "Tawarkan untuk meninggalkan mesej selepas menunggu selama tempoh ini (0–1440)"],
+              [[c("queue.bot")], "true", "Bot dihidupkan atau dimatikan"],
+            ] },
+            { type: "p", text: ["Pengendali platform menukar nilai lalai dalam tetapan masa jalan konsol. Pentadbir penyewa mengatasinya bagi setiap giliran, termasuk giliran lalai, pada halaman konsol Tetapan giliran, dan boleh menetapkan teks alu-aluan sehingga 500 aksara. Menetapkan masa kepada ", b("0"), " mematikan ciri tersebut. Perubahan berkuat kuasa dalam masa 30 saat."] },
+            { type: "code", sample: s.queuePolicy },
+            { type: "note", tone: "warning", text: "Penutupan perbualan yang ditinggalkan memerlukan kehadiran masa nyata (Redis). Tanpanya, tugas tersebut tidak berjalan dan konsol tidak menunjukkan angka ditinggalkan." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "administration",
+      title: "Pentadbiran",
+      sections: [
+        {
+          id: "admin-bootstrap",
+          title: "Pentadbir pertama",
+          blocks: [
+            { type: "p", text: ["Tetapkan ", c("IM_BOOTSTRAP_PASSWORD"), " kepada kata laluan awal sekurang-kurangnya 12 bait dan cipta pentadbir pertama penyewa. Setiap penyewa boleh memulakan pentadbirnya sekali sahaja."] },
+            { type: "code", sample: s.bootstrapAdmin },
+          ],
+        },
+        {
+          id: "admin-staff",
+          title: "Akaun staf",
+          blocks: [
+            { type: "steps", items: [
+              "Dalam \"Urus staf\", masukkan nama pengguna untuk dijemput dan pilih \"Jana jemputan\".",
+              "Berikan kod jemputan sekali guna kepada ejen baharu. Ia sah selama 24 jam.",
+              "Ejen memilih \"Terima jemputan\", memasukkan kod dan menetapkan kata laluan, kemudian log masuk.",
+            ] },
+            { type: "p", text: "\"Nyahaktifkan\" menarik balik akses seseorang staf dan membatalkan sesinya; sambungan masa nyata yang terbuka ditutup pada setiap replika." },
+          ],
+        },
+        {
+          id: "admin-queues",
+          title: "Giliran, syif dan kapasiti",
+          blocks: [
+            { type: "list", items: [
+              "\"Urus giliran\": cipta giliran bernama dan tambah atau keluarkan ejen. Giliran bernama mengehadkan pengambilan dan serahan kepada ahli; giliran lalai terbuka kepada setiap ejen yang diaktifkan. Selesaikan atau pindahkan perbualan aktif ejen dalam sesuatu giliran sebelum mengeluarkannya.",
+              "Setiap giliran boleh mempunyai sasaran SLA (respons pertama dan penyelesaian dalam minit; 0 menyahdayakannya) dan eskalasi automatik bagi perbualan dan tiket yang tertunggak.",
+              "Jadual staf: syif mingguan dalam UTC. Hidupkan \"Gunakan syif untuk tugasan automatik\" untuk menghala hanya kepada ejen yang dalam syif.",
+              "Kapasiti sembang: bilangan maksimum perbualan aktif bagi setiap ejen. Tugasan automatik, pengambilan dan serahan mematuhinya.",
+            ] },
+          ],
+        },
+      ],
+    },
+    {
+      id: "console",
+      title: "Konsol operasi",
+      intro: [
+        { type: "p", text: ["Konsol di ", a("console.html", "./console.html"), " menunjukkan keadaan langsung dan angka bergulir 24 jam. Laporan julat tarikh kekal dalam meja kerja."] },
+      ],
+      sections: [
+        {
+          id: "console-access",
+          title: "Siapa melihat apa",
+          blocks: [
+            { type: "table", head: ["Peranan", "Akses"], rows: [
+              ["Pentadbir penyewa", "Papan pemuka langsung dan Tetapan giliran bagi penyewa mereka sendiri"],
+              [["Pengendali platform (pentadbir ", c("IM_OPERATOR_TENANT"), ")"], "Mana-mana penyewa atau Semua penyewa, gambaran keseluruhan platform, tetapan masa jalan dan sejarah perubahan"],
+              ["Staf lain dan peminta", "Tiada akses"],
+            ] },
+          ],
+        },
+        {
+          id: "console-live",
+          title: "Papan pemuka langsung",
+          blocks: [
+            { type: "list", items: [
+              "Jalur langsung: menunggu (dengan penantian paling lama), aktif, ejen yang menerima, pengguna dalam talian, dan mesej sesaat dengan garis mini 60 minit.",
+              "Perbualan bagi setiap giliran, masa menunggu dan pengendalian, 24 jam terakhir (dibuka, ditutup, purata tempoh, respons pertama, pelanggaran, ditinggalkan dan mesej ditinggalkan), ejen dengan beban mereka, dan pengguna dalam talian mengikut peranan.",
+              "Halaman ini meninjau setiap 5 saat semasa kelihatan.",
+            ] },
+            { type: "p", text: "Penggera diterbitkan daripada angka langsung:" },
+            { type: "table", head: ["Penggera", "Tahap", "Peraturan"], rows: [
+              ["Tiada ejen yang menerima", "Kritikal", "Terdapat perbualan menunggu dan tiada ejen yang menerima"],
+              ["Penantian panjang", "Amaran", "Penantian paling lama melebihi 5 minit"],
+              ["Pelanggaran respons pertama", "Amaran", "Sebarang pelanggaran dalam 24 jam terakhir"],
+              ["Beban tinggi", "Amaran", "Perbualan aktif pada 90% atau lebih daripada kapasiti"],
+              ["Pengabaian", "Amaran", "Perbualan ditinggalkan pada 20% atau lebih daripada perbualan yang ditutup dalam 24 jam"],
+              ["Masa nyata", "Amaran", "Masa nyata tidak tersedia atau tinjauan separa"],
+            ] },
+            { type: "p", text: "Trend memetakan menunggu, aktif, pengguna dalam talian, ejen dan mesej sepanjang 1 jam, 6 jam atau 24 jam. Jurang bermaksud minit itu tidak disampel (contohnya semasa tiada replika berjalan), bukan sifar." },
+          ],
+        },
+        {
+          id: "console-overview",
+          title: "Gambaran keseluruhan platform",
+          blocks: [
+            { type: "p", text: "Pengendali melihat jumlah merentas penyewa, sehingga 100 Penyewa yang boleh ditapis mengikut slug, replika dengan sambungannya, prob kebergantungan, outbox dan suapan GeoIP. Penggeranya:" },
+            { type: "table", head: ["Penggera", "Tahap", "Peraturan"], rows: [
+              ["Kebergantungan tidak berfungsi", "Kritikal", "Prob kebergantungan gagal"],
+              ["Penyewa tanpa pengawasan", "Amaran", "Penyewa dengan pelawat menunggu dan tiada ejen bersambung"],
+              ["Masa nyata", "Amaran", "Tinjauan merentas replika gagal"],
+              ["Outbox", "Amaran", "Penghantaran masa nyata paling lama melebihi 60 saat"],
+              ["GeoIP", "Maklumat", "Suapan GeoIP tidak dimuatkan"],
+            ] },
+          ],
+        },
+        {
+          id: "console-settings",
+          title: "Tetapan masa jalan dan sejarah perubahan",
+          blocks: [
+            { type: "list", items: [
+              "Pengendali menukar had masa nyata, tangkapan IP Pelawat, muat turun GeoIP, label metrik bagi setiap penyewa dan nilai lalai giliran tanpa mula semula. Setiap replika menggunakan perubahan dalam masa 5 saat.",
+              "Simpan dan Set semula memerlukan sebab (1–200 aksara). Setiap baris menunjukkan sumbernya: konsol, persekitaran atau lalai.",
+              "Simpanan berdasarkan semakan lama ditolak dengan 409 dan baris dimuat semula, jadi dua pengendali tidak boleh menulis ganti perubahan satu sama lain.",
+              ["Tetapan rahsia hanya boleh ditulis dan memerlukan ", c("IM_SETTINGS_KEY"), " (32 bait, base64)."],
+              "Sejarah perubahan menyenaraikan setiap perubahan dengan nilai lama dan baharu (rahsia disembunyikan), sebab, pengendali dan masa.",
+            ] },
+          ],
+        },
+      ],
+    },
+    {
+      id: "spring-boot",
+      title: "Panduan integrasi Spring Boot",
+      intro: [
+        { type: "p", text: ["Panduan ini menyambungkan backend Spring Boot 3 (Java 17+) kepada Mercury dengan ", c("RestClient"), ". Hanya titik akhir integrasi dipanggil dari pelayan anda; pelayar dan aplikasi menggunakan token. Kontrak penuh terdapat dalam ", a("Rujukan API", "/docs"), "."] },
+      ],
+      sections: [
+        {
+          id: "spring-prerequisites",
+          title: "Prasyarat",
+          blocks: [
+            { type: "list", items: [
+              "Slug bagi setiap penyewa yang ditandatangani oleh backend anda (Penyewa platform dan setiap penyewa kedai).",
+              ["Rahsia rawak sekurang-kurangnya 32 aksara (tanpa ruang putih) bagi setiap penyewa dalam fail ", c("IM_REQUESTER_CONFIG"), ", dipasang secara serupa pada setiap replika Go."],
+              "ID mana-mana giliran bernama yang anda ikat kepada sesi (daripada \"Urus giliran\").",
+              "Simpan rahsia dalam pengurus rahsia anda dan suntiknya sebagai pemboleh ubah persekitaran. Jangan sekali-kali menghantarnya ke pelayar atau aplikasi.",
+            ] },
+            { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
+          ],
+        },
+        {
+          id: "spring-config",
+          title: "Konfigurasi",
+          blocks: [
+            { type: "code", sample: s.applicationYml, caption: "application.yml" },
+            { type: "code", sample: s.supportProperties },
+          ],
+        },
+        {
+          id: "spring-client",
+          title: "Klien sesi",
+          blocks: [
+            { type: "p", text: ["Badan permintaan ialah identiti peminta; respons ialah sesi dengan ", c("token"), ", ", c("actor_id"), " dan ", c("expires_at"), " (satu jam)."] },
+            { type: "code", sample: s.supportModels },
+            { type: "code", sample: s.supportClient },
+          ],
+        },
+        {
+          id: "spring-endpoint",
+          title: "Titik akhir sesi",
+          blocks: [
+            { type: "steps", items: [
+              "Sahkan identiti pengguna semasa dengan Spring Security.",
+              "Tentukan destinasi: penyewa sokongan kedai, atau penyewa platform.",
+              "Bagi ahli peniaga, semak hak ahli tersebut untuk mewakili kedai.",
+              "Panggil klien sesi dan kembalikan hanya token, masa tamat dan URL sokongan.",
+            ] },
+            { type: "code", sample: s.supportController },
+          ],
+        },
+        {
+          id: "spring-logout",
+          title: "Batalkan semasa log keluar",
+          blocks: [
+            { type: "code", sample: s.logoutHandler },
+            { type: "note", tone: "note", text: ["Badan pembatalan hanya menerima ", c("kind"), ", ", c("subject"), " dan ", c("shop"), ". Menghantar ", c("queue_id"), " mengembalikan 400. Panggil juga pembatalan apabila anda menggantung akaun atau ahli kehilangan akses kepada kedai."] },
+          ],
+        },
+        {
+          id: "spring-errors",
+          title: "Ralat dan cubaan semula",
+          blocks: [
+            { type: "table", head: ["Status", "Maksud", "Tindakan"], rows: [
+              ["400", "Badan tidak sah: panjang medan, kind, shop untuk pelanggan, terlalu banyak atribut, atau queue_id tiada untuk penyewa berhala", "Betulkan permintaan; jangan cuba semula"],
+              ["401", "Rahsia salah atau tiada", "Beri amaran; semak rahsia dan penggiliran rahsia"],
+              ["404", "Slug penyewa atau giliran tidak diketahui", "Betulkan konfigurasi"],
+              ["429", "Kadar dihadkan", ["Cuba semula dengan backoff, mematuhi ", c("Retry-After")]],
+              ["5xx", "Perkhidmatan tidak tersedia", "Cuba semula sehingga 3 kali dengan backoff"],
+            ] },
+            { type: "p", text: "Membuka sesi semula untuk identiti yang sama adalah selamat: identiti dan sejarahnya kekal sama." },
+          ],
+        },
+        {
+          id: "spring-rotation",
+          title: "Penggiliran rahsia",
+          blocks: [
+            { type: "p", text: "Setiap penyewa mempunyai tepat satu rahsia; dua rahsia serentak tidak disokong." },
+            { type: "steps", items: [
+              ["Jana rahsia baharu dan kemas kini entri penyewa dalam ", c("IM_REQUESTER_CONFIG"), " pada setiap replika Go, kemudian mulakan semula replika tersebut."],
+              "Kemas kini rahsia dalam pengurus rahsia anda dan lancarkan backend anda.",
+              "Di antara kedua-dua langkah, backend anda menerima 401. Lakukan penggiliran pada waktu lengang; token yang dikeluarkan lebih awal terus berfungsi sehingga tamat tempoh.",
+            ] },
+          ],
+        },
+        {
+          id: "spring-client-side",
+          title: "Buka sokongan dari klien",
+          blocks: [
+            { type: "p", text: ["Klien paling mudah membuka aplikasi sokongan dengan token dalam fragmen. Fragmen tidak dihantar ke pelayan, dan aplikasi membuangnya daripada bar alamat."] },
+            { type: "code", sample: s.frontendOpen },
+            { type: "p", text: ["Atau benamkan Web SDK dan kendalikan perbualan sendiri. Sajikan ", c("/v1"), " dan ", c("/connection"), " dari asal sokongan melalui gerbang anda."] },
+            { type: "code", sample: s.sdkOpen },
+            { type: "p", text: "Klien Android dan iOS menghantar sesi kepada kaedah disahkan SDK atau mengesahkan token dengan resumeRequester." },
+          ],
+        },
+        {
+          id: "spring-curl",
+          title: "Setara curl",
+          blocks: [
+            { type: "code", sample: s.curlOpen },
+            { type: "code", sample: s.sessionResponse, caption: "Respons" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "channels",
+      title: "E-mel, pemberitahuan tolak dan panggilan",
+      sections: [
+        {
+          id: "channels-email",
+          title: "E-mel",
+          blocks: [
+            { type: "p", text: ["Tetapkan ", c("IM_MAIL_CONFIG"), " kepada laluan tatasusunan peti mel JSON. Setiap peti mel mempunyai ", c("id"), ", ", c("tenant"), ", ", c("queue_id"), " pilihan dan ", c("token"), " sekurang-kurangnya 32 bait."] },
+            { type: "list", items: [
+              ["Masuk: gerbang mel yang dipercayai menghantar mesej ke ", c("/v1/mail/inbound/{mailbox}"), " dengan pengepala ", c("X-IM-Mail-Token"), "."],
+              ["Keluar: objek ", c("outbound"), " peti mel (", c("url"), ", ", c("token"), ", ", c("message_id_domain"), ") menghantar balasan ejen ke gerbang. Meja kerja menunjukkan Dalam baris gilir, Diterima gerbang atau Penghantaran gagal; gerbang mengendalikan penghantaran akhir dan lantunan."],
+            ] },
+            { type: "code", sample: s.mailConfig },
+          ],
+        },
+        {
+          id: "channels-push",
+          title: "Pemberitahuan mudah alih",
+          blocks: [
+            { type: "p", text: ["Tetapkan ", c("IM_PUSH_CONFIG"), " kepada laluan konfigurasi pembekal. APNs menggunakan ", c("key_file"), ", ", c("key_id"), ", ", c("team_id"), ", ", c("topic"), " dan ", c("sandbox"), "; dayakan ", c("pushkit"), " untuk panggilan latar belakang. FCM menggunakan ", c("credentials_file"), " dan ", c("project_id"), ". Klien mendaftarkan token peranti dengan sesi yang telah log masuk."] },
+            { type: "code", sample: s.pushConfig },
+          ],
+        },
+        {
+          id: "channels-calls",
+          title: "Panggilan suara",
+          blocks: [
+            { type: "p", text: ["Tetapkan ", c("IM_RTC_CONFIG"), " kepada laluan konfigurasi RTC untuk mendayakan suara bagi setiap penyewa. Agora ialah pembekal media yang tersedia. Gunakan fail yang sama pada setiap replika dan kekalkan versi pembekal sebelumnya sehingga panggilannya selesai."] },
+            { type: "code", sample: s.rtcConfig },
+            { type: "p", text: "Panggilan berdering sehingga 45 saat, panggilan yang diterima boleh berlangsung sehingga dua jam, dan kelayakan sertai bertahan paling lama dua minit. Sembang teks dan tiket berfungsi tanpa suara." },
+          ],
+        },
+      ],
+    },
+    {
+      id: "monitoring",
+      title: "Pemantauan dan metrik",
+      sections: [
+        {
+          id: "monitoring-setup",
+          title: "Titik akhir metrik",
+          blocks: [
+            { type: "p", text: ["Tetapkan ", c("IM_METRICS_ADDR"), " untuk menyajikan metrik Prometheus di ", c("/metrics"), " pada pendengar dalaman yang berasingan. Gerbang awam tidak memproksinya; kikis setiap replika secara terus. ", c("/livez"), " dan ", c("/readyz"), " ialah semakan kesihatan."] },
+            { type: "p", text: [c("deploy/monitoring"), " mengandungi ", c("prometheus.yml"), " (konfigurasi pengikisan), ", c("alerts.yml"), " (peraturan amaran dengan ujian promtool) dan ", c("dashboard.json"), " (papan pemuka Grafana)."] },
+            { type: "code", sample: s.prometheus },
+          ],
+        },
+        {
+          id: "monitoring-metrics",
+          title: "Metrik",
+          blocks: [
+            { type: "table", head: ["Metrik", "Jenis", "Label", "Maksud"], rows: [
+              [[c("http_server_requests_total")], "counter", "method, route, status", "Permintaan HTTP mengikut corak penghala"],
+              [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "Tempoh permintaan HTTP"],
+              [[c("http_server_response_size_bytes")], "histogram", "method, route, status", "Saiz respons (baldi 128 × 2ⁿ)"],
+              [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "Tempoh permintaan API mengikut operasi OpenAPI"],
+              [[c("im_dependency_up")], "gauge", "dependency", "Sama ada prob kebergantungan terkini berjaya"],
+              [[c("im_realtime_outbox_pending")], "gauge", "—", "Kedalaman outbox kongsi (gunakan max merentas replika)"],
+              [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "Umur entri outbox paling lama"],
+              [[c("im_realtime_outbox_sample_up")], "gauge", "—", "Sama ada sampel outbox terkini berjaya"],
+              [[c("im_websocket_connections")], "gauge", "—", "Sambungan masa nyata yang disahkan pada replika"],
+              [[c("im_websocket_limited_total")], "counter", "—", "Jabat tangan, sambungan dan arahan yang ditolak oleh had"],
+              [[c("im_websocket_disconnects_total")], "counter", "code", "Pemutusan sambungan masa nyata mengikut kod protokol"],
+              [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["Sambungan bagi setiap penyewa, hanya apabila ", c("metrics.tenant_labels"), " dihidupkan"]],
+            ] },
+            { type: "p", text: ["Label ", c("route"), " ialah corak penghala seperti ", c("/v1/conversations/{id}"), ", atau ", c("unmatched"), "; tidak sekali-kali laluan mentah. Metrik masa jalan Go, proses dan kolam sambungan MySQL juga dieksport. Nisbah ralat 5xx:"] },
+            { type: "code", sample: s.errorRatio },
+          ],
+        },
+      ],
+    },
+    {
+      id: "troubleshooting",
+      title: "Penyelesaian masalah",
+      sections: [
+        {
+          id: "troubleshooting-common",
+          title: "Masalah biasa",
+          blocks: [
+            { type: "table", head: ["Gejala", "Punca dan pembetulan"], rows: [
+              ["\"MySQL migration N is pending, run 7link-im migrate\" semasa permulaan", "Pangkalan data ketinggalan daripada keluaran. Jalankan migrasi, kemudian mulakan replika."],
+              [["401 daripada ", c("requester-sessions")], ["Rahsia bearer tidak sepadan dengan entri penyewa dalam ", c("IM_REQUESTER_CONFIG"), ", atau penyewa tiada di situ. Semak setiap replika dan pengurus rahsia anda."]],
+              ["403 semasa mencipta perbualan", ["Sesi diikat kepada giliran dan permintaan menamakan ", c("queue_id"), " lain. Abaikannya atau gunakan giliran yang diikat."]],
+              ["Tiada kemas kini langsung, \"Masa nyata tidak tersedia\" dalam konsol", ["Redis tidak dikonfigurasikan atau tidak dapat dicapai (", c("IM_REDIS_URL"), "). Tanpanya tiada masa nyata, kehadiran, pengabaian atau angka pengguna dalam talian."]],
+              [[c("/docs"), " mengembalikan 404"], ["Dokumen API dimatikan dengan ", c("IM_API_DOCS=off"), "."]],
+              ["Trend kosong sejurus selepas permulaan", "Sampel diambil sekali seminit; titik pertama muncul selepas satu atau dua minit. Minit yang lebih awal dipaparkan sebagai jurang."],
+              ["\"Hubungi sokongan platform\" tidak berbuat apa-apa", "Pelayar menyekat tetingkap baharu. Benarkan tetingkap timbul untuk laman sokongan."],
+            ] },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
+export default content;

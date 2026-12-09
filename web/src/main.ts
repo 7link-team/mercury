@@ -53,8 +53,10 @@ function renderConversationLabels() {
   if (tenantLabel?.dataset.name) tenantLabel.textContent = visitorCopy(language.value).tenant + "：" + tenantLabel.dataset.name + " (" + tenantLabel.dataset.slug + ")";
   document.documentElement.lang = language.value;
   document.title = "7link " + labelFor("brand");
+  element<HTMLAnchorElement>("help-link").href = "help.html?lang=" + encodeURIComponent(language.value);
   const labels: Record<string, ConversationLabel> = {
     ".brand span": "brand",
+    "#help-link": "help",
     "aside h1": "conversations",
     "label[for=tenant]": "tenant",
     "#guest button": "guest",

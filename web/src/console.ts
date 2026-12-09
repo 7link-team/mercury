@@ -55,6 +55,9 @@ function chrome() {
   byID("nav-close").textContent = t("closeMenu");
   nav.setAttribute("aria-label", t("title"));
   signOutButton.textContent = t("signOut");
+  const help = byID<HTMLAnchorElement>("help-link");
+  help.textContent = t("help");
+  help.href = "help.html?lang=" + encodeURIComponent(document.documentElement.lang || "en-US") + "#console";
   who.textContent = session ? session.tenant.name + " · " + (session.operator ? t("operator") : t("tenantAdmin")) : "";
   navList.replaceChildren(...Object.keys(views).map(name => {
     const link = h("a", { href: "#" + name, "aria-current": name === route ? "page" : undefined }, navIcon(name as Route), h("span", {}, t(routeLabels[name as Route])));

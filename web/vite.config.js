@@ -9,6 +9,8 @@ export default defineConfig({
     proxy: {
       "/v1": { target },
       "/connection": { target, ws: true },
+      "/docs": { target },
+      "^/openapi\\.(json|yaml)$": { target },
     },
   },
   build: {
@@ -16,6 +18,7 @@ export default defineConfig({
       input: {
         main: resolve(import.meta.dirname, "index.html"),
         console: resolve(import.meta.dirname, "console.html"),
+        help: resolve(import.meta.dirname, "help.html"),
       },
     },
   },

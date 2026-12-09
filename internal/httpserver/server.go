@@ -14,6 +14,8 @@ import (
 type ServerOptions struct {
 	Monitor *Monitor
 	Ready   func(context.Context) error
+	// DisableDocs removes the landing page, /docs and /openapi.* (IM_API_DOCS=off).
+	DisableDocs bool
 }
 
 func Serve(ctx context.Context, listener net.Listener, chat *support.Service, websocket http.Handler, options ...ServerOptions) error {

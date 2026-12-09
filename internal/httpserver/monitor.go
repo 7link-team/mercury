@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/felixge/httpsnoop"
+	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -20,6 +22,9 @@ import (
 type Monitor struct {
 	registry     *prometheus.Registry
 	requests     *prometheus.HistogramVec
+	httpTotal    *prometheus.CounterVec
+	httpDuration *prometheus.HistogramVec
+	httpSize     *prometheus.HistogramVec
 	dependency   *prometheus.GaugeVec
 	pending      prometheus.Gauge
 	oldest       prometheus.Gauge
@@ -32,6 +37,17 @@ func NewMonitor(db *sql.DB, connections func() int) *Monitor {
 			Name: "im_http_request_duration_seconds", Help: "API request duration by OpenAPI operation and status.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"operation", "status"}),
+		httpTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "http_server_requests_total", Help: "HTTP requests by method, route pattern and status.",
+		}, httpLabels),
+		httpDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "http_server_request_duration_seconds", Help: "HTTP request duration by method, route pattern and status.",
+			Buckets: prometheus.DefBuckets,
+		}, httpLabels),
+		httpSize: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name: "http_server_response_size_bytes", Help: "HTTP response body size by method, route pattern and status.",
+			Buckets: prometheus.ExponentialBuckets(128, 2, 16),
+		}, httpLabels),
 		dependency: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "im_dependency_up", Help: "Whether the most recent configured dependency probe succeeded.",
 		}, []string{"dependency"}),
@@ -45,7 +61,7 @@ func NewMonitor(db *sql.DB, connections func() int) *Monitor {
 			Name: "im_realtime_outbox_sample_up", Help: "Whether the most recent outbox sample succeeded.",
 		}),
 	}
-	m.registry.MustRegister(m.requests, m.dependency, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.registry.MustRegister(m.requests, m.httpTotal, m.httpDuration, m.httpSize, m.dependency, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	if db != nil {
 		m.registry.MustRegister(collectors.NewDBStatsCollector(db, "mysql"))
 	}
@@ -58,7 +74,35 @@ func NewMonitor(db *sql.DB, connections func() int) *Monitor {
 }
 
 func (m *Monitor) Handler() http.Handler {
-	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{MaxRequestsInFlight: 2, Timeout: 5 * time.Second})
+	return promhttp.HandlerFor(m.registry, promhttp.HandlerOpts{MaxRequestsInFlight: 2, Timeout: 5 * time.Second, EnableOpenMetrics: true})
+}
+
+// httpLabels follow 7link-platform: the route is the router pattern, never the
+// raw path, so IDs in URLs do not create new series.
+var httpLabels = []string{"method", "route", "status"}
+
+// knownMethods keeps arbitrary request methods out of the method label.
+var knownMethods = map[string]bool{http.MethodGet: true, http.MethodHead: true, http.MethodPost: true, http.MethodPut: true,
+	http.MethodPatch: true, http.MethodDelete: true, http.MethodOptions: true}
+
+// Middleware records every request that reaches the API router, including
+// 404s and requests rejected before an operation runs.
+func (m *Monitor) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		captured := httpsnoop.CaptureMetrics(next, response, request)
+		route := "unmatched"
+		if routing := chi.RouteContext(request.Context()); routing != nil && routing.RoutePattern() != "" {
+			route = routing.RoutePattern()
+		}
+		method := request.Method
+		if !knownMethods[method] {
+			method = "OTHER"
+		}
+		labels := []string{method, route, strconv.Itoa(captured.Code)}
+		m.httpTotal.WithLabelValues(labels...).Inc()
+		m.httpDuration.WithLabelValues(labels...).Observe(captured.Duration.Seconds())
+		m.httpSize.WithLabelValues(labels...).Observe(float64(captured.Written))
+	})
 }
 
 func (m *Monitor) observe(ctx huma.Context, next func(huma.Context)) {

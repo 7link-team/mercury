@@ -23,6 +23,7 @@ const labels = {
   callRinging: ["等待对方接听","Waiting for an answer","Menunggu jawapan"],
   callWaitingAudio: ["已接听，等待加入音频","Call accepted. Join audio to continue.","Panggilan diterima. Sertai audio untuk meneruskan."],
   brand: ["客服","Support","Khidmat pelanggan"],
+  help: ["帮助中心","Help center","Pusat bantuan"],
   conversations: ["会话","Conversations","Perbualan"],
   tenant: ["租户标识","Tenant ID","ID penyewa"],
   guest: ["以访客进入","Continue as guest","Teruskan sebagai pelawat"],

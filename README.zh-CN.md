@@ -265,11 +265,15 @@ curl --fail http://127.0.0.1:18080/readyz
 
 后台来电使用 `incoming_call` 事件，包含会话 ID、呼叫 ID 和过期时间。iOS 使用 PushKit 令牌，在 APNs 配置中设置 `pushkit: true` 后向应用的 `.voip` topic 投递。Android 使用 FCM 高优先级数据消息。投递前校验来电处于响铃状态，并检查发起方登录会话及接听方权限。客户端须按平台规则呈现系统来电界面，并在接听前核验呼叫状态。
 
+## 接口文档与帮助中心
+
+服务在 `/openapi.json` 和 `/openapi.yaml` 发布 OpenAPI 文档，在 `/docs` 提供可交互的接口参考，在 `/` 提供入口页。设置 `IM_API_DOCS=off` 可关闭这些地址。`7link-im openapi --out docs/openapi.json [--format json|yaml]` 无需数据库即可导出同一份文档，提交的 [docs/openapi.json](docs/openapi.json) 与代码不一致时测试会失败。Web 帮助中心 `/help.html` 以三种语言介绍访客、坐席、管理员和运营的使用流程以及 Spring Boot 集成。B2B2C 集成的架构、安全和部署见 [docs/b2b2c-integration.zh-CN.md](docs/b2b2c-integration.zh-CN.md)。
+
 ## 服务端监控
 
-Prometheus 和 Grafana 为可选部署。设置 `IM_METRICS_ADDR` 启动独立的 Prometheus 采集端口，例如 `127.0.0.1:9095`。在生产环境，将采集端口放在监控网络内，并在 Prometheus 目标列表中配置每个 IM 副本。应用端口继续提供 `/livez` 和 `/readyz`。配置了 MySQL 的实例在数据库故障时返回 503。Redis 和 S3 状态通过各自的指标和告警报告。
+Prometheus 和 Grafana 为可选部署。设置 `IM_METRICS_ADDR` 启动独立的 Prometheus 采集端口，例如 `127.0.0.1:9095`。在生产环境，将采集端口放在监控网络内，并在 Prometheus 目标列表中配置每个 IM 副本。应用端口继续提供 `/livez` 和 `/readyz`。配置了 MySQL 的实例在数据库故障时返回 503。Redis 和 S3 状态通过各自的指标和告警报告。指标清单见 [docs/metrics.zh-CN.md](docs/metrics.zh-CN.md)。
 
-将 `deploy/monitoring/prometheus.yml` 作为采集配置模板，将 `deploy/monitoring/dashboard.json` 导入 Grafana 并选择 Prometheus 数据源。看板包括 API 请求和延迟、WebSocket 连接、依赖状态及实时投递积压。Redis 探针通过已配置的发布连接发送探测消息。S3 探针检查桶是否可访问，部署凭证需允许 `HeadBucket`。共享 MySQL 投递队列按副本最大值显示。
+将 `deploy/monitoring/prometheus.yml` 作为采集配置模板，将 `deploy/monitoring/dashboard.json` 导入 Grafana 并选择 Prometheus 数据源。看板包括 API 请求和延迟、按路由的 HTTP 请求和 5xx 比例、WebSocket 连接、依赖状态及实时投递积压。Redis 探针通过已配置的发布连接发送探测消息。S3 探针检查桶是否可访问，部署凭证需允许 `HeadBucket`。共享 MySQL 投递队列按副本最大值显示。
 
 在仓库根目录运行 `promtool check config deploy/monitoring/prometheus.yml` 和 `promtool test rules deploy/monitoring/alerts.test.yml`。告警包含实例不可用、依赖故障、投递积压、积压采样失败和 API 错误率过高。生产告警通知接收人由部署环境设置。
 

@@ -179,6 +179,64 @@
           "expr": "max(im_realtime_outbox_oldest_seconds{job=\"7link-im\"} and on(job,instance) (im_realtime_outbox_sample_up{job=\"7link-im\"} == 1))"
         }
       ]
+    },
+    {
+      "id": 7,
+      "title": "HTTP requests by route",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (route,status) (rate(http_server_requests_total{job=\"7link-im\",route!=\"unmatched\"}[5m]))",
+          "legendFormat": "{{route}} {{status}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "HTTP 5xx ratio",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "max": 1,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_total{job=\"7link-im\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_total{job=\"7link-im\"}[5m])), 1e-9)",
+          "legendFormat": "5xx"
+        }
+      ]
     }
   ]
 }

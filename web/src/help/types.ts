@@ -1,0 +1,57 @@
+/**
+ * Structured help content. Every locale module exports the same shape, with the
+ * same chapter and section ids, so anchors work in every language. Text is plain
+ * strings or small segment arrays; nothing is parsed as Markdown or HTML.
+ */
+
+export type HelpLocale = "zh-CN" | "en-US" | "ms-MY";
+
+/** An inline segment: plain text, a code span, a link or emphasised text. */
+export type Segment = string | { code: string } | { href: string; text: string } | { strong: string };
+/** Rich text: a plain string or a list of segments. */
+export type Rich = string | Segment[];
+
+/** A shared, untranslated code sample. */
+export interface Sample { lang: string; code: string }
+
+export type Block =
+  | { type: "p"; text: Rich }
+  | { type: "steps"; items: Rich[] }
+  | { type: "list"; items: Rich[] }
+  | { type: "note"; tone: "note" | "warning"; title?: string; text: Rich }
+  | { type: "table"; head: string[]; rows: Rich[][] }
+  | { type: "code"; sample: Sample; caption?: string }
+  | { type: "flow"; label: string; steps: { title: string; detail?: string }[] }
+  /** Mermaid source, rendered lazily; the source stays readable if rendering fails. */
+  | { type: "diagram"; source: string; caption: string };
+
+export interface Section { id: string; title: string; blocks: Block[] }
+export interface Chapter { id: string; title: string; intro?: Block[]; sections: Section[] }
+
+export interface HelpUI {
+  /** Document title and the h1. */
+  title: string;
+  tagline: string;
+  brand: string;
+  language: string;
+  contents: string;
+  openApp: string;
+  console: string;
+  apiReference: string;
+  skip: string;
+  copy: string;
+  copied: string;
+  copyFailed: string;
+  /** Accessible name of a copy button; {lang} is replaced by the code language. */
+  copyLabel: string;
+  note: string;
+  warning: string;
+  backToTop: string;
+}
+
+export interface HelpContent { locale: HelpLocale; ui: HelpUI; chapters: Chapter[] }
+
+/** Segment helpers keep the content modules short. */
+export const c = (code: string): Segment => ({ code });
+export const a = (text: string, href: string): Segment => ({ href, text });
+export const b = (strong: string): Segment => ({ strong });

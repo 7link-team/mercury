@@ -7,6 +7,10 @@ body { margin: 0; }
 .brand { color: inherit; text-decoration: none; font-size: 24px; font-weight: 800; letter-spacing: -.05em; }
 .brand span { margin-left: 10px; font-size: 15px; font-weight: 600; letter-spacing: .08em; }
 #status { font-size: 13px; color: #deebff; }
+.mast-end { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: flex-end; }
+.mast-help { display: inline-flex; align-items: center; min-height: 44px; color: #f4f8ff; font-size: 14px; text-underline-offset: 3px; }
+.mast-help:hover { color: #fff; }
+.mast-help:focus-visible { outline: 2px solid #8fb8ff; outline-offset: 2px; border-radius: 2px; }
 main { display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); background: white; margin: 28px auto; max-width: min(1320px, calc(100% - 48px)); min-height: min(710px, calc(100dvh - 128px)); border: 1px solid #d2dce9; border-radius: 20px; overflow: hidden; box-shadow: 0 14px 44px #28405c14; }
 aside { padding: 26px 22px; border-right: 1px solid #dbe4ef; min-width: 0; }
 h1, h2, p { margin: 0; }
