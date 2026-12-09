@@ -69,6 +69,8 @@ go run ./cmd/7link-im provision demo "Demo Support"
 }
 ~~~
 
+运行 `npm --prefix desktop run test:b2b2c` 可在浏览器中端到端验证客户与平台、商家坐席与平台、客户与商家三种对话。需设置 `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL` 和指向 Chrome 或 Edge 的 `IM_TEST_BROWSER`。设置 `IM_TEST_S3_*` 后还会验证图片预览。测试会自行创建租户。
+
 `GET /v1/capabilities` 对已关联租户的坐席返回 `platform_support`。`POST /v1/platform-support/sessions` 为当前坐席签发一小时有效的平台会话。部署前执行数据库迁移。
 
 ## 租户管理员与坐席账号

@@ -81,6 +81,8 @@ To let agents of a merchant tenant contact platform support from their workbench
 
 `GET /v1/capabilities` reports `platform_support` for agents of a linked tenant. `POST /v1/platform-support/sessions` issues a one-hour platform session for the calling agent as a merchant requester for the linked shop. The display name combines the merchant tenant name and the agent's login. The Web workbench opens the session in a new window through **Contact platform support**. Run the database migration before deploying the change.
 
+Run `npm --prefix desktop run test:b2b2c` to drive these roles end to end in a browser: a customer and the platform, a merchant agent and the platform, and a customer and a merchant. Set `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL`, and `IM_TEST_BROWSER` to a Chrome or Edge executable. Add the `IM_TEST_S3_*` settings to include image previews. The test creates its own tenants.
+
 To try an issued token in the Web, H5, or desktop demo, select **Use a customer session token** on the sign-in screen. In the Android and iOS demos, enter it in **Customer session token**. Embedded clients initialize the TypeScript SDK with `new SupportClient(session.token, mercuryOrigin)`. Android and Swift clients can pass the full session to the SDK's `authenticated` method or validate a token with `resumeRequester`.
 
 | Operation | Endpoint |
