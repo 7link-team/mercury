@@ -312,7 +312,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "table", head: ["What", "Limit per minute"], rows: [
                   ["Guest sessions per address", "30"],
-                  ["Staff sign-in per address / per account", "12 / 10"],
+                  ["Staff sign-in per address / per account from one address / per account in total", "12 / 10 / 100"],
                   ["Anonymous visitor: reads / writes per session", "240 / 120"],
                   ["Anonymous visitor: new conversations per session / per address", "10 / 30"],
                   ["Anonymous visitor: attachments per session", "10"],

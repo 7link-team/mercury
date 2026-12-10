@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
 	"sevenlink.im/internal/rtc"
@@ -246,6 +247,10 @@ func authorize(api huma.API, s *Service) {
 }
 
 func respond[T any](value T, err error) (*response[T], error) {
+	var wait RetryAfter
+	if errors.As(err, &wait) {
+		return nil, huma.ErrorWithHeaders(httpError(err), http.Header{"Retry-After": {strconv.Itoa(int(wait))}})
+	}
 	if err != nil {
 		return nil, httpError(err)
 	}

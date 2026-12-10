@@ -37,7 +37,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 - Admins list staff with `GET /v1/staff` and disable an agent with `POST /v1/staff/{id}/disable`. An agent disabled here stays disabled when the platform signs them in again; one revoked by the platform is re-enabled by its next `staff` assertion.
 - `POST /v1/session/logout` revokes the current token.
 - HTTP permissions are checked against the database on every request. Realtime connections revalidate about every 30 seconds.
-- Rate limits per source, shared by all replicas through MySQL: guest entry 30 per minute, login 12, invitation acceptance 12. Staff sign-in is also limited to 10 per account per minute.
+- Rate limits per source, shared by all replicas through MySQL: guest entry 30 per minute, login 12, invitation acceptance 12. Staff sign-in is also limited per account: 10 per minute from one address and 100 from all addresses together, so guessing from one place cannot lock the real person out.
 - Anonymous visitors, per session each minute: 240 reads, 120 writes, 10 new conversations, 10 attachments; per address: 600 writes and 30 new conversations. IPv6 addresses count per /64.
 - Over a limit returns HTTP 429 with `Retry-After`. Only proxies listed in `IM_TRUSTED_PROXY_CIDRS` may supply `X-Forwarded-For`.
 - With `IM_PLATFORM_JWKS_URL` set, anonymous chat is closed in each organization until its admin turns on **Anonymous visitors** in the console ("Queue settings"; `GET`/`PUT /v1/console/guest-access`). A closed organization answers 404, like an unknown one. Without a platform, anonymous visitors are always allowed.

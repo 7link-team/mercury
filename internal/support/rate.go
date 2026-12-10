@@ -90,6 +90,9 @@ func (s *Service) protectPublicEndpoints(api huma.API) {
 		if s.overLimit(api, ctx, ctx.Operation().OperationID, limitSource(source), limit) {
 			return
 		}
+		if ctx.Operation().OperationID == "loginStaff" {
+			ctx = huma.WithValue(ctx, loginSourceKey{}, limitSource(source))
+		}
 		next(ctx)
 	})
 }

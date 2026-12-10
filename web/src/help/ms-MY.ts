@@ -312,7 +312,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "table", head: ["Perkara", "Had seminit"], rows: [
                   ["Sesi tetamu bagi setiap alamat", "30"],
-                  ["Log masuk staf bagi setiap alamat / setiap akaun", "12 / 10"],
+                  ["Log masuk staf bagi setiap alamat / setiap akaun dari satu alamat / setiap akaun keseluruhan", "12 / 10 / 100"],
                   ["Pelawat tanpa nama: bacaan / tulisan bagi setiap sesi", "240 / 120"],
                   ["Pelawat tanpa nama: perbualan baharu bagi setiap sesi / setiap alamat", "10 / 30"],
                   ["Pelawat tanpa nama: lampiran bagi setiap sesi", "10"],

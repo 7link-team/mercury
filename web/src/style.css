@@ -146,6 +146,8 @@ textarea { resize: vertical; }
 .attachment-thumb img { display: block; max-width: min(240px, 100%); max-height: 240px; min-width: 64px; min-height: 48px; border-radius: 14px; border: 1px solid var(--line); object-fit: cover; background: var(--soft); }
 #voice-message-title { overflow-wrap: anywhere; }
 #error { grid-row: 7; }
+.form-error { margin: 4px 0 0; padding: 10px 14px; border-radius: 14px; color: var(--bad); background: var(--bad-bg); font-size: 14px; }
+.form-error:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 #error:not(:empty) { color: var(--bad); padding: 12px 22px; background: var(--bad-bg); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .theme-switch { flex: 0 0 auto; }

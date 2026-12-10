@@ -13,3 +13,5 @@
 /ios/SupportDemo.entitlements
 /ios/SupportDemo.Info.plist
 /deploy/im.env
+/.tmp/
+/reports/**/*.out

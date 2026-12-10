@@ -2,6 +2,7 @@ import "./theme.css";
 import "./style.css";
 import { themeSwitch } from "./theme";
 import { initStaffUI } from "./staff";
+import { formError } from "./form-error";
 import { initRouting } from "./routing";
 import { initQueues } from "./queues";
 import { initLifecycle } from "./lifecycle";
@@ -151,14 +152,27 @@ const lifecycle = initLifecycle(() => ({ client, current, agent, actorID }), () 
   if (current?.id === room.id) { current = { ...current, ...room }; renderRoom(); }
 });
 
+// Before signing in, errors belong under the form that was sent, not at the
+// foot of the conversation pane where nobody is looking.
+const loginSection = element("login");
+let loginForm: HTMLFormElement | undefined;
+loginSection.addEventListener("submit", event => { loginForm = event.target as HTMLFormElement; }, true);
+
 function showError(cause: unknown) {
   errorLabel = conversationErrorLabel(cause);
-  error.textContent = errorLabel ? labelFor(errorLabel) : cause instanceof Error ? cause.message : String(cause);
+  const text = errorLabel ? labelFor(errorLabel) : cause instanceof Error ? cause.message : String(cause);
+  if (!loginSection.hidden && loginForm) {
+    error.textContent = "";
+    formError(loginForm, text);
+    return;
+  }
+  error.textContent = text;
 }
 
 function clearError() {
   errorLabel = undefined;
   error.textContent = "";
+  if (loginForm) formError(loginForm, "");
 }
 
 const visitorPanel = new VisitorPanel(element<HTMLDetailsElement>("visitor-panel"), () => language.value);

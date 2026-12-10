@@ -1,4 +1,5 @@
 import { APIError, SupportClient, type RealtimeUsers, type StaffMember, staffName } from "./sdk";
+import { formError } from "./form-error";
 
 const strings = {
   "zh-CN": {
@@ -154,11 +155,12 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       if (button?.disabled) return;
       if (button) button.disabled = true;
       status.textContent = "";
+      formError(form, "");
       try { await action(new FormData(form)); }
       catch (cause) {
         const t = locale();
         const http = cause instanceof APIError ? cause.status : 0;
-        status.textContent = http === 401 ? t.invalid : http === 404 ? t.expired : http === 429 ? t.throttled : t.failure;
+        formError(form, http === 401 ? t.invalid : http === 404 ? t.expired : http === 429 ? t.throttled : t.failure);
       } finally { if (button) button.disabled = false; }
     });
   }

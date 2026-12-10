@@ -119,20 +119,42 @@ func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant guid.ID, l
 	return dbConflict(err)
 }
 
-// loginAttemptsPerAccount bounds sign-in attempts for one login each minute.
-const loginAttemptsPerAccount = 10
+// Sign-in attempts each minute. One address gets 10 tries at one login, so a
+// stranger guessing from one place cannot lock the real person out from
+// theirs; all addresses together get 100, which still keeps guessing from many
+// addresses slow.
+const (
+	loginAttemptsPerAddress = 10
+	loginAttemptsPerAccount = 100
+)
+
+// loginSourceKey carries the caller's limit bucket (IPv6 by /64) to loginStaff.
+type loginSourceKey struct{}
+
+// RetryAfter is a limit reached for a number of seconds; it is ErrTooManyRequests.
+type RetryAfter int
+
+func (r RetryAfter) Error() string        { return ErrTooManyRequests.Error() }
+func (r RetryAfter) Is(target error) bool { return target == ErrTooManyRequests }
 
 func (s *Service) loginStaff(ctx context.Context, slug, login, password string) (Session, error) {
 	login = staffLogin(login)
 	if !slugPattern.MatchString(slug) || !validateStaff(login, password) {
 		return Session{}, ErrUnauthorized
 	}
-	// Attempts per account, on top of the per-address limit, so guessing one
-	// password from many addresses is still slow. Counted before hashing.
-	if wait, err := s.countRequest(ctx, "login-account", slug+"/"+login, loginAttemptsPerAccount); err != nil {
-		return Session{}, err
-	} else if wait > 0 {
-		return Session{}, ErrTooManyRequests
+	// Attempts per login from this address, then per login from all addresses.
+	// Counted before hashing, so guessing costs no password work.
+	account := slug + "/" + login
+	source, _ := ctx.Value(loginSourceKey{}).(string)
+	for _, limit := range []struct {
+		scope, key string
+		attempts   int
+	}{{"login-account-address", account + "|" + source, loginAttemptsPerAddress}, {"login-account", account, loginAttemptsPerAccount}} {
+		if wait, err := s.countRequest(ctx, limit.scope, limit.key, limit.attempts); err != nil {
+			return Session{}, err
+		} else if wait > 0 {
+			return Session{}, RetryAfter(wait)
+		}
 	}
 	var tenant guid.ID
 	var id guid.ID

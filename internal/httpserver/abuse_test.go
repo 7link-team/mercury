@@ -102,16 +102,20 @@ func TestAbuseLimitsMySQL(t *testing.T) {
 
 	t.Run("sign-in attempts per account", func(t *testing.T) {
 		wrong := `{"tenant":"` + slug + `","login":"owner","password":"not the right password"}`
-		// Each attempt comes from a different network, so only the account limit applies.
+		attacker := "[" + network("cc::1") + "]:1000"
 		for i := range 10 {
-			address := "[" + network("cc"+string(rune('a'+i))+"::1") + "]:1000"
-			if code := from(address, "POST", "/v1/staff/login", "", wrong).Code; code != http.StatusUnauthorized {
+			if code := from(attacker, "POST", "/v1/staff/login", "", wrong).Code; code != http.StatusUnauthorized {
 				t.Fatalf("attempt %d: %d", i+1, code)
 			}
 		}
+		blocked := from(attacker, "POST", "/v1/staff/login", "", wrong)
+		if blocked.Code != http.StatusTooManyRequests || blocked.Header().Get("Retry-After") == "" {
+			t.Fatalf("eleventh attempt from one address: %d, Retry-After %q", blocked.Code, blocked.Header().Get("Retry-After"))
+		}
+		// Guessing from one place does not lock the real person out from theirs.
 		right := `{"tenant":"` + slug + `","login":"owner","password":"a sample testing password"}`
-		if code := from("["+network("dd::1")+"]:1000", "POST", "/v1/staff/login", "", right).Code; code != http.StatusTooManyRequests {
-			t.Fatalf("eleventh attempt in a minute: %d", code)
+		if code := from("["+network("dd::1")+"]:1000", "POST", "/v1/staff/login", "", right).Code; code != http.StatusOK {
+			t.Fatalf("the owner signing in from another address: %d", code)
 		}
 	})
 }
