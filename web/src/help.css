@@ -17,11 +17,15 @@ code { font-family: var(--mono); font-size: .875em; }
 .skip { position: absolute; left: 12px; top: -80px; z-index: 30; padding: 10px 16px; background: var(--surface-solid); color: var(--ink); border-radius: 999px; }
 .skip:focus { top: 12px; }
 
-/* Header: the floating glass bar shared with the app and the console */
+/* Header: a glass bar hanging from the top edge that stays while reading,
+   like the console. --mast-h is its measured height, so the contents and
+   heading anchors sit below it. */
+:root { --mast-h: 72px; }
 .help-mast {
+  position: sticky; top: 0; z-index: 20;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-  margin: 12px clamp(8px, 2vw, 24px) 0; padding: 8px 10px 8px 20px; border-radius: var(--r-shell);
-  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink);
+  margin: 0 clamp(8px, 2vw, 24px); padding: 8px 10px 8px 20px; border-radius: 0 0 var(--r-shell) var(--r-shell);
+  background: var(--surface); border: 1px solid var(--line); border-top: 0; box-shadow: var(--shadow); color: var(--ink);
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
 }
 .help-brand { color: var(--ink); font-weight: 700; font-size: 18px; letter-spacing: -.01em; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
@@ -49,7 +53,7 @@ code { font-family: var(--mono); font-size: .875em; }
 .crumb { margin: 32px 0 0 !important; color: var(--primary); font-size: 14px; font-weight: 600; }
 .part { padding-top: 8px; }
 .part h2 { font-size: 23px; font-weight: 700; line-height: 1.3; letter-spacing: -.02em; margin: 32px 0 10px; }
-.chapter h1, .part h2 { scroll-margin-top: 16px; }
+.chapter h1, .part h2 { scroll-margin-top: calc(var(--mast-h) + 16px); }
 .help-brand-sub { margin-left: 10px; padding-left: 10px; border-left: 1px solid var(--line-strong); color: var(--muted); font-weight: 500; font-size: 15px; }
 
 /* The article's own sections. */
@@ -95,19 +99,19 @@ code { font-family: var(--mono); font-size: .875em; }
 @media (min-width: 1200px) {
   .help-layout { grid-template-columns: 260px minmax(0, 760px); gap: 48px; justify-content: center; }
   .help-content { margin: 0; }
-  .help-toc { position: sticky; top: 0; align-self: start; max-height: 100dvh; overflow-y: auto; margin: 0; padding: 24px 0; }
-  .help-toc .toc-menu { max-height: calc(100dvh - 48px); overflow-y: auto; }
+  .help-toc { position: sticky; top: var(--mast-h); align-self: start; max-height: calc(100dvh - var(--mast-h)); overflow-y: auto; margin: 0; padding: 24px 0; }
+  .help-toc .toc-menu { max-height: calc(100dvh - var(--mast-h) - 48px); overflow-y: auto; }
   .toc-menu { padding: 12px 10px; }
   .toc-menu summary { pointer-events: none; padding: 0 12px; color: var(--muted); font-size: 13px; }
   .toc-menu summary::after { display: none; }
   .toc-groups { padding: 0; }
 }
 @media (max-width: 1199px) {
-  .help-toc { position: sticky; top: 0; z-index: 10; padding-top: 8px; }
+  .help-toc { position: sticky; top: var(--mast-h); z-index: 10; padding-top: 8px; }
   .toc-menu { background: var(--overlay); }
-  .toc-menu[open] .toc-groups { max-height: min(70dvh, 560px); overflow-y: auto; }
+  .toc-menu[open] .toc-groups { max-height: min(calc(100dvh - var(--mast-h) - 80px), 560px); overflow-y: auto; }
   .toc-list a { min-height: 44px; }
-  .chapter h1, .part h2 { scroll-margin-top: 72px; }
+  .chapter h1, .part h2 { scroll-margin-top: calc(var(--mast-h) + 72px); }
 }
 
 /* Lists */
@@ -167,7 +171,12 @@ td code { white-space: normal; }
 @media (max-width: 767px) {
   body { font-size: 15px; }
   .help-mast { gap: 4px 12px; }
-  .help-links { order: 3; width: 100%; margin: 0 -12px; }
+  .help-mast { padding: 6px 8px 6px 14px; }
+  .help-links { order: 3; width: 100%; margin: 0 -12px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .help-links a { white-space: nowrap; padding: 0 12px; }
+  .help-brand { flex: 1 1 0; min-width: 0; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; line-height: 44px; }
+  .help-language { gap: 4px; flex-wrap: nowrap; }
+  .help-language select { width: 104px; padding: 0 6px 0 12px; }
   .help-language { margin-left: auto; }
   .help-language label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .part h2 { font-size: 20px; }

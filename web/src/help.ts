@@ -279,6 +279,13 @@ function render() {
       el("a", { href: "/docs" }, ui.apiReference)),
     el("div", { class: "help-language" }, el("label", { for: "help-language" }, ui.language), select, themeSwitch(state.locale)));
 
+  // The header stays at the top; the sticky contents and anchors follow its height.
+  const measure = new ResizeObserver(() => {
+    if (!header.isConnected) return measure.disconnect();
+    document.documentElement.style.setProperty("--mast-h", header.offsetHeight + "px");
+  });
+  measure.observe(header);
+
   const menu = el("details", { class: "toc-menu" }, el("summary", {}, ui.contents), menuList(help, place.article.id));
   menu.open = wide.matches;
   const toc = el("nav", { class: "help-toc", "aria-label": ui.contents }, menu);

@@ -8,7 +8,7 @@
   <script>try{var t=localStorage.getItem("mercury.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
-  <header class="mast"><a class="brand" href="./">7link <span>客服</span></a><span class="mast-end"><a id="help-link" class="mast-help" href="help.html" target="_blank" rel="noopener">帮助中心</a><span id="status" role="status">尚未连接</span></span></header>
+  <header class="mast"><a class="brand" href="./">7link <span>客服</span></a><span class="mast-end"><label class="sr-only" for="staff-language" data-account-label="language">界面语言</label><select id="staff-language" class="mast-language"><option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ms-MY">Bahasa Melayu</option></select><a id="help-link" class="mast-help" href="help.html" target="_blank" rel="noopener">帮助中心</a><span id="status" role="status">尚未连接</span></span></header>
   <main>
     <aside>
       <h1>会话</h1>
@@ -56,8 +56,6 @@
         </details>
       </details>
       <p id="staff-status" role="status"></p>
-      <label for="staff-language" data-account-label="language">账号界面语言</label>
-      <select id="staff-language"><option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ms-MY">Bahasa Melayu</option></select>
       <section id="routing-controls" hidden>
         <button id="routing-toggle" type="button" class="outline" aria-pressed="false">开始接待</button>
         <p id="routing-status" role="status"></p>

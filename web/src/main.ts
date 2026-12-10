@@ -76,7 +76,8 @@ let connectionLabel: ConversationLabel = "signedOut";
 let errorLabel: ConversationLabel | undefined;
 
 const appearance = themeSwitch(language.value);
-document.querySelector(".mast-end")?.prepend(appearance);
+// Language, then theme, then help: the same order as the console and help center.
+language.after(appearance);
 
 function renderConversationLabels() {
   appearance.relabel(language.value);
