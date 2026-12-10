@@ -1,5 +1,5 @@
 import type { ConsoleLive, ConsoleOverview } from "../sdk";
-import { duration, h, num, percent, t } from "./ui";
+import { duration, h, num, percent, t, tCount } from "./ui";
 
 export type Level = "critical" | "warning" | "info";
 export interface Alarm { level: Level; text: string }
@@ -14,7 +14,7 @@ export function liveAlarms(live: ConsoleLive): Alarm[] {
   const abandoned = day.abandoned ?? 0;
   if (c.waiting > 0 && a.accepting === 0) alarms.push({ level: "critical", text: t("alarmNoAgents", { count: num(c.waiting) }) });
   if (c.waiting > 0 && c.oldest_wait_seconds > 300) alarms.push({ level: "warning", text: t("alarmOldestWait", { time: duration(c.oldest_wait_seconds) }) });
-  if (day.first_response_breaches > 0) alarms.push({ level: "warning", text: t("alarmBreaches", { count: num(day.first_response_breaches) }) });
+  if (day.first_response_breaches > 0) alarms.push({ level: "warning", text: tCount("alarmBreaches", day.first_response_breaches) });
   if (a.capacity && a.active_conversations / a.capacity >= 0.9) alarms.push({ level: "warning", text: t("alarmLoad", { rate: percent(a.active_conversations / a.capacity) }) });
   if (day.closed && abandoned / day.closed >= 0.2) alarms.push({ level: "warning", text: t("alarmAbandon", { rate: percent(abandoned / day.closed) }) });
   if (!u || !m) alarms.push({ level: "warning", text: t("realtimeUnavailable") });
@@ -32,7 +32,7 @@ export function overviewAlarms(overview: ConsoleOverview): Alarm[] {
   else {
     const unattended = overview.tenants.filter(tenant => tenant.waiting > 0 && tenant.agents_connected === 0);
     if (unattended.length) {
-      alarms.push({ level: "warning", text: t("alarmUnattended", { count: num(unattended.length), tenants: unattended.slice(0, 3).map(tenant => tenant.slug).join(", ") + (unattended.length > 3 ? "…" : "") }) });
+      alarms.push({ level: "warning", text: tCount("alarmUnattended", unattended.length, { tenants: unattended.slice(0, 3).map(tenant => tenant.slug).join(", ") + (unattended.length > 3 ? "…" : "") }) });
     }
   }
   if (overview.outbox.oldest_seconds > 60) alarms.push({ level: "warning", text: t("alarmOutbox", { count: num(overview.outbox.pending), time: duration(overview.outbox.oldest_seconds) }) });

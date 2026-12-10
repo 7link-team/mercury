@@ -268,7 +268,7 @@ const content: HelpContent = {
               id: "deploy-layout",
               title: "生产部署结构",
               blocks: [
-                { type: "code", sample: s.productionLayout },
+                { type: "code", sample: s.productionLayout("zh-CN") },
                 { type: "list", items: [
                   ["在入口处终止 HTTPS，并在同一源上转发 ", c("/v1"), " 和 ", c("/connection"), "，为 WebSocket 保留 ", c("Host"), " 和 ", c("Origin"), "。"],
                   ["把入口和网关的地址段加入 ", c("IM_TRUSTED_PROXY_CIDRS"), "。"],
@@ -318,7 +318,7 @@ const content: HelpContent = {
                   ["匿名访客：每个会话的附件", "10"],
                   ["每个地址、每个副本的 WebSocket 握手", "60（运行时）"],
                 ] },
-                { type: "p", text: "IPv6 地址按其 /64 网段计数。超出上限时，请求会收到 HTTP 429 和 Retry-After。" },
+                { type: "p", text: "IPv6 地址按其 /64 网段计数。任何 API 请求在达到上限时都可能收到 HTTP 429 Too Many Requests：请等待 Retry-After 响应头给出的秒数后再重试。" },
               ],
             },
             {
@@ -401,7 +401,7 @@ const content: HelpContent = {
                   [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
                   ["“链接已过期或已被使用”", "一次性交接码已超过一分钟，或之前已被打开过。请从平台重新打开客服。"],
                   ["访客访问某个组织时提示“未找到”", "接入平台后，组织管理员开启“匿名访客”之前，匿名聊天处于关闭状态。"],
-                  ["429 Too Many Requests", ["触发了限流。如果所有客户端同时被限流，说明代理地址不在 ", c("IM_TRUSTED_PROXY_CIDRS"), " 中。"]],
+                  ["429 Too Many Requests", ["触发了限流，请在 Retry-After 响应头给出的秒数后重试。如果所有客户端同时被限流，说明代理地址不在 ", c("IM_TRUSTED_PROXY_CIDRS"), " 中。"]],
                   ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。"]],
                   [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],
                   ["刚启动后趋势图为空", "每分钟采样一次；一两分钟后才会出现第一个数据点。"],
@@ -729,7 +729,7 @@ const content: HelpContent = {
               id: "web-init",
               title: "初始化",
               blocks: [
-                { type: "p", text: ["向你的后端请求会话（见 ", a("Spring Boot 示例", "#spring-boot"), "），然后用令牌创建客户端。在组织允许的情况下，匿名访客改为调用 ", c("openGuest(organization)"), "。"] },
+                { type: "p", text: ["向你的后端请求会话（见 ", a("Spring Boot 示例", "#spring-boot"), "），然后用令牌创建客户端。在组织允许的情况下，匿名访客改为用组织标识调用 ", c("openGuest(tenant)"), "。"] },
                 { type: "code", sample: s.sdkOpen },
               ],
             },

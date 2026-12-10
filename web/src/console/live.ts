@@ -8,6 +8,9 @@ import {
 type Agent = ConsoleLive["agents"]["list"][number];
 type Queue = ConsoleLive["conversations"]["queues"][number];
 
+/** The agent's display name or login; an account with neither shows "Agent" and the last digits of its ID. */
+const agentName = (agent: Agent) => agent.name || agent.login ? staffName(agent) : t("agent") + " …" + agent.id.slice(-4);
+
 /**
  * The live dashboard. Operators pick any tenant or "*"; administrators of a
  * parent organization pick their own tenant or a direct child.
@@ -127,7 +130,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
           { label: t("active"), value: q => num(q.active), numeric: true },
         ], queues) : notice(t("noQueues"))),
         h("div", { class: "block" }, h("h3", {}, t("agents")), agents.length ? table<Agent>(t("agents"), [
-          { label: t("agent"), value: x => staffName(x), primary: true },
+          { label: t("agent"), value: agentName, primary: true },
           { label: t("connected"), value: x => status(x.connected, t("yes"), t("no")) },
           { label: t("accepting"), value: x => status(x.accepting, t("yes"), t("no")) },
           { label: t("active"), value: x => h("span", { class: "cell-meter" }, num(x.active) + " / " + num(x.capacity), meter(x.capacity ? x.active / x.capacity : 0, t("load"))), numeric: true },

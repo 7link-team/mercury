@@ -268,7 +268,7 @@ const content: HelpContent = {
               id: "deploy-layout",
               title: "Production layout",
               blocks: [
-                { type: "code", sample: s.productionLayout },
+                { type: "code", sample: s.productionLayout("en-US") },
                 { type: "list", items: [
                   ["Terminate HTTPS at the ingress and forward ", c("/v1"), " and ", c("/connection"), " on the same origin, keeping ", c("Host"), " and ", c("Origin"), " for WebSockets."],
                   ["Add the ingress and gateway ranges to ", c("IM_TRUSTED_PROXY_CIDRS"), "."],
@@ -318,7 +318,7 @@ const content: HelpContent = {
                   ["Anonymous visitor: attachments per session", "10"],
                   ["WebSocket handshakes per address and replica", "60 (runtime)"],
                 ] },
-                { type: "p", text: "IPv6 addresses count by their /64 network. Over a limit, requests get HTTP 429 with Retry-After." },
+                { type: "p", text: "IPv6 addresses count by their /64 network. Any API request can be answered with HTTP 429 Too Many Requests when a limit is reached: wait the number of seconds in its Retry-After header, then try again." },
               ],
             },
             {
@@ -401,7 +401,7 @@ const content: HelpContent = {
                   [["401 from ", c("platform/sessions")], ["The signature, key ID, audience or expiry is wrong, or the jti was used before. Check the server clock and that ", c("IM_PLATFORM_JWKS_URL"), " serves the key your backend signs with."]],
                   ["\"This link has expired or was already used\"", "The one-time code is older than a minute or was opened before. Open support again from the platform."],
                   ["Guests get \"not found\" for an organization", "With a platform, anonymous chat is closed until the organization's administrator turns on Anonymous visitors."],
-                  ["429 Too Many Requests", ["A rate limit. If every client is limited at once, the proxy address is not in ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
+                  ["429 Too Many Requests", ["A rate limit; retry after the seconds in the Retry-After header. If every client is limited at once, the proxy address is not in ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
                   ["No live updates, \"Realtime unavailable\" in the console", ["Redis is not configured or unreachable (", c("IM_REDIS_URL"), ")."]],
                   [[c("/docs"), " returns 404"], ["API docs are off with ", c("IM_API_DOCS=off"), "."]],
                   ["Trends are empty right after start", "Samples are taken once a minute; the first points appear after a minute or two."],
@@ -729,7 +729,7 @@ const content: HelpContent = {
               id: "web-init",
               title: "Initialize",
               blocks: [
-                { type: "p", text: ["Ask your backend for a session (see ", a("Spring Boot example", "#spring-boot"), "), then create a client with the token. Anonymous visitors call ", c("openGuest(organization)"), " instead where the organization allows it."] },
+                { type: "p", text: ["Ask your backend for a session (see ", a("Spring Boot example", "#spring-boot"), "), then create a client with the token. Anonymous visitors call ", c("openGuest(tenant)"), " with the organization ID instead, where the organization allows it."] },
                 { type: "code", sample: s.sdkOpen },
               ],
             },

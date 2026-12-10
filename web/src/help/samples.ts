@@ -1,6 +1,6 @@
-import type { Sample } from "./types";
+import type { HelpLocale, Sample } from "./types";
 
-/** Code samples shared by every locale. They are never translated. */
+/** Code samples shared by every locale. They are never translated, except the layout drawing below. */
 
 export const requesterConfig: Sample = { lang: "json", code: `{
   "platform": {
@@ -474,7 +474,11 @@ const conversation = await client.create(
   pageContext({ item: { type: "order", id: "1001", title: "Order 1001" } }),
 );
 await client.send(conversation.id, "Hello, my parcel has not arrived.", crypto.randomUUID());
-const stop = client.watch(() => { /* fetch new messages */ }, state => console.log(state));` };
+const stop = client.watch(() => { /* fetch new messages */ }, state => console.log(state));
+
+// Anonymous visitor, where the organization allows it: openGuest(tenant) takes the organization ID.
+const guest = await new SupportClient(undefined, "https://support.example.com").openGuest("shop-7");
+const guestClient = new SupportClient(guest.token, "https://support.example.com");` };
 
 export const mailConfig: Sample = { lang: "json", code: `[
   {
@@ -589,15 +593,27 @@ docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz` };
 
-export const productionLayout: Sample = { lang: "text", code: `Browser / app
+const layoutLabels: Record<HelpLocale, string[]> = {
+  "zh-CN": ["浏览器 / 应用", "负载均衡或入口（TLS）", "Nginx：网页、/v1、/connection", "2 个或更多", "TLS", "实时更新、在线状态", "S3 兼容存储（附件、归档）"],
+  "en-US": ["Browser / app", "Load balancer or ingress (TLS)", "Nginx: web pages, /v1, /connection", "2 or more", "TLS", "live updates, presence", "S3-compatible storage (attachments, archive)"],
+  "ms-MY": ["Pelayar / aplikasi", "Pengimbang beban atau ingress (TLS)", "Nginx: halaman web, /v1, /connection", "2 atau lebih", "TLS", "kemas kini langsung, kehadiran", "Storan serasi S3 (lampiran, arkib)"],
+};
+
+/** The production layout is a drawing rather than code, so its labels follow the reader's language. */
+export function productionLayout(locale: HelpLocale): Sample {
+  const [client, ingress, gateway, replicas, tls, live, storage] = layoutLabels[locale];
+  const wrap = (text: string) => locale === "zh-CN" ? "（" + text + "）" : " (" + text + ")";
+  return { lang: "text", code: `${client}
    │ HTTPS
-Load balancer or ingress (TLS)
+${ingress}
    │
-mercury-gateway (Nginx: web pages, /v1, /connection)
+mercury-gateway${wrap(gateway)}
    │
-mercury-api × 2 or more ── MySQL 8.4 (TLS)
-                         ├─ Redis (live updates, presence)
-                         └─ S3-compatible storage (attachments, archive)` };
+mercury-api × ${replicas}
+   ├─ MySQL 8.4${wrap(tls)}
+   ├─ Redis${wrap(live)}
+   └─ ${storage}` };
+}
 
 export const webInstall: Sample = { lang: "sh", code: `# From this repository until the package is published
 cd web && npm ci && npm run build:sdk

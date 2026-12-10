@@ -268,7 +268,7 @@ const content: HelpContent = {
               id: "deploy-layout",
               title: "Susun atur pengeluaran",
               blocks: [
-                { type: "code", sample: s.productionLayout },
+                { type: "code", sample: s.productionLayout("ms-MY") },
                 { type: "list", items: [
                   ["Tamatkan HTTPS di ingress dan majukan ", c("/v1"), " dan ", c("/connection"), " pada asal yang sama, dengan mengekalkan ", c("Host"), " dan ", c("Origin"), " untuk WebSocket."],
                   ["Tambah julat ingress dan gerbang ke ", c("IM_TRUSTED_PROXY_CIDRS"), "."],
@@ -318,7 +318,7 @@ const content: HelpContent = {
                   ["Pelawat tanpa nama: lampiran bagi setiap sesi", "10"],
                   ["Jabat tangan WebSocket bagi setiap alamat dan replika", "60 (masa jalan)"],
                 ] },
-                { type: "p", text: "Alamat IPv6 dikira mengikut rangkaian /64 mereka. Apabila melebihi had, permintaan mendapat HTTP 429 dengan Retry-After." },
+                { type: "p", text: "Alamat IPv6 dikira mengikut rangkaian /64 mereka. Mana-mana permintaan API boleh dijawab dengan HTTP 429 Too Many Requests apabila had dicapai: tunggu bilangan saat dalam pengepala Retry-After, kemudian cuba lagi." },
               ],
             },
             {
@@ -401,7 +401,7 @@ const content: HelpContent = {
                   [["401 daripada ", c("platform/sessions")], ["Tandatangan, ID kunci, audiens atau tempoh tamat salah, atau jti sudah digunakan. Semak jam pelayan dan pastikan ", c("IM_PLATFORM_JWKS_URL"), " menyiarkan kunci yang digunakan backend anda untuk menandatangani."]],
                   ["\"Pautan ini telah tamat tempoh atau sudah digunakan\"", "Kod sekali guna berusia lebih daripada seminit atau telah dibuka sebelum ini. Buka sokongan semula dari platform."],
                   ["Tetamu mendapat \"tidak ditemui\" untuk sesebuah organisasi", "Dengan platform, sembang tanpa nama ditutup sehingga pentadbir organisasi menghidupkan Pelawat tanpa nama."],
-                  ["429 Too Many Requests", ["Had kadar. Jika setiap klien dihadkan serentak, alamat proksi tiada dalam ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
+                  ["429 Too Many Requests", ["Had kadar; cuba semula selepas bilangan saat dalam pengepala Retry-After. Jika setiap klien dihadkan serentak, alamat proksi tiada dalam ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
                   ["Tiada kemas kini langsung, \"Masa nyata tidak tersedia\" dalam konsol", ["Redis tidak dikonfigurasikan atau tidak dapat dicapai (", c("IM_REDIS_URL"), ")."]],
                   [[c("/docs"), " mengembalikan 404"], ["Dokumen API dimatikan dengan ", c("IM_API_DOCS=off"), "."]],
                   ["Trend kosong sejurus selepas permulaan", "Sampel diambil sekali seminit; titik pertama muncul selepas satu atau dua minit."],
@@ -729,7 +729,7 @@ const content: HelpContent = {
               id: "web-init",
               title: "Mulakan",
               blocks: [
-                { type: "p", text: ["Minta sesi daripada backend anda (lihat ", a("Contoh Spring Boot", "#spring-boot"), "), kemudian cipta klien dengan token tersebut. Pelawat tanpa nama sebaliknya memanggil ", c("openGuest(organization)"), " jika organisasi membenarkannya."] },
+                { type: "p", text: ["Minta sesi daripada backend anda (lihat ", a("Contoh Spring Boot", "#spring-boot"), "), kemudian cipta klien dengan token tersebut. Pelawat tanpa nama sebaliknya memanggil ", c("openGuest(tenant)"), " dengan ID organisasi, jika organisasi membenarkannya."] },
                 { type: "code", sample: s.sdkOpen },
               ],
             },

@@ -1,5 +1,5 @@
 import type { ConsoleCount } from "../sdk";
-import { h, num, t, table } from "./ui";
+import { h, num, t, table, tCount } from "./ui";
 
 const SVG = "http://www.w3.org/2000/svg";
 const width = 600;
@@ -21,7 +21,7 @@ export function barChart(title: string, series: ConsoleCount[], label: (at: stri
   const total = series.reduce((sum, point) => sum + point.count, 0);
   const peak = series.reduce<ConsoleCount | undefined>((best, point) => !best || point.count > best.count ? point : best, undefined);
   const max = Math.max(1, peak?.count ?? 0);
-  const summary = total && peak ? t("chartSummary", { total: num(total), peak: num(peak.count), time: label(peak.at) }) : t("chartEmpty");
+  const summary = total && peak ? tCount("chartSummary", total, { total: num(total), peak: num(peak.count), time: label(peak.at) }) : t("chartEmpty");
   if (!series.length) return h("figure", { class: "chart is-empty" }, h("figcaption", {}, h("strong", {}, title), h("span", {}, summary)));
   const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": title + ". " + summary, class: "bars" });
   chart.append(svg("line", { x1: 0, x2: width, y1: height - 0.5, y2: height - 0.5, class: "baseline" }));

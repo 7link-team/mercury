@@ -1,5 +1,5 @@
 import { APIError, type ConsoleSetting, type ConsoleSettingChange, type ConsoleSettingValue, type SupportClient } from "../sdk";
-import { Freshness, type View, badge, dateTime, duration, errorText, h, notice, num, t, table, tOr } from "./ui";
+import { Freshness, type View, badge, dateTime, duration, errorText, h, notice, num, t, table, tCount, tOr } from "./ui";
 
 /** The sources accepted by `geoip.sources` when the server does not list them in `limits.values`. */
 const geoipSources = ["geolite2", "ip2location", "dbip", "ip2region"];
@@ -338,7 +338,7 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
     return h("div", { class: "history-filters" },
       h("label", {}, h("span", { class: "sr-only" }, t("filterSetting")), select),
       h("label", { class: "grow" }, h("span", { class: "sr-only" }, t("searchHistory")), input),
-      h("p", { class: "history-count", role: "status" }, t("historyCount", { count: num(changes?.length ?? 0) })));
+      h("p", { class: "history-count", role: "status" }, tCount("historyCount", changes?.length ?? 0)));
   }
 
   function render() {
