@@ -19,7 +19,7 @@ Examples are in [deploy/monitoring](../deploy/monitoring):
 | `http_server_response_size_bytes` | histogram | `method`, `route`, `status` | Response body size, buckets from 128 bytes to 4 MiB. |
 | `im_http_request_duration_seconds` | histogram | `operation`, `status` | Duration per OpenAPI operation ID, for API operations only. |
 
-Label rules (the same as 7link-platform):
+Label rules:
 
 - **`route`** is the router pattern, such as `/v1/conversations/{conversationID}/messages`, never the raw path, so IDs do not create series. Requests that match no route use `unmatched`.
 - **`method`** is a standard HTTP method, or `OTHER`.

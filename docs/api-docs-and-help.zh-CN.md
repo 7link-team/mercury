@@ -2,13 +2,12 @@
 
 [English](api-docs-and-help.md)
 
-集成方（无论后端用什么语言）需要由产品本身提供的接口参考和分步集成指南。坐席、管理员和运营需要 Web 应用内的使用文档。本页定义接口文档站点、OpenAPI 契约检查、从 7link-platform 引入的指标，以及 Web 帮助中心。
+集成方（无论后端用什么语言）需要由产品本身提供的接口参考和分步集成指南。坐席、管理员和运营需要 Web 应用内的使用文档。本页定义接口文档站点、OpenAPI 契约检查、HTTP 指标，以及 Web 帮助中心。
 
 用户在 2026-12-09 的决定：
 
-- 照搬 7link-platform 提供接口文档和指标的方式。
-- 指标保留在独立的内网端口（`IM_METRICS_ADDR`），增加 7link-platform 的 HTTP 指标并在文档中列出。公网网关不代理 `/metrics`。
-- 接口文档与 7link-platform 一样公开，`IM_API_DOCS=off` 可关闭。
+- 指标保留在独立的内网端口（`IM_METRICS_ADDR`），包含 HTTP 请求指标并在文档中列出。公网网关不代理 `/metrics`。
+- 接口文档公开，`IM_API_DOCS=off` 可关闭。
 - 使用和流程文档放在 Web 帮助页面中。
 
 ## 范围
@@ -27,7 +26,7 @@
      - 会话、对话、排队体验、工单、知识库。
      - 路由与队列、员工、报表、运营控制台、通话、实时、健康检查。
    - 集成相关操作带有摘要、说明、请求示例和 `x-codeSamples`：Spring Boot 3 `RestClient` 的 Java 示例和 curl。
-3. **契约检查**（与 7link-platform 相同）：
+3. **契约检查：**
    - `7link-im openapi --out FILE [--format json|yaml]` 命令不启动监听即可写出文档。写入是原子的，版本固定为 `0.0.0`，保证输出稳定。
    - 提交 `docs/openapi.json`。服务输出与它不一致时，Go 测试 `TestPublishedOpenAPI` 失败，并提示「run `go run ./cmd/7link-im openapi --out docs/openapi.json` and commit the result」。
    - 规范检查测试：
@@ -36,7 +35,7 @@
      - 每个操作恰好有一个列表内的标签，每个标签都有描述。
      - 每个路径参数都出现在路径模板中。
      - 每个集成操作都有摘要和代码示例。
-4. **来自 7link-platform 的指标：**
+4. **HTTP 指标：**
    - `http_server_requests_total`（counter）、`http_server_request_duration_seconds`（histogram，默认分桶）和 `http_server_response_size_bytes`（histogram，分桶为 128 × 2ⁿ 共 16 级），标签为 `method`、`route` 和 `status`。
    - `route` 是路由模式，例如 `/v1/conversations/{id}`，未匹配时为 `unmatched`，绝不使用原始路径。
    - 由最外层路由中间件记录，因此 404 和在 Huma 之前被拒绝的请求也会计入。
@@ -64,7 +63,7 @@
 
 - `/docs` 的登录认证，按决定公开。
 - 生成 Java 客户端代码（OpenAPI Generator）。指南使用手写的 `RestClient` 调用，因为服务端只调用集成接口；客户端使用 Web、Android 和 iOS SDK。
-- 翻译 OpenAPI 描述。接口参考与 7link-platform 一样使用英文，帮助中心做本地化。
+- 翻译 OpenAPI 描述。接口参考使用英文，帮助中心做本地化。
 - Markdown 渲染库。帮助内容是结构化的 TypeScript 数据，用 DOM 节点渲染，不使用 `innerHTML`；唯一例外是 Mermaid 对页面自带图表源码返回的 SVG（`securityLevel: strict`）。
 - 把指标移到主端口。
 
@@ -105,7 +104,7 @@
 
 | 维度 | 决定 |
 |---|---|
-| 依据 | `pkg/extension/huma/docs`（来自 7link-platform 的内嵌站点）和 `pkg/extension/huma/huma.go`：`PlainResponses` 在 `docs.Register` 之前就返回，因此目前 `/docs` 关闭，操作也没有标签。`internal/httpserver/monitor.go` 有按操作统计的 `im_http_request_duration_seconds` 和独立的指标监听端口。`deploy/monitoring` 有看板、告警和 promtool 测试。对 7link-platform 的调研：`/docs` 和 `/openapi.*` 公开、导出命令、`openapi-check` 漂移测试、`openapi_test.go` 中的规范检查、按 chi 路由模式打标签的 HTTP 指标，那里没有帮助页面和 Spring Boot 指南。访客会话接口在 `internal/support/requester_sessions.go`，`#requester=` 交接在 `web/src/main.ts`。用户决定见上文。 |
+| 依据 | `pkg/extension/huma/docs`（内嵌文档站点）和 `pkg/extension/huma/huma.go`：`PlainResponses` 在 `docs.Register` 之前就返回，因此目前 `/docs` 关闭，操作也没有标签。`internal/httpserver/monitor.go` 有按操作统计的 `im_http_request_duration_seconds` 和独立的指标监听端口。`deploy/monitoring` 有看板、告警和 promtool 测试。访客会话接口在 `internal/support/requester_sessions.go`，`#requester=` 交接在 `web/src/main.ts`。用户决定见上文。 |
 | 范围 | 见「范围」。 |
 | 上线 | 见「上线」。 |
 | 流程 | 见「流程」。 |

@@ -10,7 +10,7 @@ standalone HTML file for the default Scalar view and each supported renderer:
 - Stoplight Elements
 - openapi-ui
 
-Run from `apps/backend-api`:
+Run from the repository root:
 
 ```sh
 go generate ./pkg/extension/huma/docs

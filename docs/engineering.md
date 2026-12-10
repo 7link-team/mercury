@@ -13,11 +13,11 @@ Mercury is an independent support service. Its scope includes tenant identity, q
 - `internal/rtc` defines the server-side media provider contract. APNs, FCM, email, and private S3-compatible object storage integrate through their respective boundaries.
 - `web`, `android`, `ios`, and `desktop` contain the client SDKs and demos. Desktop uses Electron and shares the TypeScript SDK.
 
-The 7link-platform foundation comes from commit `7e5fd48a57a21e4204361e4dbb90b8049c6fd1f1`. Mercury runs the platform module registry, GORM datasource, i18n, distributed lock, worker ID, and Sonyflake modules. The platform Huma adapter keeps the existing Mercury response contract. The platform Goose extension applies the lock and worker migrations to the same MySQL database. [Platform engineering documentation](https://github.com/7link-team/7link-platform/blob/7e5fd48a57a21e4204361e4dbb90b8049c6fd1f1/docs/development.md)
+Mercury runs a module registry, a GORM datasource, i18n, a distributed lock, worker IDs and Sonyflake IDs. The Huma adapter keeps the plain response contract. The Goose extension applies the lock and worker migrations to the same MySQL database.
 
 Run the migration command before starting the upgraded binary. Each writer obtains a MySQL-backed worker ID lease unless the operator supplies a unique `WUID`. New business IDs are signed 64-bit Sonyflake values. The API represents them as decimal strings to preserve JavaScript precision. Existing ID columns remain text during the compatibility phase, so previously issued IDs still resolve. The physical BIGINT conversion requires a migration for legacy IDs and their references.
 
-The optional `IM_CONFIG_FILE` uses the platform's strict config loader and accepts `http_addr` and `timezone`. `IM_HTTP_ADDR` and `IM_TIMEZONE` override those keys. The default timezone is UTC. Production uses RDS MySQL and Redis Cluster with a shared schema and a distinct Redis key prefix per environment.
+The optional `IM_CONFIG_FILE` uses a strict config loader and accepts `http_addr` and `timezone`. `IM_HTTP_ADDR` and `IM_TIMEZONE` override those keys. The default timezone is UTC. Production uses RDS MySQL and Redis Cluster with a shared schema and a distinct Redis key prefix per environment.
 
 ## Testing and coverage
 

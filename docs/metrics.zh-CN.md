@@ -19,7 +19,7 @@
 | `http_server_response_size_bytes` | histogram | `method`、`route`、`status` | 响应体大小，分桶从 128 字节到 4 MiB。 |
 | `im_http_request_duration_seconds` | histogram | `operation`、`status` | 按 OpenAPI operation ID 统计的耗时，只包含 API 操作。 |
 
-标签规则（与 7link-platform 相同）：
+标签规则：
 
 - **`route`** 是路由模式，例如 `/v1/conversations/{conversationID}/messages`，而不是原始路径，所以 ID 不会产生新的时间序列。未匹配任何路由的请求记为 `unmatched`。
 - **`method`** 是标准 HTTP 方法，其他方法记为 `OTHER`。

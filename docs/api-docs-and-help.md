@@ -2,13 +2,12 @@
 
 [简体中文](api-docs-and-help.zh-CN.md)
 
-Integrators, whatever their backend, need an API reference and a step-by-step integration guide served by the product itself. Agents, administrators and operators need usage documentation inside the Web app. This page defines the API documentation site, the OpenAPI contract checks, the metrics additions taken from 7link-platform, and the Web help center.
+Integrators, whatever their backend, need an API reference and a step-by-step integration guide served by the product itself. Agents, administrators and operators need usage documentation inside the Web app. This page defines the API documentation site, the OpenAPI contract checks, the HTTP metrics, and the Web help center.
 
 Decisions by the user on 2026-12-09:
 
-- Copy how 7link-platform provides API docs and metrics.
-- Metrics stay on the separate internal port (`IM_METRICS_ADDR`). They gain the 7link-platform HTTP metrics and are listed in the docs. The public gateway does not proxy `/metrics`.
-- The API documentation is public, like 7link-platform, and `IM_API_DOCS=off` turns it off.
+- Metrics stay on the separate internal port (`IM_METRICS_ADDR`). They include HTTP request metrics and are listed in the docs. The public gateway does not proxy `/metrics`.
+- The API documentation is public, and `IM_API_DOCS=off` turns it off.
 - Usage and workflow documentation lives in a Web help page.
 
 ## Scope
@@ -27,7 +26,7 @@ Included:
      - Sessions, Conversations, Queue experience, Tickets, Knowledge base.
      - Routing and queues, Staff, Reports, Operations console, Calls, Realtime, Health.
    - The integration operations get summaries, descriptions, request examples and `x-codeSamples`: Java for Spring Boot 3 `RestClient`, and curl.
-3. **Contract checks**, as in 7link-platform:
+3. **Contract checks:**
    - The `7link-im openapi --out FILE [--format json|yaml]` command writes the document without listening. The write is atomic, and the version is fixed to `0.0.0` so the output is stable.
    - `docs/openapi.json` is committed. The Go test `TestPublishedOpenAPI` fails when the served document differs from it, with the message "run `go run ./cmd/7link-im openapi --out docs/openapi.json` and commit the result".
    - Lint tests:
@@ -36,7 +35,7 @@ Included:
      - Every operation has exactly one tag from the list, and every tag has a description.
      - Every path parameter appears in the path template.
      - Every integration operation has a summary and code samples.
-4. **Metrics from 7link-platform:**
+4. **HTTP metrics:**
    - `http_server_requests_total` (counter), `http_server_request_duration_seconds` (histogram, default buckets) and `http_server_response_size_bytes` (histogram, buckets 128 × 2ⁿ for 16 steps), with labels `method`, `route` and `status`.
    - `route` is the router pattern, such as `/v1/conversations/{id}`, or `unmatched` when no route matched. It is never the raw path.
    - Recorded by the outermost router middleware, so 404s and requests rejected before Huma are counted too.
@@ -64,7 +63,7 @@ Excluded:
 
 - Authentication on `/docs`, which is public by decision.
 - Generating Java client code (OpenAPI Generator). The guide uses hand-written `RestClient` calls, because only the integration endpoints are called server-side; clients use the Web, Android and iOS SDKs.
-- Translating the OpenAPI descriptions. The API reference is English, like 7link-platform; the help center is localized.
+- Translating the OpenAPI descriptions. The API reference is English; the help center is localized.
 - Markdown rendering libraries. Help content is structured TypeScript data rendered with DOM nodes, with no `innerHTML` except the SVG Mermaid returns for diagram sources shipped with the page (`securityLevel: strict`).
 - Moving metrics to the main port.
 
@@ -105,7 +104,7 @@ The same session request is idempotent.
 
 | Dimension | Decision |
 |---|---|
-| Evidence | `pkg/extension/huma/docs` (embedded site from 7link-platform) and `pkg/extension/huma/huma.go`: `PlainResponses` returns before `docs.Register`, so `/docs` is off today and operations have no tags. `internal/httpserver/monitor.go` has `im_http_request_duration_seconds` by operation and a separate metrics listener. `deploy/monitoring` has the dashboard, the alerts and promtool tests. The 7link-platform research: `/docs` and `/openapi.*` public, the export CLI, the `openapi-check` drift test, lint in `openapi_test.go`, HTTP metrics labelled by chi route pattern, and no help page or Spring Boot guide there. Requester session API in `internal/support/requester_sessions.go`, and the `#requester=` handoff in `web/src/main.ts`. User decisions above. |
+| Evidence | `pkg/extension/huma/docs` (embedded documentation site) and `pkg/extension/huma/huma.go`: `PlainResponses` returns before `docs.Register`, so `/docs` is off today and operations have no tags. `internal/httpserver/monitor.go` has `im_http_request_duration_seconds` by operation and a separate metrics listener. `deploy/monitoring` has the dashboard, the alerts and promtool tests. Requester session API in `internal/support/requester_sessions.go`, and the `#requester=` handoff in `web/src/main.ts`. User decisions above. |
 | Scope | See Scope. |
 | Rollout | See Rollout. |
 | Workflow | See Workflow. |
