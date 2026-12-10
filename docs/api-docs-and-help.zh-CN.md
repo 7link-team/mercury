@@ -2,7 +2,7 @@
 
 [English](api-docs-and-help.md)
 
-B2B2C 平台的集成方（通常是 Spring Boot 后端）需要由产品本身提供的接口参考和分步集成指南。坐席、管理员和运营需要 Web 应用内的使用文档。本页定义接口文档站点、OpenAPI 契约检查、从 7link-platform 引入的指标，以及 Web 帮助中心。
+集成方（无论后端用什么语言）需要由产品本身提供的接口参考和分步集成指南。坐席、管理员和运营需要 Web 应用内的使用文档。本页定义接口文档站点、OpenAPI 契约检查、从 7link-platform 引入的指标，以及 Web 帮助中心。
 
 用户在 2026-12-09 的决定：
 
@@ -48,7 +48,7 @@ B2B2C 平台的集成方（通常是 Spring Boot 后端）需要由产品本身�
    - `/help.html` 是公开的 Vite 页面，带目录，提供 zh-CN、en-US 和 ms-MY。章节：
      - 概览与角色。
      - 匿名访客流程。
-     - 已登录顾客和商家流程（B2B2C）。
+     - 已登录顾客与组织的流程。
      - 坐席工作台。
      - 排队体验。
      - 管理。
@@ -58,7 +58,7 @@ B2B2C 平台的集成方（通常是 Spring Boot 后端）需要由产品本身�
      - 监控与指标。
      - 故障排查。
    - 主应用顶栏和控制台导航都链接到帮助中心。
-   - 架构图（网络分区、端到端时序、部署）使用 `docs/b2b2c-integration.md` 中的 Mermaid 源码。Mermaid 作为 npm 依赖由 Vite 打包，只在图表出现在屏幕上时加载，不使用 CDN。
+   - 架构图（网络分区、端到端时序、部署）使用 `docs/integration-architecture.md` 中的 Mermaid 源码。Mermaid 作为 npm 依赖由 Vite 打包，只在图表出现在屏幕上时加载，不使用 CDN。
 
 不包含：
 

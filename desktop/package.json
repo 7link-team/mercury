@@ -9,7 +9,7 @@
     "package": "electron-packager . SevenLinkSupport --out=dist --ignore=^/dist --ignore=^/test",
     "test": "node --test test/workbench.test.cjs",
     "test:integration": "node --test test/integration.cjs",
-    "test:b2b2c": "node --test test/b2b2c-browser.cjs"
+    "test:e2e": "node --test test/e2e-browser.cjs"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",

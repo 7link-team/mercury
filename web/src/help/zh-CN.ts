@@ -443,7 +443,7 @@ const content: HelpContent = {
                   ["用户或商家打开客服", ["携带 ", c("requester"), " 断言调用 ", c("POST /v1/platform/sessions")], "一小时有效的会话和一次性交接码"],
                   ["员工打开工作台", ["携带 ", c("staff"), " 断言调用 ", c("POST /v1/platform/sessions")], "八小时有效的会话和一次性交接码"],
                   ["有人退出登录或失去访问权限", ["携带 ", c("revoke"), " 断言调用 ", c("POST /v1/platform/revocations")], "其会话和连接被结束"],
-                  ["店铺关闭或重新开放", ["携带 ", c("tenant"), " 断言调用 ", c("POST /v1/platform/tenants/state")], "其下全部内容停止或恢复；数据保留"],
+                  ["组织关闭或重新开放", ["携带 ", c("tenant"), " 断言调用 ", c("POST /v1/platform/tenant-states")], "其下全部内容停止或恢复；数据保留"],
                 ] },
               ],
             },
@@ -588,7 +588,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-revoke",
+              id: "revoke",
               title: "退出登录与吊销",
               blocks: [
                 { type: "p", text: "当用户退出登录、被停用，或成员失去店铺访问权限时，使用相同的 subject 和店铺提交 revoke 断言。它会结束该身份的所有会话，并在所有副本上断开其连接。该调用是幂等的。" },
@@ -601,7 +601,7 @@ const content: HelpContent = {
           title: "组织、队列与上下文",
           sections: [
             {
-              id: "b2b2c-destinations",
+              id: "who-talks",
               title: "谁与谁沟通",
               blocks: [
                 { type: "table", head: ["请求方", "断言中的组织", "声明"], rows: [
@@ -614,7 +614,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-queues",
+              id: "queue-routing",
               title: "队列",
               blocks: [
                 { type: "list", items: [
@@ -625,7 +625,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-context",
+              id: "item-context",
               title: "已验证属性与商品上下文",
               blocks: [
                 { type: "list", items: [

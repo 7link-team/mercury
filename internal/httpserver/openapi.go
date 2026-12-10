@@ -19,11 +19,11 @@ type Tag struct {
 
 // Tags lists every group of the API reference in display order.
 var Tags = []Tag{
-	{"Integration", "Called by the integrating backend (for example a Spring Boot platform), never by browsers or apps. " +
-		"Send assertions signed with the platform's private key to open requester and staff sessions, revoke them and disable organizations; " +
+	{"Integration", "Called by your backend, never by browsers or apps. " +
+		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations; " +
 		"or use the older per-tenant secret. Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
 		[]string{"/v1/platform", "/v1/tenants/{slug}/requester-sessions", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
-	{"Sessions", "The current session, sign-out, and the platform support session a linked merchant agent opens from the workbench.",
+	{"Sessions", "The current session, sign-out, one-time hand-off codes, and the session an agent opens to contact its parent organization.",
 		[]string{"/v1/session", "/v1/platform-support"}},
 	{"Conversations", "Create, list and read conversations, send messages and attachments, claim, transfer and close.",
 		[]string{"/v1/conversations"}},
@@ -49,14 +49,14 @@ var Tags = []Tag{
 
 const apiOverview = `The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.
 
-## Integrating a B2B2C platform
+## Connecting your application
 
-1. Publish your platform's public keys as a JWKS document and set ` + "`IM_PLATFORM_JWKS_URL`" + ` to its address. Nothing else is configured per merchant.
-2. When a user signs in to your platform, your backend signs a short-lived assertion with its private key (RS256, ES256 or EdDSA; ` + "`aud`" + ` ` + "`7link-im`" + `, at most 5 minutes, a unique ` + "`jti`" + `). It names the organization with its parents, the person, and optionally a queue by name.
-3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, their parents, the queue and the person are created on first use. The response holds the session token: one hour for requesters, eight hours for staff.
-4. Return only the token to the browser or app. Open the support page with ` + "`#requester=<token>`" + ` (staff: ` + "`#staff=<token>`" + `), or pass it to the Web, Android or iOS SDK. On sign-out, post a ` + "`revoke`" + ` assertion to **POST /v1/platform/revocations**.
+1. Publish your backend's public keys as a JWKS document and set ` + "`IM_PLATFORM_JWKS_URL`" + ` to its address. Nothing else is configured.
+2. When a user signs in to your application, your backend signs a short-lived assertion (RS256, ES256 or EdDSA; ` + "`aud`" + ` ` + "`7link-im`" + `, at most 5 minutes, a unique ` + "`jti`" + `) naming the organization, the person and optionally a queue.
+3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, queues and people are created on first use. The response holds a session token and a one-time ` + "`handoff`" + ` code.
+4. Open the support page with ` + "`#handoff=<code>`" + `, or pass the token to the Web, Android or iOS SDK. On sign-out, post a ` + "`revoke`" + ` assertion to **POST /v1/platform/revocations**.
 
-IM holds only your public keys. The step-by-step guide with Spring Boot code is in the help center at [/help.html#spring-boot](/help.html#spring-boot). The older per-tenant secrets of ` + "`IM_REQUESTER_CONFIG`" + ` and **POST /v1/tenants/{slug}/requester-sessions** keep working.`
+The step-by-step guide is in the help center at [/help.html#integration-principle](/help.html#integration-principle).`
 
 const assertionJava = `// Spring Boot 3 with com.nimbusds:nimbus-jose-jwt (shipped with spring-boot-starter-oauth2-resource-server).
 // signingKey is your RSA key pair; publish signingKey.toPublicJWK() as the JWKS document:
@@ -74,11 +74,10 @@ public String assertion(Map<String, Object> claims) throws JOSEException {
     return jwt.serialize();
 }
 
-public SupportSession openSession(Member member, Shop shop) throws JOSEException {
-    Map<String, Object> tenant = Map.of("id", shop.id().toString(), "name", shop.name(), "type", "merchant",
-            "parent", Map.of("id", "mall", "name", "Mall", "type", "platform"));
+public SupportSession openSession(User user, Organization org) throws JOSEException {
+    Map<String, Object> tenant = Map.of("id", org.id().toString(), "name", org.name(), "type", org.type());
     String token = assertion(Map.of("act", "requester", "tenant", tenant,
-            "sub", member.id().toString(), "kind", "customer", "name", member.nickname(), "queue", "After-sales"));
+            "sub", user.id().toString(), "kind", "customer", "name", user.displayName(), "queue", "Support"));
     return restClient.post().uri("/v1/platform/sessions")
             .contentType(MediaType.APPLICATION_JSON)
             .body(Map.of("assertion", token))
@@ -105,7 +104,7 @@ const platformRevokeCurl = `curl -X POST https://support.example.com/v1/platform
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
-const tenantStateJava = `// Disable a merchant that left the platform; send disabled=false to restore it.
+const tenantStateJava = `// Disable an organization; send disabled=false to restore it.
 public void setDisabled(Map<String, Object> tenant, boolean disabled) throws JOSEException {
     String token = assertion(Map.of("act", "tenant", "tenant", tenant, "disabled", disabled));
     restClient.post().uri("/v1/platform/tenant-states")

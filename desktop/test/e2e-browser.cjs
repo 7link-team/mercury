@@ -45,7 +45,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const id = randomUUID().slice(0, 8);
   const platform = "e2e-platform-" + id, shop = "e2e-shop-" + id;
   const keys = { [platform]: randomBytes(32).toString("base64url"), [shop]: randomBytes(32).toString("base64url") };
-  const work = mkdtempSync(join(tmpdir(), "im-browser-b2b2c-"));
+  const work = mkdtempSync(join(tmpdir(), "im-browser-e2e-"));
   t.after(() => rmSync(work, { recursive: true, force: true }));
   const requesterConfig = join(work, "requesters.json");
   writeFileSync(requesterConfig, JSON.stringify({

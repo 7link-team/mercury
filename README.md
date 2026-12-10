@@ -52,7 +52,7 @@ Set one variable, `IM_PLATFORM_JWKS_URL`, to the HTTPS address where your platfo
 - Agents of a child organization can contact its parent from the workbench.
 - Parent admins see their children's statistics, never their conversations.
 
-Step-by-step guide with Spring Boot code: [docs/zero-config.md](docs/zero-config.md) and `/help.html#spring-boot`. Architecture and security: [docs/b2b2c-integration.md](docs/b2b2c-integration.md).
+Step-by-step guide with Spring Boot code: [docs/zero-config.md](docs/zero-config.md) and `/help.html#spring-boot`. Architecture and security: [docs/integration-architecture.md](docs/integration-architecture.md).
 
 ## Features
 
@@ -143,7 +143,7 @@ Production checklist, RDS TLS, monitoring, upgrades, tests and backup drills: [d
 |---|---|
 | Every feature in detail | [docs/features.md](docs/features.md) |
 | Deployment and verification | [docs/deployment.md](docs/deployment.md) |
-| Platform integration | [docs/zero-config.md](docs/zero-config.md), [docs/b2b2c-integration.md](docs/b2b2c-integration.md) |
+| Platform integration | [docs/zero-config.md](docs/zero-config.md), [docs/integration-architecture.md](docs/integration-architecture.md) |
 | API reference | `/docs` on a running service, [docs/openapi.json](docs/openapi.json) |
 | Engineering and release standards | [docs/engineering.md](docs/engineering.md) |
 | Metrics | [docs/metrics.md](docs/metrics.md) |

@@ -117,7 +117,7 @@ Linux CI also runs `-race` and the coverage gates; `-race` locally needs a cgo t
 | … attachments | same | `IM_TEST_S3_*` |
 | Containers | `bash deploy/test-compose.sh` | Linux with Docker Compose, curl, jq |
 | MySQL TLS | `bash deploy/test-mysql-tls.sh` | Linux with Docker and OpenSSL; or `IM_TEST_MYSQL_TLS_DSN`, `IM_TEST_MYSQL_TLS_CA_FILE`, `IM_TEST_MYSQL_UNRELATED_CA_FILE`, `IM_TEST_MYSQL_TLS_MISMATCH_DSN` |
-| B2B2C in a browser | `npm --prefix desktop run test:b2b2c` | `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL`, `IM_TEST_BROWSER` |
+| End to end in a browser | `npm --prefix desktop run test:e2e` | `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL`, `IM_TEST_BROWSER` |
 
 The two-replica test starts a replacement replica, stops one with clients connected, writes to the survivor, reconnects and checks catch-up from the last sequence and later notifications.
 

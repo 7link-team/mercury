@@ -1,8 +1,8 @@
-# B2B2C integration architecture
+# Integration architecture
 
-[简体中文](b2b2c-integration.zh-CN.md)
+[简体中文](integration-architecture.zh-CN.md)
 
-This page explains how a B2B2C platform, usually a Spring Boot backend, connects every client to 7link-IM:
+This page explains how your backend (any language; the examples use Spring Boot) connects every client to 7link-IM:
 
 - the full request path from each client, through the platform, to IM;
 - which parts are public and which are private;
@@ -16,7 +16,7 @@ The step-by-step code guide is in the help center at `/help.html#spring-boot`, a
 | Party | What it is | Runs where |
 |---|---|---|
 | End-user clients | Web and H5 pages, the WeChat mini program web view, and Android, iOS and desktop apps of the platform | Public internet |
-| B2B2C platform | The integrator's Spring Boot backend: accounts, shops, orders | Integrator's private network, behind its own gateway |
+| Your backend | Your application's server: accounts, organizations, business data | Integrator's private network, behind its own gateway |
 | 7link-IM gateway | Nginx: static Web app, `/v1`, `/connection/websocket`, `/docs`, `/openapi.*`, `/readyz` | Behind the public HTTPS ingress |
 | 7link-IM replicas | Stateless Go service with embedded Centrifuge, two or more | Private network |
 | Data services | MySQL (Alibaba Cloud RDS), Redis Cluster, S3-compatible private bucket (OSS) | Private network |

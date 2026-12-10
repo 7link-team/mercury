@@ -1,8 +1,8 @@
-# B2B2C 集成架构
+# 集成架构
 
-[English](b2b2c-integration.md)
+[English](integration-architecture.md)
 
-本页说明 B2B2C 平台（通常是 Spring Boot 后端）如何把各类客户端接入 7link-IM：
+本页说明你的业务后端（任何语言均可，示例使用 Spring Boot）如何把各类客户端接入 7link-IM：
 
 - 每个客户端经平台到 IM 的完整请求链路；
 - 哪些部分在公网、哪些在内网；
@@ -16,7 +16,7 @@
 | 参与方 | 是什么 | 运行在哪里 |
 |---|---|---|
 | 终端用户客户端 | 平台的 Web 和 H5 页面、微信小程序 web-view，以及 Android、iOS 和桌面应用 | 公网 |
-| B2B2C 平台 | 集成方的 Spring Boot 后端：账号、店铺、订单 | 集成方内网，位于其自有网关之后 |
+| 你的业务后端 | 你的应用服务端：账号、组织、业务数据 | 集成方内网，位于其自有网关之后 |
 | 7link-IM 网关 | Nginx：静态 Web 应用、`/v1`、`/connection/websocket`、`/docs`、`/openapi.*`、`/readyz` | 公网 HTTPS 入口之后 |
 | 7link-IM 副本 | 内嵌 Centrifuge 的无状态 Go 服务，两个或更多 | 内网 |
 | 数据服务 | MySQL（阿里云 RDS）、Redis Cluster、S3 兼容私有存储桶（OSS） | 内网 |

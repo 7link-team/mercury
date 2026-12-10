@@ -100,7 +100,7 @@ Prefer the [platform integration](zero-config.md). This path needs a per-tenant 
 - Agents see the requester type, shop and name in `GET /v1/conversations/page`; a guest appears as `guest`.
 - `GET /v1/capabilities` reports `platform_support` for agents of a linked tenant; `POST /v1/platform-support/sessions` issues the one-hour session.
 - Clients: in the Web, H5 or desktop demo choose **Use a customer session token**; in Android and iOS enter **Customer session token**. Embedded clients use `new SupportClient(session.token, mercuryOrigin)`; Android and Swift pass the session to `authenticated` or call `resumeRequester`.
-- End-to-end test: `npm --prefix desktop run test:b2b2c` with `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL` and `IM_TEST_BROWSER` (Chrome or Edge); add `IM_TEST_S3_*` for image previews.
+- End-to-end test: `npm --prefix desktop run test:e2e` with `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL` and `IM_TEST_BROWSER` (Chrome or Edge); add `IM_TEST_S3_*` for image previews.
 
 ## Visitor context
 
@@ -239,4 +239,4 @@ See [rtc-providers.md](rtc-providers.md).
 - OpenAPI at `/openapi.json` and `/openapi.yaml`, interactive reference at `/docs`, landing page at `/`. `IM_API_DOCS=off` removes them.
 - `7link-im openapi --out docs/openapi.json [--format json|yaml]` exports the document without a database; a test fails when the committed [openapi.json](openapi.json) drifts.
 - `/help.html` covers visitors, agents, admins, operators and the Spring Boot integration in three languages.
-- Design: [api-docs-and-help.md](api-docs-and-help.md). B2B2C architecture: [b2b2c-integration.md](b2b2c-integration.md).
+- Design: [api-docs-and-help.md](api-docs-and-help.md). Integration architecture: [integration-architecture.md](integration-architecture.md).

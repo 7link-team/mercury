@@ -52,7 +52,7 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 - 下级组织的坐席可以在工作台联系上级。
 - 上级管理员能看到下级的统计，看不到会话内容。
 
-带 Spring Boot 代码的分步指南：[docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md) 和 `/help.html#spring-boot`。架构与安全：[docs/b2b2c-integration.zh-CN.md](docs/b2b2c-integration.zh-CN.md)。
+带 Spring Boot 代码的分步指南：[docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md) 和 `/help.html#spring-boot`。架构与安全：[docs/integration-architecture.zh-CN.md](docs/integration-architecture.zh-CN.md)。
 
 ## 功能
 
@@ -143,7 +143,7 @@ curl --fail http://127.0.0.1:18080/readyz
 |---|---|
 | 全部功能细节 | [docs/features.zh-CN.md](docs/features.zh-CN.md) |
 | 部署与验证 | [docs/deployment.zh-CN.md](docs/deployment.zh-CN.md) |
-| 平台接入 | [docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md)、[docs/b2b2c-integration.zh-CN.md](docs/b2b2c-integration.zh-CN.md) |
+| 平台接入 | [docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md)、[docs/integration-architecture.zh-CN.md](docs/integration-architecture.zh-CN.md) |
 | 接口参考 | 运行中服务的 `/docs`，[docs/openapi.json](docs/openapi.json) |
 | 工程与发布规范 | [docs/engineering.zh-CN.md](docs/engineering.zh-CN.md) |
 | 监控指标 | [docs/metrics.zh-CN.md](docs/metrics.zh-CN.md) |

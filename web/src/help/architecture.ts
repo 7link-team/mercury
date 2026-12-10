@@ -3,7 +3,7 @@ import { b, c, type Chapter, type HelpLocale } from "./types";
 /**
  * Integration architecture chapter: network zones, end-to-end sequences,
  * deployment, security and performance. The Mermaid sources mirror
- * docs/b2b2c-integration.md and are generated from one label table per locale,
+ * docs/integration-architecture.md and are generated from one label table per locale,
  * so the three languages always draw the same diagram.
  */
 
@@ -202,7 +202,7 @@ interface Copy {
 const copy: Record<HelpLocale, Copy> = {
   "zh-CN": {
     title: "集成架构",
-    intro: "本章说明每个客户端如何经过 B2B2C 平台到达 7link-IM，哪些在公网、哪些在内网，以及部署、安全和性能。",
+    intro: "本章说明每个客户端如何经过你的业务后端到达 7link-IM，哪些在公网、哪些在内网，以及部署、安全和性能。",
     zones: "网络分区", zonesText: "所有调用都由平台和客户端发往 IM。IM 从不回调集成方，所以平台无需为 IM 开放入站规则。",
     exposure: "哪些公开、哪些在内网", exposureHead: ["地址或服务", "暴露范围", "凭证"],
     exposureRows: [
@@ -257,7 +257,7 @@ const copy: Record<HelpLocale, Copy> = {
   },
   "en-US": {
     title: "Integration architecture",
-    intro: "How every client reaches 7link-IM through the B2B2C platform, what is public and what is private, and deployment, security and performance.",
+    intro: "How every client reaches 7link-IM through your backend, what is public and what is private, and deployment, security and performance.",
     zones: "Network zones", zonesText: "All calls go from the platform and the clients to IM. IM never calls the integrator, so the platform needs no inbound rule for IM.",
     exposure: "What is public and what is private", exposureHead: ["Endpoint or service", "Exposure", "Credential"],
     exposureRows: [
@@ -312,7 +312,7 @@ const copy: Record<HelpLocale, Copy> = {
   },
   "ms-MY": {
     title: "Seni bina integrasi",
-    intro: "Cara setiap klien sampai ke 7link-IM melalui platform B2B2C, apa yang awam dan apa yang peribadi, serta penempatan, keselamatan dan prestasi.",
+    intro: "Cara setiap klien sampai ke 7link-IM melalui backend anda, apa yang awam dan apa yang peribadi, serta penempatan, keselamatan dan prestasi.",
     zones: "Zon rangkaian", zonesText: "Semua panggilan pergi daripada platform dan klien ke IM. IM tidak pernah memanggil pengintegrasi, jadi platform tidak memerlukan peraturan masuk untuk IM.",
     exposure: "Apa yang awam dan apa yang peribadi", exposureHead: ["Titik akhir atau perkhidmatan", "Pendedahan", "Kelayakan"],
     exposureRows: [
@@ -370,7 +370,7 @@ const copy: Record<HelpLocale, Copy> = {
 export function architecture(locale: HelpLocale): Chapter {
   const l = labels[locale];
   const t = copy[locale];
-  const doc = locale === "zh-CN" ? "docs/b2b2c-integration.zh-CN.md" : "docs/b2b2c-integration.md";
+  const doc = locale === "zh-CN" ? "docs/integration-architecture.zh-CN.md" : "docs/integration-architecture.md";
   return {
     id: "architecture",
     title: t.title,

@@ -100,7 +100,7 @@
 - 坐席在 `GET /v1/conversations/page` 里看到请求方类型、店铺和名称；访客显示为 `guest`。
 - `GET /v1/capabilities` 对已关联租户的坐席返回 `platform_support`；`POST /v1/platform-support/sessions` 签发 1 小时的平台会话。
 - 客户端：Web、H5、桌面 demo 选“使用客户会话令牌”；Android、iOS 填“客户会话令牌”。嵌入式客户端用 `new SupportClient(session.token, mercuryOrigin)`；Android 和 Swift 把会话传给 `authenticated`，或调用 `resumeRequester`。
-- 端到端测试：`npm --prefix desktop run test:b2b2c`，需设置 `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL` 和 `IM_TEST_BROWSER`（Chrome 或 Edge）；加上 `IM_TEST_S3_*` 会同时验证图片预览。
+- 端到端测试：`npm --prefix desktop run test:e2e`，需设置 `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL` 和 `IM_TEST_BROWSER`（Chrome 或 Edge）；加上 `IM_TEST_S3_*` 会同时验证图片预览。
 
 ## 访客信息
 
@@ -240,4 +240,4 @@
 - OpenAPI 在 `/openapi.json` 和 `/openapi.yaml`，可交互的接口参考在 `/docs`，入口页在 `/`。`IM_API_DOCS=off` 可关闭。
 - `7link-im openapi --out docs/openapi.json [--format json|yaml]` 无需数据库即可导出；提交的 [openapi.json](openapi.json) 与代码不一致时测试会失败。
 - `/help.html` 以三种语言介绍访客、坐席、管理员、运营的用法和 Spring Boot 集成。
-- 设计见 [api-docs-and-help.zh-CN.md](api-docs-and-help.zh-CN.md)。B2B2C 架构见 [b2b2c-integration.zh-CN.md](b2b2c-integration.zh-CN.md)。
+- 设计见 [api-docs-and-help.zh-CN.md](api-docs-and-help.zh-CN.md)。集成架构见 [integration-architecture.zh-CN.md](integration-architecture.zh-CN.md)。

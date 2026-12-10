@@ -2,7 +2,7 @@
 
 [简体中文](api-docs-and-help.zh-CN.md)
 
-Integrators of a B2B2C platform, usually a Spring Boot backend, need an API reference and a step-by-step integration guide served by the product itself. Agents, administrators and operators need usage documentation inside the Web app. This page defines the API documentation site, the OpenAPI contract checks, the metrics additions taken from 7link-platform, and the Web help center.
+Integrators, whatever their backend, need an API reference and a step-by-step integration guide served by the product itself. Agents, administrators and operators need usage documentation inside the Web app. This page defines the API documentation site, the OpenAPI contract checks, the metrics additions taken from 7link-platform, and the Web help center.
 
 Decisions by the user on 2026-12-09:
 
@@ -48,7 +48,7 @@ Included:
    - `/help.html` is a public Vite page with a table of contents, in zh-CN, en-US and ms-MY. Chapters:
      - Overview and roles.
      - Visitor (guest) workflow.
-     - Signed-in customer and merchant workflow (B2B2C).
+     - Signed-in customer and organization workflow.
      - Agent workbench.
      - Queue experience.
      - Administration.
@@ -58,7 +58,7 @@ Included:
      - Monitoring and metrics.
      - Troubleshooting.
    - The main app header and the console navigation link to it.
-   - Architecture diagrams (network zones, end-to-end sequences, deployment) are Mermaid sources from `docs/b2b2c-integration.md`. Mermaid is an npm dependency bundled by Vite and loaded only when a diagram is on screen; there is no CDN.
+   - Architecture diagrams (network zones, end-to-end sequences, deployment) are Mermaid sources from `docs/integration-architecture.md`. Mermaid is an npm dependency bundled by Vite and loaded only when a diagram is on screen; there is no CDN.
 
 Excluded:
 

@@ -117,7 +117,7 @@ Linux CI 还会执行 `-race` 和覆盖率门槛；本地跑 `-race` 需要支�
 | ……附件 | 同上 | `IM_TEST_S3_*` |
 | 容器 | `bash deploy/test-compose.sh` | 有 Docker Compose、curl、jq 的 Linux |
 | MySQL TLS | `bash deploy/test-mysql-tls.sh` | 有 Docker 和 OpenSSL 的 Linux；或 `IM_TEST_MYSQL_TLS_DSN`、`IM_TEST_MYSQL_TLS_CA_FILE`、`IM_TEST_MYSQL_UNRELATED_CA_FILE`、`IM_TEST_MYSQL_TLS_MISMATCH_DSN` |
-| 浏览器里的 B2B2C | `npm --prefix desktop run test:b2b2c` | `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL`、`IM_TEST_BROWSER` |
+| 浏览器端到端 | `npm --prefix desktop run test:e2e` | `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL`、`IM_TEST_BROWSER` |
 
 双副本测试会启动替代副本，在有客户端连接时停掉一个副本，向存活副本写入，然后重连，验证从最后序号补拉和后续通知。
 

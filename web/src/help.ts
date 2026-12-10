@@ -197,7 +197,7 @@ function block(item: Block, ui: HelpContent["ui"]): Node {
 
 /** Links from earlier versions of the single-page help center keep working. */
 const aliases: Record<string, string> = {
-  overview: "introduction", architecture: "how-it-works", b2b2c: "orgs-queues-context", "queue-experience": "visitor",
+  overview: "introduction", architecture: "how-it-works", b2b2c: "orgs-queues-context", "b2b2c-revoke": "revoke", "b2b2c-destinations": "who-talks", "b2b2c-queues": "queue-routing", "b2b2c-context": "item-context", "queue-experience": "visitor",
   administration: "workbench", clients: "web-sdk",
 };
 

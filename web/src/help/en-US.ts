@@ -443,7 +443,7 @@ const content: HelpContent = {
                   ["A customer or merchant opens support", [c("POST /v1/platform/sessions"), " with a ", c("requester"), " assertion"], "A one-hour session and a one-time code"],
                   ["A staff member opens the workbench", [c("POST /v1/platform/sessions"), " with a ", c("staff"), " assertion"], "An eight-hour session and a one-time code"],
                   ["Someone signs out or loses access", [c("POST /v1/platform/revocations"), " with a ", c("revoke"), " assertion"], "Their sessions and connections end"],
-                  ["A shop closes or reopens", [c("POST /v1/platform/tenants/state"), " with a ", c("tenant"), " assertion"], "Everything beneath it stops or resumes; data is kept"],
+                  ["An organization closes or reopens", [c("POST /v1/platform/tenant-states"), " with a ", c("tenant"), " assertion"], "Everything beneath it stops or resumes; data is kept"],
                 ] },
               ],
             },
@@ -588,7 +588,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-revoke",
+              id: "revoke",
               title: "Sign-out and revocation",
               blocks: [
                 { type: "p", text: "When the user signs out, is suspended, or a member loses access to a shop, post a revoke assertion with the same subject and shop. It ends every session of that identity and disconnects it on all replicas. The call is idempotent." },
@@ -601,7 +601,7 @@ const content: HelpContent = {
           title: "Organizations, queues and context",
           sections: [
             {
-              id: "b2b2c-destinations",
+              id: "who-talks",
               title: "Who talks to whom",
               blocks: [
                 { type: "table", head: ["Requester", "Organization in the assertion", "Claims"], rows: [
@@ -614,7 +614,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-queues",
+              id: "queue-routing",
               title: "Queues",
               blocks: [
                 { type: "list", items: [
@@ -625,7 +625,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-context",
+              id: "item-context",
               title: "Verified attributes and item context",
               blocks: [
                 { type: "list", items: [

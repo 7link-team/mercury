@@ -443,7 +443,7 @@ const content: HelpContent = {
                   ["Pelanggan atau peniaga membuka sokongan", [c("POST /v1/platform/sessions"), " dengan penegasan ", c("requester")], "Sesi satu jam dan kod sekali guna"],
                   ["Staf membuka meja kerja", [c("POST /v1/platform/sessions"), " dengan penegasan ", c("staff")], "Sesi lapan jam dan kod sekali guna"],
                   ["Seseorang log keluar atau kehilangan akses", [c("POST /v1/platform/revocations"), " dengan penegasan ", c("revoke")], "Sesi dan sambungan mereka tamat"],
-                  ["Kedai ditutup atau dibuka semula", [c("POST /v1/platform/tenants/state"), " dengan penegasan ", c("tenant")], "Segala-galanya di bawahnya berhenti atau bersambung semula; data disimpan"],
+                  ["Organisasi ditutup atau dibuka semula", [c("POST /v1/platform/tenant-states"), " dengan penegasan ", c("tenant")], "Segala-galanya di bawahnya berhenti atau bersambung semula; data disimpan"],
                 ] },
               ],
             },
@@ -588,7 +588,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-revoke",
+              id: "revoke",
               title: "Log keluar dan pembatalan",
               blocks: [
                 { type: "p", text: "Apabila pengguna log keluar, digantung, atau ahli kehilangan akses kepada kedai, hantar penegasan revoke dengan subjek dan kedai yang sama. Ia menamatkan setiap sesi identiti tersebut dan memutuskan sambungannya pada semua replika. Panggilan ini idempoten." },
@@ -601,7 +601,7 @@ const content: HelpContent = {
           title: "Organisasi, giliran dan konteks",
           sections: [
             {
-              id: "b2b2c-destinations",
+              id: "who-talks",
               title: "Siapa bercakap dengan siapa",
               blocks: [
                 { type: "table", head: ["Peminta", "Organisasi dalam penegasan", "Tuntutan"], rows: [
@@ -614,7 +614,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-queues",
+              id: "queue-routing",
               title: "Giliran",
               blocks: [
                 { type: "list", items: [
@@ -625,7 +625,7 @@ const content: HelpContent = {
               ],
             },
             {
-              id: "b2b2c-context",
+              id: "item-context",
               title: "Atribut yang disahkan dan konteks item",
               blocks: [
                 { type: "list", items: [
