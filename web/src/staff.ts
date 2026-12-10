@@ -136,7 +136,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
     loading = true;
     more.disabled = true;
     try {
-      const page = await active.staffMembers(cursor);
+      const page = await active.staffMembers({ after: cursor });
       if (active !== client) return;
       people.push(...page);
       cursor = page.at(-1)?.login ?? cursor;

@@ -1,4 +1,5 @@
 import { APIError, type AgentSchedule, type AgentShift, type SupportClient } from "./sdk";
+import { pickerText, searchSelect, staffChoices } from "./search-select";
 
 interface ScheduleLabels {
   shiftStart: string; shiftEnd: string; removeShift: string; scheduleSaved: string; scheduleConflict: string; error: string;
@@ -10,13 +11,17 @@ export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labe
   const editor = get<HTMLFieldSetElement>("schedule-editor");
   const enabled = get<HTMLInputElement>("schedule-enabled");
   const list = get("schedule-shifts");
+  const language = get<HTMLSelectElement>("staff-language");
   const add = get<HTMLButtonElement>("schedule-add");
   const status = get("schedule-status");
   let client: SupportClient | undefined;
+  /** Staff are searched one page at a time; an organization may have thousands. */
+  const picker = searchSelect(select, { load: staffChoices(() => client), text: () => pickerText(language.value, "staff") });
   let version = 0;
   let revision = 0;
 
   function translate() {
+    picker.relabel();
     list.querySelectorAll<HTMLInputElement>("[data-shift-start]").forEach(input => input.setAttribute("aria-label", labels().shiftStart));
     list.querySelectorAll<HTMLInputElement>("[data-shift-end]").forEach(input => input.setAttribute("aria-label", labels().shiftEnd));
     list.querySelectorAll<HTMLButtonElement>("[data-remove-shift]").forEach(button => button.textContent = labels().removeShift);
@@ -126,13 +131,10 @@ export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labe
       client = next;
       shown = false;
       editor.disabled = true;
-      select.replaceChildren();
+      picker.reset();
+      picker.set();
       list.replaceChildren();
       status.textContent = "";
-    },
-    setAgents(options: HTMLOptionElement[]) {
-      select.replaceChildren(...options.map(option => option.cloneNode(true)));
-      if (shown) void load();
     },
   };
 }

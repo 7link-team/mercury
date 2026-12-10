@@ -11,10 +11,8 @@ type QueuePath struct {
 }
 
 func registerQueues(api huma.API, s *Service) {
-	secured(api, "GET", "/v1/queues", "listQueues", func(ctx context.Context, a actor, in *struct {
-		After string `query:"after" maxLength:"36"`
-	}) ([]Queue, error) {
-		return s.queues(ctx, a, in.After)
+	secured(api, "GET", "/v1/queues", "listQueues", func(ctx context.Context, a actor, in *QueueListQuery) (QueuePage, error) {
+		return s.queues(ctx, a, *in)
 	})
 	secured(api, "POST", "/v1/queues", "createQueue", func(ctx context.Context, a actor, in *struct {
 		Body struct {

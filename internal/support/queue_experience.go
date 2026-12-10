@@ -143,16 +143,28 @@ func (s *Service) queueDefaults() QueueDefaults {
 	return defaultQueueDefaults
 }
 
-// QueuePolicy is a queue's own overrides with the values in force. Queue
-// "default" is the organization default: it covers conversations without a
-// queue and every field a queue leaves empty.
-type QueuePolicy struct {
+// QueueOverrides are the values a queue sets itself; null fields and empty
+// languages inherit. Queue "default" is the organization default: it covers
+// conversations without a queue and every field a queue leaves empty.
+type QueueOverrides struct {
 	Queue          string  `json:"queue"`
 	Name           string  `json:"name"`
 	AbandonMinutes *int    `json:"abandon_minutes"`
 	MessageMinutes *int    `json:"message_minutes"`
 	Bot            *bool   `json:"bot"`
 	Replies        Replies `json:"replies"`
+}
+
+// QueueOverridesPage is one page of queues with their own values, in name order.
+type QueueOverridesPage struct {
+	Items []QueueOverrides `json:"items"`
+	// NextCursor fetches the next page; absent on the last page.
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
+// QueuePolicy is one queue's own values with the values in force.
+type QueuePolicy struct {
+	QueueOverrides
 	// Effective values after inheriting the organization and system defaults.
 	Effective QueuePolicyValues `json:"effective"`
 	// Inherited values apply to every field this policy leaves empty.
@@ -1028,51 +1040,102 @@ func (s *Service) abandonOne(ctx context.Context, row waitingRow, policy QueuePo
 	return true, tx.Commit()
 }
 
-// queuePolicies lists the tenant's queues with their policies, organization default first.
-func (s *Service) queuePolicies(ctx context.Context, caller actor) ([]QueuePolicy, error) {
+// QueueOverridesQuery searches and pages the queue settings list.
+type QueueOverridesQuery struct {
+	QueueListQuery
+	// Customized keeps only queues that set at least one value themselves.
+	Customized bool `query:"customized"`
+}
+
+// customizedPolicy holds for a queue_policies row AS p that sets any value;
+// clearing every field stores NULLs, and an empty replies object is stored as NULL.
+const customizedPolicy = `(p.abandon_minutes IS NOT NULL OR p.message_minutes IS NOT NULL OR p.bot IS NOT NULL OR p.replies IS NOT NULL)`
+
+// queueOverrides lists one page of the tenant's queues with their own values,
+// in name order. The organization default is read separately (queuePolicy).
+func (s *Service) queueOverrides(ctx context.Context, caller actor, in QueueOverridesQuery) (QueueOverridesPage, error) {
 	if !caller.admin || caller.role != "agent" {
-		return nil, ErrForbidden
+		return QueueOverridesPage{}, ErrForbidden
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT 0 AS id, '' AS name, p.abandon_minutes, p.message_minutes, p.bot, p.replies, 0 AS sort
-		FROM (SELECT 1) AS one LEFT JOIN queue_policies AS p ON p.tenant_id = ? AND p.queue_id = 0
-		UNION ALL
-		SELECT q.id, q.name, p.abandon_minutes, p.message_minutes, p.bot, p.replies, 1
-		FROM support_queues AS q LEFT JOIN queue_policies AS p ON p.tenant_id = q.tenant_id AND p.queue_id = q.id
-		WHERE q.tenant_id = ?
-		ORDER BY sort, name LIMIT 501`, caller.tenantID, caller.tenantID)
+	where, args, limit, err := queueSearch(in.QueueListQuery)
 	if err != nil {
-		return nil, err
+		return QueueOverridesPage{}, err
+	}
+	// All queues: walk queue_name in order and look each policy up by key.
+	// Customized only: start from the organization's policy rows, which exist
+	// only for queues an administrator edited, and sort just those by name,
+	// rather than walking every queue to find the few that match.
+	query := `SELECT q.id, q.name, p.abandon_minutes, p.message_minutes, p.bot, p.replies
+		FROM support_queues AS q LEFT JOIN queue_policies AS p ON p.tenant_id = q.tenant_id AND p.queue_id = q.id
+		WHERE q.tenant_id = ?` + where + ` ORDER BY q.name LIMIT ?`
+	if in.Customized {
+		query = `SELECT q.id, q.name, p.abandon_minutes, p.message_minutes, p.bot, p.replies
+		FROM queue_policies AS p STRAIGHT_JOIN support_queues AS q ON q.tenant_id = p.tenant_id AND q.id = p.queue_id
+		WHERE p.tenant_id = ? AND p.queue_id <> 0 AND ` + customizedPolicy + where + ` ORDER BY q.name LIMIT ?`
+	}
+	rows, err := s.db.QueryContext(ctx, query, append(append([]any{caller.tenantID}, args...), limit+1)...)
+	if err != nil {
+		return QueueOverridesPage{}, err
 	}
 	defer rows.Close()
-	system := s.systemPolicy()
-	organization := system
-	policies := []QueuePolicy{}
+	page := QueueOverridesPage{Items: []QueueOverrides{}}
 	for rows.Next() {
-		var id int64
-		var sort int
-		var policy QueuePolicy
+		var id guid.ID
+		var item QueueOverrides
 		var abandon, message sql.NullInt64
 		var bot sql.NullBool
 		var replies []byte
-		if err := rows.Scan(&id, &policy.Name, &abandon, &message, &bot, &replies, &sort); err != nil {
-			return nil, err
+		if err := rows.Scan(&id, &item.Name, &abandon, &message, &bot, &replies); err != nil {
+			return QueueOverridesPage{}, err
 		}
 		var layer policyLayer
 		if err := layer.scan(abandon, message, bot, replies); err != nil {
-			return nil, err
+			return QueueOverridesPage{}, err
 		}
-		policy.Queue, policy.Inherited = "default", system
-		if id != 0 {
-			policy.Queue, policy.Inherited = guid.ID(id).String(), organization
-		}
-		policy.AbandonMinutes, policy.MessageMinutes, policy.Bot, policy.Replies = layer.abandon, layer.message, layer.bot, layer.replies
-		policy.Effective = layer.over(policy.Inherited)
-		if id == 0 {
-			organization = policy.Effective
-		}
-		policies = append(policies, policy)
+		item.Queue = id.String()
+		item.AbandonMinutes, item.MessageMinutes, item.Bot, item.Replies = layer.abandon, layer.message, layer.bot, layer.replies
+		page.Items = append(page.Items, item)
 	}
-	return policies, rows.Err()
+	if err := rows.Err(); err != nil {
+		return QueueOverridesPage{}, err
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		page.NextCursor = queueCursor(page.Items[limit-1].Name)
+	}
+	return page, nil
+}
+
+// queuePolicy returns one queue's own values with the values in force and
+// those it inherits; queue "default" is the organization default.
+func (s *Service) queuePolicy(ctx context.Context, caller actor, queueKey string) (QueuePolicy, error) {
+	if !caller.admin || caller.role != "agent" {
+		return QueuePolicy{}, ErrForbidden
+	}
+	policy := QueuePolicy{QueueOverrides: QueueOverrides{Queue: "default"}, Inherited: s.systemPolicy()}
+	organization, err := readPolicyLayer(ctx, s.db, caller.tenantID, 0)
+	if err != nil {
+		return QueuePolicy{}, err
+	}
+	layer := organization
+	if queueKey != "default" {
+		queue, err := guid.Parse(queueKey)
+		if err != nil || queue.Zero() {
+			return QueuePolicy{}, ErrNotFound
+		}
+		err = s.db.QueryRowContext(ctx, `SELECT name FROM support_queues WHERE tenant_id = ? AND id = ?`,
+			caller.tenantID, queue).Scan(&policy.Name)
+		if err != nil {
+			return QueuePolicy{}, lookupError(err)
+		}
+		if layer, err = readPolicyLayer(ctx, s.db, caller.tenantID, queue); err != nil {
+			return QueuePolicy{}, err
+		}
+		policy.Queue, policy.Inherited = queue.String(), organization.over(policy.Inherited)
+	}
+	policy.AbandonMinutes, policy.MessageMinutes, policy.Bot, policy.Replies = layer.abandon, layer.message, layer.bot, layer.replies
+	policy.Effective = layer.over(policy.Inherited)
+	return policy, nil
 }
 
 // QueuePolicyChange replaces a queue's overrides; null fields and empty

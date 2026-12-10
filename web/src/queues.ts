@@ -1,22 +1,12 @@
 import { initBusinessHours } from "./business-hours";
-import { APIError, type Queue, type SupportClient, staffName } from "./sdk";
+import { APIError, type SupportClient, staffName } from "./sdk";
+import { pickerText, queueChoices, searchSelect, staffChoices } from "./search-select";
 
 const copy = {
-  "zh-CN": { manage:"管理队列", slaQueue:"SLA 适用队列", firstResponse:"首次响应时限（分钟）", slaMinutes:"解决时限（分钟）", slaHelp:"输入 0 可停用。首次响应时限用于新会话，解决时限用于新工单。", slaSave:"保存 SLA", slaEscalate:"自动升级超时会话和工单", name:"队列名称", create:"新增队列", queue:"客服队列", agent:"坐席成员", add:"加入队列", remove:"移出队列", default:"默认队列", saved:"已保存", busy:"请先处理该坐席在本队列的进行中会话。", failure:"操作失败，请重试。" },
-  "en-US": { manage:"Manage queues", slaQueue:"SLA queue", firstResponse:"First response target (minutes)", slaMinutes:"Resolution target (minutes)", slaHelp:"Enter 0 to disable. Targets apply to new conversations or tickets.", slaSave:"Save SLA", slaEscalate:"Automatically escalate overdue conversations and tickets", name:"Queue name", create:"Create queue", queue:"Support queue", agent:"Agent", add:"Add to queue", remove:"Remove from queue", default:"Default queue", saved:"Saved", busy:"Resolve or transfer this agent’s active conversations in the queue first.", failure:"The action failed. Try again." },
-  "ms-MY": { manage:"Urus giliran", slaQueue:"Giliran SLA", firstResponse:"Sasaran respons pertama (minit)", slaMinutes:"Sasaran penyelesaian (minit)", slaHelp:"Masukkan 0 untuk nyahdayakan. Sasaran digunakan pada perbualan atau tiket baharu.", slaSave:"Simpan SLA", slaEscalate:"Naik taraf perbualan dan tiket lewat secara automatik", name:"Nama giliran", create:"Cipta giliran", queue:"Giliran sokongan", agent:"Staf", add:"Tambah ke giliran", remove:"Alih keluar dari giliran", default:"Giliran lalai", saved:"Disimpan", busy:"Selesaikan atau pindahkan perbualan aktif staf dalam giliran ini dahulu.", failure:"Tindakan gagal. Cuba lagi." },
+  "zh-CN": { manage:"管理队列", slaQueue:"SLA 适用队列", firstResponse:"首次响应时限（分钟）", slaMinutes:"解决时限（分钟）", slaHelp:"输入 0 可停用。首次响应时限用于新会话，解决时限用于新工单。", slaSave:"保存 SLA", slaEscalate:"自动升级超时会话和工单", name:"队列名称", create:"新增队列", queue:"客服队列", agent:"坐席成员", add:"加入队列", remove:"移出队列", default:"默认队列", saved:"已保存", busy:"请先处理该坐席在本队列的进行中会话。", failure:"操作失败，请重试。", more:"显示更多成员" },
+  "en-US": { manage:"Manage queues", slaQueue:"SLA queue", firstResponse:"First response target (minutes)", slaMinutes:"Resolution target (minutes)", slaHelp:"Enter 0 to disable. Targets apply to new conversations or tickets.", slaSave:"Save SLA", slaEscalate:"Automatically escalate overdue conversations and tickets", name:"Queue name", create:"Create queue", queue:"Support queue", agent:"Agent", add:"Add to queue", remove:"Remove from queue", default:"Default queue", saved:"Saved", busy:"Resolve or transfer this agent’s active conversations in the queue first.", failure:"The action failed. Try again.", more:"Show more members" },
+  "ms-MY": { manage:"Urus giliran", slaQueue:"Giliran SLA", firstResponse:"Sasaran respons pertama (minit)", slaMinutes:"Sasaran penyelesaian (minit)", slaHelp:"Masukkan 0 untuk nyahdayakan. Sasaran digunakan pada perbualan atau tiket baharu.", slaSave:"Simpan SLA", slaEscalate:"Naik taraf perbualan dan tiket lewat secara automatik", name:"Nama giliran", create:"Cipta giliran", queue:"Giliran sokongan", agent:"Staf", add:"Tambah ke giliran", remove:"Alih keluar dari giliran", default:"Giliran lalai", saved:"Disimpan", busy:"Selesaikan atau pindahkan perbualan aktif staf dalam giliran ini dahulu.", failure:"Tindakan gagal. Cuba lagi.", more:"Tunjuk lebih banyak ahli" },
 };
-
-async function pages<T>(fetchPage: (after: string) => Promise<T[]>, key: (item: T) => string) {
-  const all: T[] = [];
-  let after = "";
-  while (true) {
-    const page = await fetchPage(after);
-    all.push(...page);
-    if (page.length < 100) return all;
-    after = key(page[page.length - 1]);
-  }
-}
 
 export function initQueues() {
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,7 +19,6 @@ export function initQueues() {
   const guestOption = get("queue-option");
   const assignment = get<HTMLFormElement>("queue-assignment");
   let client: SupportClient | undefined;
-  let queues: Queue[] = [];
   const slaForm = get<HTMLFormElement>("ticket-sla-policy");
   const slaQueue = get<HTMLSelectElement>("ticket-sla-queue");
   const slaMinutes = get<HTMLInputElement>("ticket-sla-minutes");
@@ -43,34 +32,48 @@ export function initQueues() {
 
   function t() { return copy[language.value as keyof typeof copy] ?? copy["zh-CN"]; }
 
-  function options(select: HTMLSelectElement, items: Queue[], includeDefault: boolean) {
-    const previous = select.value;
-    const entries = items.map((item) => new Option(item.name, item.id));
-    if (includeDefault) entries.unshift(new Option(t().default, ""));
-    select.replaceChildren(...entries);
-    if (entries.some((entry) => entry.value === previous)) select.value = previous;
-  }
+  // Organizations may have tens of thousands of queues and staff: every picker
+  // searches the server one page at a time instead of loading the whole list.
+  const queueText = () => pickerText(language.value, "queue");
+  const defaultChoice = () => [{ value: "", label: t().default }];
+  const queues = queueChoices(() => client);
+  const adminPicker = searchSelect(queueSelect, { load: queues, text: queueText });
+  const slaPicker = searchSelect(slaQueue, { load: queues, fixed: defaultChoice, text: queueText });
+  const guestPicker = searchSelect(guestSelect, { load: queues, fixed: () => bound ? [] : defaultChoice(), text: queueText });
+  const agentPicker = searchSelect(agentSelect, { load: staffChoices(() => client), text: () => pickerText(language.value, "staff") });
+  const pickers = [adminPicker, slaPicker, guestPicker, agentPicker];
 
-  async function loadQueues(active: SupportClient) {
-    const rows = await pages((after) => active.queues(after), (queue) => queue.id);
-    if (client !== active) return;
-    queues = rows;
-    options(guestSelect, bound ? rows.filter((row) => row.id === bound) : rows, !bound);
-    options(queueSelect, rows, false);
-    options(slaQueue, rows, true);
-  }
-
-  async function loadMembers(active: SupportClient) {
+  /** Lists a queue's members one page at a time, with a button for the next page. */
+  async function loadMembers(active: SupportClient, after = "") {
     const id = queueSelect.value;
-    list.replaceChildren();
+    if (!after) list.replaceChildren();
     if (!id) return;
-    const members = await pages((after) => active.queueMembers(id, after), (member) => member.login);
+    const members = await active.queueMembers(id, after);
     if (client !== active || queueSelect.value !== id) return;
-    list.replaceChildren(...members.map((member) => {
+    list.querySelector(".queue-members-more")?.remove();
+    list.append(...members.map((member) => {
       const row = document.createElement("li");
       row.textContent = staffName(member);
       return row;
     }));
+    if (members.length === 100) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "outline";
+      more.dataset.queueText = "more";
+      more.textContent = t().more;
+      more.onclick = () => {
+        more.disabled = true;
+        void loadMembers(active, members[members.length - 1].login).catch(() => {
+          more.disabled = false;
+          if (active === client) status.textContent = t().failure;
+        });
+      };
+      const row = document.createElement("li");
+      row.className = "queue-members-more";
+      row.append(more);
+      list.append(row);
+    }
   }
 
   async function loadPolicy(active: SupportClient) {
@@ -95,12 +98,7 @@ export function initQueues() {
   }
 
   async function manage(active: SupportClient) {
-    await loadQueues(active);
-    if (client !== active) return;
     void loadPolicy(active);
-    const agents = await pages((after) => active.staffMembers(after), (member) => member.login);
-    if (client !== active) return;
-    agentSelect.replaceChildren(...agents.filter((member) => member.enabled).map((member) => new Option(staffName(member), member.id)));
     await loadMembers(active);
   }
 
@@ -109,8 +107,7 @@ export function initQueues() {
     document.querySelectorAll<HTMLElement>("[data-queue-text]").forEach((element) => {
       element.textContent = translations[element.dataset.queueText as keyof typeof translations];
     });
-    options(guestSelect, queues, true);
-    options(slaQueue, queues, true);
+    pickers.forEach((picker) => picker.relabel());
   }
 
   function submit(form: HTMLFormElement, action: (active: SupportClient, event: SubmitEvent) => Promise<void>) {
@@ -134,8 +131,8 @@ export function initQueues() {
     const queue = await active.createQueue(name);
     if (active !== client) return;
     create.reset();
-    await loadQueues(active);
-    if (active === client) queueSelect.value = queue.id;
+    pickers.forEach((picker) => picker.reset());
+    adminPicker.set({ value: queue.id, label: queue.name });
     await loadMembers(active);
   });
   submit(assignment, async (active, event) => {
@@ -154,7 +151,7 @@ export function initQueues() {
     const hours = calendar.value();
     if (!hours) return;
     const request = ++policyRequest;
-    slaQueue.disabled = slaMinutes.disabled = firstResponseMinutes.disabled = escalation.disabled = slaSave.disabled = true;
+    slaPicker.input.disabled = slaMinutes.disabled = firstResponseMinutes.disabled = escalation.disabled = slaSave.disabled = true;
     calendar.disable(true);
     status.textContent = "";
     try {
@@ -164,7 +161,7 @@ export function initQueues() {
       if (request === policyRequest && client === active) status.textContent = t().failure;
     } finally {
       if (request === policyRequest && client === active) {
-        slaQueue.disabled = slaMinutes.disabled = firstResponseMinutes.disabled = escalation.disabled = slaSave.disabled = false;
+        slaPicker.input.disabled = slaMinutes.disabled = firstResponseMinutes.disabled = escalation.disabled = slaSave.disabled = false;
         calendar.disable(false);
       }
     }
@@ -193,18 +190,24 @@ export function initQueues() {
       escalation.checked = false;
       calendar.set();
       calendar.disable(true);
-      slaQueue.disabled = false;
+      slaPicker.input.disabled = false;
       slaMinutes.disabled = firstResponseMinutes.disabled = escalation.disabled = slaSave.disabled = true;
       slaMinutes.value = firstResponseMinutes.value = "";
       canAdmin = admin;
-      queues = [];
       status.textContent = "";
       guestOption.hidden = true;
       list.replaceChildren();
+      pickers.forEach((picker) => { picker.reset(); picker.set(); });
+      slaPicker.set(defaultChoice()[0]);
       chooseLabels();
       if (next && !isAgent) {
-        void loadQueues(next).then(() => {
-          if (next === client) guestOption.hidden = queues.length === 0;
+        // Requesters choose a queue only when the organization has any; one
+        // bound to a queue sees just that queue, chosen for them.
+        void next.queues({ limit: 1 }).then((page) => {
+          if (next !== client) return;
+          guestOption.hidden = page.items.length === 0;
+          if (bound && page.items[0]) guestPicker.set({ value: page.items[0].id, label: page.items[0].name });
+          else guestPicker.set(defaultChoice()[0]);
         }).catch(() => { if (next === client) get("error").textContent = t().failure; });
       }
     },

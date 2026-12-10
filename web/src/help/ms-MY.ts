@@ -1038,7 +1038,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "list", items: [
                   "Menunggu (dengan penantian paling lama), aktif, ejen yang menerima, pengguna dalam talian dan mesej sesaat.",
-                  "Perbualan bagi setiap giliran, 24 jam terakhir, ejen dengan beban mereka, dan pengguna dalam talian mengikut peranan. Halaman ini menyegar setiap 5 saat.",
+                  "Perbualan bagi 50 giliran paling sibuk yang mempunyai perbualan terbuka, 24 jam terakhir, ejen dengan beban mereka, dan pengguna dalam talian mengikut peranan. Halaman ini menyegar setiap 5 saat.",
                   "Penggera: tiada ejen yang menerima, penantian panjang, pelanggaran respons pertama, beban tinggi, pengabaian dan masalah masa nyata.",
                   "Trend sepanjang 1, 6 atau 24 jam; jurang bermaksud minit itu tidak disampel.",
                 ] },
@@ -1049,6 +1049,7 @@ const content: HelpContent = {
               title: "Tetapan giliran dan pelawat tanpa nama",
               blocks: [
                 { type: "p", text: "Pentadbir menetapkan lalai organisasi dan mengatasinya bagi setiap giliran: tawaran meninggalkan mesej, pengabaian, bot dihidupkan atau dimatikan, dan balasan automatik. 0 mematikan pemasa. Dengan platform, suis Pelawat tanpa nama menentukan sama ada orang yang belum log masuk boleh bersembang." },
+                { type: "p", text: "Lalai organisasi berada di atas. Di bawahnya, setiap giliran ialah satu baris dengan nama dan apa yang ditetapkannya sendiri, atau \"Menggunakan lalai organisasi\". Organisasi boleh mempunyai beribu-ribu giliran, jadi senarai dimuatkan 50 pada satu masa: cari mengikut mana-mana bahagian nama, pilih Disesuaikan untuk melihat giliran yang mempunyai nilai sendiri sahaja, dan gunakan Muat lagi untuk 50 seterusnya. Sunting membuka giliran dalam panel sisi (skrin penuh pada telefon); medan yang dibiarkan kosong menggunakan lalai organisasi." },
                 { type: "p", text: "Alu-aluan dan teks tiada ejen boleh ditulis dalam bahasa Cina, Inggeris dan Melayu. Pelawat menerima bahasa perbualan mereka bermula; bahasa lain menerima bahasa Inggeris. Bahasa yang dibiarkan kosong menggunakan lalai organisasi, kemudian lalai sistem daripada tetapan masa jalan, kemudian teks terbina dalam. Aplikasi menghantar bahasa sebagai context.locale semasa memulakan perbualan: bahasa yang dipilih pengguna, jika tiada, bahasa peranti." },
                 { type: "table", head: ["Tetapan masa jalan", "Lalai", "Maksud"], rows: [
                   [[c("queue.abandon_minutes")], "10", "Tutup perbualan yang menunggu selepas peminta berada di luar talian selama tempoh ini (0–1440)"],

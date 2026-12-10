@@ -106,9 +106,9 @@ func TestQueuesMySQL(t *testing.T) {
 	check("POST", "/v1/queues", owner.Token, map[string]string{"name": "Billing"}, 200, &billing)
 	check("POST", "/v1/queues", outsider.Token, map[string]string{"name": "Foreign"}, 200, &foreign)
 	check("POST", "/v1/queues", agent.Token, map[string]string{"name": "Extra"}, 403, nil)
-	var queues []support.Queue
+	var queues support.QueuePage
 	check("GET", "/v1/queues", guest.Token, nil, 200, &queues)
-	if len(queues) != 1 || queues[0].ID != billing.ID {
+	if len(queues.Items) != 1 || queues.Items[0].ID != billing.ID || queues.NextCursor != "" {
 		t.Fatalf("tenant queues: %+v", queues)
 	}
 	path := "/v1/queues/" + billing.ID.String() + "/members/"

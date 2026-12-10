@@ -43,10 +43,8 @@ func registerAccounts(api huma.API, s *Service) {
 	}) (Invitation, error) {
 		return s.inviteStaff(ctx, caller, in.Body.Login)
 	})
-	secured(api, "GET", "/v1/staff", "listStaff", func(ctx context.Context, caller actor, in *struct {
-		After string `query:"after" maxLength:"64"`
-	}) ([]StaffMember, error) {
-		return s.staffMembers(ctx, caller, in.After)
+	secured(api, "GET", "/v1/staff", "listStaff", func(ctx context.Context, caller actor, in *StaffQuery) ([]StaffMember, error) {
+		return s.staffMembers(ctx, caller, *in)
 	})
 	secured(api, "POST", "/v1/staff/{id}/disable", "disableStaff", func(ctx context.Context, caller actor, in *struct {
 		ID string `path:"id" maxLength:"36"`

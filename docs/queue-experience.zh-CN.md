@@ -102,11 +102,17 @@ POST /v1/conversations/{id}/leave-message   （访客）
 GET /v1/conversations/{id}/articles/{article}   （访客；仅限机器人在本会话推荐过的文章）
 → {"id": "…", "title": "…", "body": "…"}
 
-GET  /v1/console/queue-policies              （租户管理员）
+GET  /v1/console/queue-policies?q=&customized=&cursor=&limit=   （租户管理员）
+→ {"items": [{"queue": "…", "name": "售前", "abandon_minutes": null, "message_minutes": 5,
+             "bot": null, "replies": {"welcome": {}, "offline": {}}}], "next_cursor": "…"}
+GET  /v1/console/queue-policies/{queue}      （租户管理员；queue 为 "default" 或队列 ID）
+→ 同上字段，另含 "effective" 和 "inherited"
 PUT  /v1/console/queue-policies/{queue}      （租户管理员；queue 为 "default" 或队列 ID）
 {"abandon_minutes": 10, "message_minutes": null, "bot": true,
  "replies": {"welcome": {"zh-CN": "…", "en-US": "…"}, "offline": {"en-US": "…"}}}
 ```
+
+平台按名称创建队列，一个组织可能有数万个队列，所以列表按名称分页返回：`limit` 为 1–100（默认 50），`next_cursor` 取下一页，最后一页没有该字段；`q` 只保留名称包含该文字的队列（不区分大小写）；`customized=true` 只保留自己设置了至少一项的队列。每页从游标处读取 `queue_name (tenant_id, name)` 索引的一段；同一组织内名称唯一，新增队列时顺序保持稳定。搜索只读取该组织在这个索引里的条目，凑满一页即停止。`customized=true` 从该组织的 `queue_policies` 行出发，这些行只存在于管理员编辑过的队列。本组织默认单独读取（`/default`）。
 
 消息新增两个字段：
 
@@ -128,23 +134,23 @@ PUT  /v1/console/queue-policies/{queue}      （租户管理员；queue 为 "def
 | 删除与保留 | 不删除。联系方式随会话保存，适用现有保留策略。策略可按字段清空，清空后回到默认值。 |
 | 权限 | 排队状态、留言和文章：只有该会话的访客（guest 角色且为会话的 `requester_id`）。坐席按现有规则在访客信息中看到联系方式。策略：租户管理员管理本租户。默认值：运营人员在运行时设置中管理。机器人账号不能登录：没有凭据、会话和身份记录。 |
 | 计算 | 见“计算口径”。 |
-| 模式 | 访客：查看横幅并留言（称呼、邮箱、电话、问题说明）。坐席：只读（标记和联系方式）。管理员：查看队列策略（默认队列在前，其余按名称排序），按队列就地编辑。 |
+| 模式 | 访客：查看横幅并留言（称呼、邮箱、电话、问题说明）。坐席：只读（标记和联系方式）。管理员：顶部是本组织默认；下方按名称列出队列的紧凑行（名称和一行摘要，说明该队列自己设置了哪些项，未设置时显示“沿用默认设置”），带名称搜索、“全部 / 已自定义”筛选和“加载更多”（每页 50 个）。点“编辑”在抽屉中打开单个队列（手机上为全屏面板），字段仍是“留空沿用上级、填写即覆盖”。 |
 | 字段依赖 | 留言至少填写邮箱或电话之一。称呼可选，最长 80 个字符。`message_minutes` 只在排队中生效。欢迎语未设置时，按访客语言（`conversation_contexts.locale`，否则 `en-US`）使用内置文本。 |
 | 状态操作 | 留言：收到提示后横幅里出现按钮，一开始也可以通过“改为留言”链接进入。提交后会话中显示确认。访客不能撤回；坐席回复后照常变为已分配。策略保存：就地保存，错误显示在字段旁。 |
 | 校验 | 邮箱：最长 254 个字符且包含 `@`。电话：6–32 个字符，只允许数字、空格和 `+-()`。问题说明：最长 500 个字符。称呼：最长 80 个字符。不允许控制字符。`abandon_minutes`：0–1440。`message_minutes`：0–1440。欢迎语：1–500 个字符或 null。 |
 | 数据模型 | `conversations`：新增 `close_reason ENUM('closed','abandoned') NULL`、`left_message_at DATETIME(6) NULL`、`left_message_by BIGINT NOT NULL DEFAULT 0`、`offered_message_at DATETIME(6) NULL`、`offered_message_by BIGINT NOT NULL DEFAULT 0`。`messages`：新增 `kind ENUM('chat','bot') NOT NULL DEFAULT 'chat'` 和 `bot JSON NULL`。`actors.role` 新增 `'bot'`。新表 `conversation_contacts(tenant_id BIGINT, conversation_id BIGINT, name VARCHAR(80) NOT NULL DEFAULT '', email VARCHAR(254) NULL, phone VARCHAR(32) NULL, note VARCHAR(500) NOT NULL DEFAULT '', created_at DATETIME(6) NOT NULL, created_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, conversation_id))`。新表 `queue_policies(tenant_id BIGINT, queue_id BIGINT NOT NULL DEFAULT 0 — 0 为默认队列, abandon_minutes SMALLINT UNSIGNED NULL, message_minutes SMALLINT UNSIGNED NULL, bot BOOLEAN NULL, welcome VARCHAR(500) NULL, updated_at DATETIME(6) NOT NULL, updated_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, queue_id))`。 |
 | 时间审计 | `left_message_at`/`left_message_by`、`offered_message_at`/`offered_message_by`（0 表示系统）、`created_at`/`created_by` 和 `updated_at`/`updated_by`。`closed_at`/`closed_by` 已存在；放弃结束时 `closed_by` 为机器人账号。 |
-| 索引 | 放弃任务：`conversation_waiting (closed_at, agent_id, left_message_at, created_at)`，用于跨租户查找排队会话。位置和人数：现有的 `conversation_named_queue (tenant_id, queue_id, agent_id, closed_at, created_at)`。文章搜索：ngram FULLTEXT 索引。机器人账号查找：`actor_role (tenant_id, role)`。 |
+| 索引 | 放弃任务：`conversation_waiting (closed_at, agent_id, left_message_at, created_at)`，用于跨租户查找排队会话。位置和人数：现有的 `conversation_named_queue (tenant_id, queue_id, agent_id, closed_at, created_at)`。文章搜索：ngram FULLTEXT 索引。机器人账号查找：`actor_role (tenant_id, role)`。队列列表：现有的 `queue_name (tenant_id, name)` 用于排序、游标和搜索，`queue_policies` 主键用于读取每个队列的策略；不新增索引。 |
 | DDL | 基线架构（`00001_schema.sql`）包含上述列、表和索引。 |
 | 本地化 | 机器人文本、横幅、表单和控制台页面支持 zh-CN、en-US 和 ms-MY。机器人按 `conversation_contexts.locale` 使用访客语言（zh*、ms*，其余为 en）。 |
 | 配置 | 运行时设置（运营人员）：`queue.abandon_minutes`（默认 10，0–1440）、`queue.message_minutes`（默认 15，0–1440）和 `queue.bot`（默认开启）。按队列（租户管理员）：同样三项加欢迎语。修改在下一次任务运行时生效（30 秒内）。 |
-| 状态 | 横幅：排队中（位置、人数、预计时长）、暂无坐席、已留言、人工已接入（隐藏横幅）、已结束。策略页：加载中、为空（只有默认队列）、保存中、出错。 |
+| 状态 | 横幅：排队中（位置、人数、预计时长）、暂无坐席、已留言、人工已接入（隐藏横幅）、已结束。策略页：加载中（骨架行）、还没有队列、搜索无结果、没有已自定义的队列、加载失败（可重试）、加载更多中、抽屉里保存中、已保存（显示在该行）、抽屉里出错。 |
 | 核心流程影响 | 创建会话时在同一事务中发送欢迎语。访客排队期间的消息在提交后可能在后台触发推荐。分配时在分配事务中发送人工接入提示。结束会话增加原因。会话列表和访客信息显示留言标记和联系方式。 |
 | 现有数据影响 | 现有会话的 `close_reason` 为 NULL（显示为已结束），没有留言状态，所有消息 `kind = 'chat'`。不回填。 |
 | 外部依赖 | MySQL（FULLTEXT ngram，8.0 起可用）和 Redis 在线状态（已有）。 |
 | 兼容性 | 兼容。新字段均为新增；旧客户端把机器人消息显示为普通文本。 |
 | 冲突 | 分配和放弃任务可能争抢同一会话：两者都用 `FOR UPDATE SKIP LOCKED` 锁行，任务结束前会再次检查 `agent_id IS NULL`。访客留言与任务结束同时发生：行锁使两者串行，后到者得到 409 或跳过。 |
-| 可测试性 | Go：带队列和坐席数据的位置与预计时长；欢迎语、推荐（有匹配和无匹配）、回复限制、人工接入提示、到时提示留言、留言校验与状态转换、在线/离线/有推送设备访客的放弃处理、策略默认值与覆盖、权限。SDK：新接口。浏览器：横幅显示位置，机器人回复有标签，留言后横幅切换。 |
+| 可测试性 | Go：带队列和坐席数据的位置与预计时长；欢迎语、推荐（有匹配和无匹配）、回复限制、人工接入提示、到时提示留言、留言校验与状态转换、在线/离线/有推送设备访客的放弃处理、策略默认值与覆盖、权限；队列列表（预置 3000 个队列）：新增队列时游标稳定、名称搜索、已自定义筛选、limit 边界、其他组织隔离，以及查询计划（索引范围扫描，无排序）。SDK：新接口。浏览器：横幅显示位置，机器人回复有标签，留言后横幅切换。 |
 | 验收追溯 | 每个范围条目对应上面的测试。没有 Figma 设计；以下布局即为约定。 |
-| 响应式 | 横幅：桌面一行（位置 · 人数 · 预计时长 · 留言链接），手机分行，按钮占满宽度。机器人标签在所有宽度下都是作者名前的小徽章。留言表单在所有宽度下单列，并保持在软键盘上方。策略页在桌面和手机上都按队列分块显示。 |
+| 响应式 | 横幅：桌面一行（位置 · 人数 · 预计时长 · 留言链接），手机分行，按钮占满宽度。机器人标签在所有宽度下都是作者名前的小徽章。留言表单在所有宽度下单列，并保持在软键盘上方。策略页在各宽度下都是紧凑行；手机上搜索、筛选和计数换行。编辑器在桌面和平板上是从右侧滑出的 560px 抽屉，在手机上是全屏面板，“保存”和“取消”固定在底部可见。 |
 | 精度 | 预计时长是根据近期处理时长的估算。放弃检查每 30 秒运行一次，所以实际结束最多比阈值晚 30 秒。访客在任一副本上有任一连接时都视为在线。 |

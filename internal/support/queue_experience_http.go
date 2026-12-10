@@ -46,8 +46,11 @@ func registerQueueExperience(api huma.API, s *Service) {
 		}
 		return s.suggestedArticle(ctx, a, id, article)
 	})
-	secured(api, "GET", "/v1/console/queue-policies", "listQueuePolicies", func(ctx context.Context, a actor, _ *struct{}) ([]QueuePolicy, error) {
-		return s.queuePolicies(ctx, a)
+	secured(api, "GET", "/v1/console/queue-policies", "listQueuePolicies", func(ctx context.Context, a actor, in *QueueOverridesQuery) (QueueOverridesPage, error) {
+		return s.queueOverrides(ctx, a, *in)
+	})
+	secured(api, "GET", "/v1/console/queue-policies/{queue}", "getQueuePolicy", func(ctx context.Context, a actor, in *QueuePolicyPath) (QueuePolicy, error) {
+		return s.queuePolicy(ctx, a, in.Queue)
 	})
 	secured(api, "PUT", "/v1/console/queue-policies/{queue}", "putQueuePolicy", func(ctx context.Context, a actor, in *struct {
 		QueuePolicyPath

@@ -86,6 +86,8 @@ type ConversationContext struct {
 	Presence    *Presence        `json:"presence,omitempty"`
 	// Contact is what the requester left instead of waiting.
 	Contact *LeftContact `json:"contact,omitempty"`
+	// QueueName is the name of the conversation's queue; absent without one.
+	QueueName string `json:"queue_name,omitempty"`
 }
 
 // LeftContact is a contact left by the requester, with when it was left.
@@ -268,12 +270,14 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	var attributes []byte
 	var createdAt, lastSeen sql.NullTime
 	var checked int
+	var queueName sql.NullString
 	var requesterID guid.ID
 	err := s.db.QueryRowContext(ctx, `SELECT cc.client_ip, cc.country_code, cc.region, cc.city, cc.user_agent, cc.channel,
 		cc.app_name, cc.app_version, cc.app_platform, cc.page_url, cc.page_title, cc.referrer, cc.locale, cc.time_zone,
 		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.item_variant_id, cc.item_variant, cc.created_at,
-		ri.kind, ri.shop, ri.display_name, ri.kind_label, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at
+		ri.kind, ri.shop, ri.display_name, ri.kind_label, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at, sq.name
 		FROM conversations AS c
+		LEFT JOIN support_queues AS sq ON sq.tenant_id = c.tenant_id AND sq.id = c.queue_id
 		JOIN actors AS a ON a.tenant_id = c.tenant_id AND a.id = c.requester_id
 		LEFT JOIN conversation_contexts AS cc ON cc.tenant_id = c.tenant_id AND cc.conversation_id = c.id
 		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
@@ -282,7 +286,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
 		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
 		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &variantID, &variant, &createdAt, &kind, &shop, &name, &label, &attributes,
-		&sources, &checked, &requesterID, &lastSeen)
+		&sources, &checked, &requesterID, &lastSeen, &queueName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConversationContext{}, ErrNotFound
 	}
@@ -294,6 +298,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		AppName: appName.String, AppVersion: appVersion.String, AppPlatform: appPlatform.String,
 		PageURL: pageURL.String, PageTitle: pageTitle.String, Referrer: referrer.String, Locale: locale.String, TimeZone: timeZone.String,
 		Requester: RequesterDetails{RequesterProfile: RequesterProfile{Kind: "guest"}},
+		QueueName: queueName.String,
 	}
 	if country.Valid || region.Valid || city.Valid {
 		result.Location = &Location{CountryCode: country.String, Region: region.String, City: city.String, Checked: checked}

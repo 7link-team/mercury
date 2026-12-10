@@ -217,18 +217,25 @@ func TestQueueExperienceMySQL(t *testing.T) {
 	}
 
 	// Queue policies: the default queue first, overrides and validation.
-	var policies []support.QueuePolicy
+	var policies support.QueueOverridesPage
 	check("GET", "/v1/console/queue-policies", owner.Token, "", 200, &policies)
-	if len(policies) != 1 || policies[0].Queue != "default" || policies[0].Effective.AbandonMinutes != 10 || policies[0].AbandonMinutes != nil {
+	if len(policies.Items) != 0 || policies.NextCursor != "" {
 		t.Fatalf("policies: %+v", policies)
 	}
+	var organization support.QueuePolicy
+	check("GET", "/v1/console/queue-policies/default", owner.Token, "", 200, &organization)
+	if organization.Queue != "default" || organization.Effective.AbandonMinutes != 10 || organization.AbandonMinutes != nil {
+		t.Fatalf("organization default: %+v", organization)
+	}
+	check("GET", "/v1/console/queue-policies/default", alice.Token, "", 403, nil)
+	check("GET", "/v1/console/queue-policies/123", owner.Token, "", 404, nil)
 	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"abandon_minutes":2000}`, 422, nil)
 	check("PUT", "/v1/console/queue-policies/123", owner.Token, `{"abandon_minutes":5}`, 404, nil)
 	check("PUT", "/v1/console/queue-policies/default", alice.Token, `{"abandon_minutes":5}`, 403, nil)
 	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"abandon_minutes":0,"bot":false,"replies":{"welcome":{"ms-MY":"  Selamat datang  "}}}`, 200, nil)
-	policies = nil
-	check("GET", "/v1/console/queue-policies", owner.Token, "", 200, &policies)
-	if p := policies[0]; p.Effective.AbandonMinutes != 0 || p.Effective.Bot || p.Replies.Welcome.MsMY != "Selamat datang" || p.Replies.Welcome.EnUS != "" ||
+	organization = support.QueuePolicy{}
+	check("GET", "/v1/console/queue-policies/default", owner.Token, "", 200, &organization)
+	if p := organization; p.Effective.AbandonMinutes != 0 || p.Effective.Bot || p.Replies.Welcome.MsMY != "Selamat datang" || p.Replies.Welcome.EnUS != "" ||
 		p.Effective.Replies.Welcome.EnUS != "Hello and welcome! We are finding an agent for you." || p.Effective.MessageMinutes != 15 {
 		t.Fatalf("policy after edit: %+v", p)
 	}
@@ -274,11 +281,18 @@ func TestQueueExperienceMySQL(t *testing.T) {
 	welcomeFor("fr-FR", "", "System welcome", "System offline")
 	welcomeFor("zh-Hans-CN", vip.ID.String(), "VIP 欢迎语\n第二行", "组织暂无客服")
 	welcomeFor("en-US", vip.ID.String(), "System welcome", "System offline")
-	policies = nil
-	check("GET", "/v1/console/queue-policies", owner.Token, "", 200, &policies)
-	if len(policies) != 2 || policies[1].Inherited.Replies.Welcome.ZhCN != "组织欢迎语" || policies[1].Effective.Replies.Welcome.ZhCN != "VIP 欢迎语\n第二行" ||
-		policies[0].Inherited.Replies.Welcome.EnUS != "System welcome" {
-		t.Fatalf("inherited replies: %+v", policies)
+	var vipPolicy support.QueuePolicy
+	check("GET", "/v1/console/queue-policies/"+vip.ID.String(), owner.Token, "", 200, &vipPolicy)
+	organization = support.QueuePolicy{}
+	check("GET", "/v1/console/queue-policies/default", owner.Token, "", 200, &organization)
+	if vipPolicy.Name != "VIP" || vipPolicy.Inherited.Replies.Welcome.ZhCN != "组织欢迎语" || vipPolicy.Effective.Replies.Welcome.ZhCN != "VIP 欢迎语\n第二行" ||
+		organization.Inherited.Replies.Welcome.EnUS != "System welcome" {
+		t.Fatalf("inherited replies: %+v %+v", vipPolicy, organization)
+	}
+	policies = support.QueueOverridesPage{}
+	check("GET", "/v1/console/queue-policies?customized=true", owner.Token, "", 200, &policies)
+	if len(policies.Items) != 1 || policies.Items[0].Name != "VIP" || policies.Items[0].Replies.Welcome.ZhCN != "VIP 欢迎语\n第二行" {
+		t.Fatalf("customized queues: %+v", policies)
 	}
 	service.ConfigureQueueDefaults(support.QueueDefaults{AbandonMinutes: 10, MessageMinutes: 15, Bot: true})
 

@@ -376,6 +376,46 @@ p.notice:empty { display: none; }
   .queue-values dd { margin-bottom: 6px; }
 }
 
+.default-head { grid-template-columns: minmax(0, 1fr) auto; }
+/* Queue list: compact rows, searched and loaded a page at a time; one queue is edited in a drawer. */
+.queue-toolbar .history-count { margin: 0 0 0 auto; color: var(--muted); font-size: 13px; }
+.queue-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.queue-row { display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+.queue-rows > .queue-row:first-child { border-top: 0; }
+.queue-row.skeleton { min-height: 52px; margin: 6px 0; padding: 0; border: 0; border-radius: 12px; }
+.queue-row-text { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.queue-row-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-row-summary { font-size: 13.5px; overflow-wrap: anywhere; }
+.queue-row.is-custom .queue-row-summary { color: var(--ink); }
+.queue-row-saved { color: var(--ok); font-size: 13px; font-weight: 600; }
+.queue-row > button { flex: none; }
+.queue-more { justify-self: center; min-width: 200px; }
+.drawer {
+  position: fixed; inset: 0 0 0 auto; width: min(560px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0;
+  border: 0; border-left: 1px solid var(--line); border-radius: var(--r-panel) 0 0 var(--r-panel);
+  background: var(--surface-solid); color: var(--ink); box-shadow: var(--shadow-lift);
+}
+.drawer[open] { display: flex; flex-direction: column; }
+.drawer::backdrop { background: rgb(0 0 0 / 32%); }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+.drawer-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
+.icon-button { flex: none; width: 44px; padding: 0; font-size: 22px; line-height: 1; }
+.drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px 0; }
+.drawer-form { padding: 0; background: none; border: 0; }
+.drawer-form .editor-fields { grid-template-columns: minmax(0, 1fr); }
+.drawer-form .reply-sets { grid-template-columns: minmax(0, 1fr); }
+.drawer-actions { position: sticky; z-index: 1; bottom: 0; display: flex; gap: 10px; margin: 0 -20px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); background: var(--surface-solid); border-top: 1px solid var(--line); }
+/* Phone: a full-screen sheet; the toolbar stacks and rows keep the Edit button reachable. */
+@media (max-width: 767px) {
+  .drawer { inset: 0; width: 100vw; border-left: 0; border-radius: 0; }
+  .queue-toolbar .segmented { flex: 1 1 100%; }
+  .queue-toolbar .segmented button { flex: 1 1 0; }
+  .queue-toolbar .history-count { margin: 0; }
+  .queue-row { gap: 10px; }
+  .default-head { grid-template-columns: minmax(0, 1fr); }
+  .drawer-actions button { flex: 1 1 0; }
+}
+
 /* Monitoring trends: a 2×2 grid of time-series cards with a shared range switch. */
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .section-head h2 { margin: 0; }

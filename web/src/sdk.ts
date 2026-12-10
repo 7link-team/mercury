@@ -122,15 +122,23 @@ export type ReplyText = Partial<Record<ReplyLocale, string>>;
 export interface Replies { welcome: ReplyText; offline: ReplyText }
 export interface QueuePolicyValues { abandon_minutes: number; message_minutes: number; bot: boolean; replies: Replies }
 /**
- * A queue's own overrides (null or empty inherits) with the values in force. Queue "default" is the
- * organization default: it covers conversations without a queue and every field a queue leaves empty.
- * `inherited` is what applies to the fields this policy leaves empty.
+ * The values a queue sets itself; null or empty inherits. Queue "default" is the organization default:
+ * it covers conversations without a queue and every field a queue leaves empty.
  */
-export interface QueuePolicy {
+export interface QueueOverrides {
   queue: string; name: string; abandon_minutes: number | null; message_minutes: number | null; bot: boolean | null; replies: Replies;
-  effective: QueuePolicyValues; inherited: QueuePolicyValues;
 }
+/** One queue's own values with the values in force; `inherited` applies to the fields it leaves empty. */
+export interface QueuePolicy extends QueueOverrides { effective: QueuePolicyValues; inherited: QueuePolicyValues }
 export type QueuePolicyChange = Partial<Pick<QueuePolicy, "abandon_minutes" | "message_minutes" | "bot" | "replies">>;
+/** A page of a list in name order; `next_cursor` is absent on the last page. */
+export interface Page<T> { items: T[]; next_cursor?: string }
+/** Searches and pages a queue list: `q` matches names containing it; `limit` is 1–100, 50 by default. */
+export interface QueueQuery { q?: string; cursor?: string; limit?: number }
+/** `customized` keeps only queues that set at least one value themselves. */
+export interface QueuePolicyQuery extends QueueQuery { customized?: boolean }
+/** `q` matches logins and display names; `enabled` leaves out disabled accounts. */
+export interface StaffQuery { after?: string; q?: string; enabled?: boolean }
 export const maxAttachmentBytes = 10 * 1024 * 1024;
 /** Where a quick reply applies, from the most specific. */
 export type QuickReplyScope = "variant" | "product" | "queue" | "organization";
@@ -139,7 +147,7 @@ export type QuickReplyTexts = Partial<Record<ReplyLocale, string>>;
 /** A quick reply the session can see: shared by the organization, or its own (`shared` false). */
 export interface QuickReply {
   id: string; shared: boolean; title: string; shortcut?: string; texts: QuickReplyTexts; scope: QuickReplyScope;
-  queue_id?: string; item_id?: string; variant_id?: string;
+  queue_id?: string; queue_name?: string; item_id?: string; variant_id?: string;
   /** Set on replies the platform keeps through the sync API. */
   external_key?: string;
   use_count: number; last_used_at?: string; revision: number; created_at: string; updated_at?: string;
@@ -219,7 +227,9 @@ export interface ConsoleLive {
       /** Closed because the requester left the queue. */
       abandoned?: number;
     };
+    /** Queues with open conversations, busiest first, at most 50; `queues_truncated` is set when more have some. */
     queues: { id: string; name: string; waiting: number; active: number }[];
+    queues_truncated?: boolean;
   };
   agents: {
     enabled: number; connected: number; accepting: number; active_conversations: number; capacity: number;
@@ -273,6 +283,8 @@ export interface ConversationContext extends ClientContext {
   presence?: { online?: boolean; last_seen_at?: string };
   /** Contact details the requester left instead of waiting. */
   contact?: LeftContact & { created_at: string };
+  /** The name of the conversation's queue; absent without one. */
+  queue_name?: string;
 }
 
 const webAddress = (value: string | undefined) => {
@@ -289,6 +301,14 @@ const clipText = (value: string | undefined, max: number) => {
   const text = (value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
   return text ? Array.from(text).slice(0, max).join("") : undefined;
 };
+
+/** A query string of the set values, with its "?", or "" when none is set. */
+function search(query: object) {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== "" && value !== false) params.set(name, String(value));
+  const text = params.toString();
+  return text ? "?" + text : "";
+}
 
 /**
  * Collects the page context that a browser can report when it creates a
@@ -413,8 +433,9 @@ export class SupportClient {
 
   inviteStaff(login: string) { return this.request<Invitation>("POST", "/v1/staff/invitations", { login }); }
 
-  staffMembers(after = "") {
-    return this.request<StaffMember[]>("GET", "/v1/staff?after=" + encodeURIComponent(after));
+  /** Up to 100 staff accounts after a login, in login order. */
+  staffMembers(query: StaffQuery = {}) {
+    return this.request<StaffMember[]>("GET", "/v1/staff" + search(query));
   }
 
   disableStaff(id: string) {
@@ -498,10 +519,7 @@ export class SupportClient {
 
   /** Quick replies this session can see, ranked; pass `conversation_id` for the replies that fit a conversation. */
   quickReplies(query: QuickReplyQuery = {}) {
-    const params = new URLSearchParams();
-    for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(name, String(value));
-    const search = params.toString();
-    return this.request<QuickReplyPage>("GET", "/v1/quick-replies" + (search ? "?" + search : ""));
+    return this.request<QuickReplyPage>("GET", "/v1/quick-replies" + search(query));
   }
 
   quickReply(id: string) { return this.request<QuickReply>("GET", this.quickReplyPath(id)); }
@@ -554,7 +572,8 @@ export class SupportClient {
     return this.request<{ completed: boolean }>("PUT", "/v1/staff/" + encodeURIComponent(actorID) + "/capacity", { capacity });
   }
 
-  queues(after = "") { return this.request<Queue[]>("GET", "/v1/queues?after=" + encodeURIComponent(after)); }
+  /** One page of the session's queues in name order. */
+  queues(query: QueueQuery = {}) { return this.request<Page<Queue>>("GET", "/v1/queues" + search(query)); }
 
   createQueue(name: string) { return this.request<Queue>("POST", "/v1/queues", { name }); }
 
@@ -607,11 +626,13 @@ export class SupportClient {
 
   consoleSettings() { return this.request<ConsoleSetting[]>("GET", "/v1/console/settings"); }
 
-  /** Queue policies of the caller's tenant, default queue first. Tenant admins only. */
   /** Whether anonymous visitors may chat with the administrator's organization. */
   guestAccess() { return this.request<GuestAccess>("GET", "/v1/console/guest-access"); }
   setGuestAccess(open: boolean) { return this.request<GuestAccess>("PUT", "/v1/console/guest-access", { open }); }
-  queuePolicies() { return this.request<QueuePolicy[]>("GET", "/v1/console/queue-policies"); }
+  /** One page of the organization's queues with the values each sets itself, in name order. Tenant admins only. */
+  queuePolicies(query: QueuePolicyQuery = {}) { return this.request<Page<QueueOverrides>>("GET", "/v1/console/queue-policies" + search(query)); }
+  /** One queue's policy with the values in force; "default" is the organization default. Tenant admins only. */
+  queuePolicy(queue: string) { return this.request<QueuePolicy>("GET", "/v1/console/queue-policies/" + encodeURIComponent(queue)); }
   /** Replaces a queue's overrides; omitted or null fields inherit the platform default. */
   updateQueuePolicy(queue: string, change: QueuePolicyChange) {
     return this.request<{ completed: boolean }>("PUT", "/v1/console/queue-policies/" + encodeURIComponent(queue), change);

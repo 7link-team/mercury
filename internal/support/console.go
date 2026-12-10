@@ -116,9 +116,12 @@ type LiveConversations struct {
 	AverageWaitSeconds   int64 `json:"average_wait_seconds"`
 	AverageActiveSeconds int64 `json:"average_active_seconds"`
 	// LeftMessages counts waiting conversations whose requester left a message; they are included in Waiting.
-	LeftMessages int64       `json:"left_messages"`
-	Last24h      LiveWindow  `json:"last_24h"`
-	Queues       []LiveQueue `json:"queues"`
+	LeftMessages int64      `json:"left_messages"`
+	Last24h      LiveWindow `json:"last_24h"`
+	// Queues are the queues with open conversations, busiest first, at most 50.
+	Queues []LiveQueue `json:"queues"`
+	// QueuesTruncated reports that more queues have open conversations than Queues lists.
+	QueuesTruncated bool `json:"queues_truncated,omitempty"`
 }
 
 // LiveWindow covers conversations of the last 24 hours.
@@ -189,6 +192,7 @@ type LiveDashboard struct {
 
 const (
 	maxLiveAgents     = 200
+	maxLiveQueues     = 50
 	maxClassifiedUser = 10000
 )
 
@@ -397,51 +401,36 @@ func (s *Service) liveConversations(ctx context.Context, target scope, result *L
 	if target.all {
 		return nil
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(q.id, 0), COALESCE(q.name, ''), w.waiting, w.active FROM (
+	// Only queues with open conversations, busiest first: an organization may
+	// have tens of thousands of queues, and this runs on every refresh.
+	rows, err := s.db.QueryContext(ctx, `SELECT COALESCE(w.queue_id, 0), COALESCE(q.name, ''), w.waiting, w.active FROM (
 			SELECT queue_id, COUNT(CASE WHEN agent_id IS NULL THEN 1 END) AS waiting,
 				COUNT(CASE WHEN agent_id IS NOT NULL THEN 1 END) AS active
 			FROM conversations WHERE tenant_id = ? AND closed_at IS NULL GROUP BY queue_id
-			UNION ALL SELECT q.id, 0, 0 FROM support_queues q WHERE q.tenant_id = ?
-		) AS w LEFT JOIN support_queues q ON q.tenant_id = ? AND q.id = w.queue_id`,
-		target.tenant, target.tenant, target.tenant)
+		) AS w LEFT JOIN support_queues q ON q.tenant_id = ? AND q.id = w.queue_id
+		ORDER BY w.waiting + w.active DESC, q.name LIMIT ?`,
+		target.tenant, target.tenant, maxLiveQueues+1)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	merged := map[guid.ID]*LiveQueue{}
-	var order []guid.ID
 	for rows.Next() {
 		var id guid.ID
 		var queue LiveQueue
 		if err := rows.Scan(&id, &queue.Name, &queue.Waiting, &queue.Active); err != nil {
 			return err
 		}
-		if existing, found := merged[id]; found {
-			existing.Waiting += queue.Waiting
-			existing.Active += queue.Active
-			continue
-		}
 		if !id.Zero() {
 			queue.ID = id.String()
 		}
-		merged[id] = &queue
-		order = append(order, id)
+		result.Queues = append(result.Queues, queue)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, id := range order {
-		if queue := merged[id]; !id.Zero() || queue.Waiting+queue.Active > 0 {
-			result.Queues = append(result.Queues, *queue)
-		}
+	if len(result.Queues) > maxLiveQueues {
+		result.Queues, result.QueuesTruncated = result.Queues[:maxLiveQueues], true
 	}
-	sort.SliceStable(result.Queues, func(i, j int) bool {
-		a, b := result.Queues[i], result.Queues[j]
-		if a.Waiting+a.Active != b.Waiting+b.Active {
-			return a.Waiting+a.Active > b.Waiting+b.Active
-		}
-		return a.Name < b.Name
-	})
 	return nil
 }
 

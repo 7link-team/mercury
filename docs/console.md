@@ -13,7 +13,7 @@ The existing date-range operations report stays in the workbench. The console sh
 
 - **Live dashboard** for one tenant. Operators can pick any tenant or "All tenants".
   - **Conversations:**
-    - waiting and active, plus waiting and active per queue;
+    - waiting and active, plus waiting and active for the 50 busiest queues with open conversations (idle queues are not listed, so organizations with thousands of queues stay fast);
     - oldest and average wait of waiting conversations;
     - average age of active conversations;
     - in the last 24 hours: opened, closed, average duration, average first response, and first-response breaches.

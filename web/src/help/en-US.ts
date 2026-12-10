@@ -1038,7 +1038,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "list", items: [
                   "Waiting (with the oldest wait), active, agents accepting, users online and messages per second.",
-                  "Conversations per queue, the last 24 hours, agents with their load, and online users by role. The page refreshes every 5 seconds.",
+                  "Conversations for the 50 busiest queues with open conversations, the last 24 hours, agents with their load, and online users by role. The page refreshes every 5 seconds.",
                   "Alarms: no agents accepting, long waits, first-response breaches, high load, abandonment and realtime problems.",
                   "Trends over 1, 6 or 24 hours; a gap means the minute was not sampled.",
                 ] },
@@ -1049,6 +1049,7 @@ const content: HelpContent = {
               title: "Queue settings and anonymous visitors",
               blocks: [
                 { type: "p", text: "Administrators set the organization default and override it per queue: leave-message offer, abandonment, bot on or off, and the automatic replies. 0 turns a timer off. With a platform, the Anonymous visitors switch decides whether people who are not signed in may chat." },
+                { type: "p", text: "The organization default sits at the top. Below it, each queue is one row with its name and what it sets itself, or \"Uses the organization default\". An organization can have thousands of queues, so the list loads 50 at a time: search by any part of the name, choose Customized to see only queues with their own values, and use Load more for the next 50. Edit opens the queue in a side panel (full screen on a phone); a field left empty uses the organization default." },
                 { type: "p", text: "The welcome and the no-agent text can be written in Chinese, English and Malay. A visitor gets the language their conversation started in; any other language gets English. A language left empty uses the organization default, then the system default from runtime settings, then the built-in text. Apps pass the language as context.locale when they start a conversation: the language the user chose, otherwise the device language." },
                 { type: "table", head: ["Runtime setting", "Default", "Meaning"], rows: [
                   [[c("queue.abandon_minutes")], "10", "Close a waiting conversation after the requester has been offline this long (0–1440)"],

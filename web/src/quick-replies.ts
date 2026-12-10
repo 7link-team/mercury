@@ -2,9 +2,10 @@ import { formError } from "./form-error";
 import { initTabs, markTab } from "./workspace";
 import {
   APIError, fillQuickReply, quickReplyText, replyLocales,
-  type ConversationContext, type InboxItem, type Queue, type QuickReply, type QuickReplyChange, type QuickReplyInput,
+  type ConversationContext, type InboxItem, type QuickReply, type QuickReplyChange, type QuickReplyInput,
   type QuickReplyTexts, type ReplyLocale, type SupportClient,
 } from "./sdk";
+import { type SearchSelect, pickerText, queueChoices, searchSelect } from "./search-select";
 
 /**
  * Quick replies in the workbench: the picker above the composer (the ⚡ button
@@ -38,7 +39,7 @@ const copy = {
     textBraces: "花括号只能用于 {customer_name}、{agent_name}、{product_title}、{organization_name}。", textChars: "内容包含不支持的控制字符。",
     queueRequired: "请选择队列。", itemRequired: "请填写商品 ID。", variantRequired: "请填写规格 ID。", idInvalid: "最多 128 个字符，只能一行。",
     queueMissing: "这个队列不存在或无法访问。", saveFailed: "保存失败，请检查内容后重试。", forbidden: "你没有权限修改这条回复。", notFound: "这条回复已不存在。",
-    deleteFailed: "删除失败，请重试。", noQueues: "还没有队列",
+    deleteFailed: "删除失败，请重试。",
   },
   "en-US": {
     button: "Quick replies", search: "Search title, shortcut or text", close: "Close", loading: "Loading", failed: "Could not load quick replies.", retry: "Try again",
@@ -66,7 +67,7 @@ const copy = {
     textBraces: "Braces are only allowed in {customer_name}, {agent_name}, {product_title} and {organization_name}.", textChars: "The text contains unsupported control characters.",
     queueRequired: "Choose a queue.", itemRequired: "Enter a product ID.", variantRequired: "Enter a variant ID.", idInvalid: "One line of up to 128 characters.",
     queueMissing: "This queue does not exist or is not available.", saveFailed: "Could not save. Check the fields and try again.", forbidden: "You cannot change this reply.", notFound: "This reply no longer exists.",
-    deleteFailed: "Could not delete. Try again.", noQueues: "No queues yet",
+    deleteFailed: "Could not delete. Try again.",
   },
   "ms-MY": {
     button: "Balasan pantas", search: "Cari tajuk, pintasan atau teks", close: "Tutup", loading: "Sedang memuatkan", failed: "Balasan pantas tidak dapat dimuatkan.", retry: "Cuba lagi",
@@ -94,7 +95,7 @@ const copy = {
     textBraces: "Tanda kurung kerinting hanya dibenarkan dalam {customer_name}, {agent_name}, {product_title} dan {organization_name}.", textChars: "Teks mengandungi aksara kawalan yang tidak disokong.",
     queueRequired: "Pilih baris gilir.", itemRequired: "Masukkan ID produk.", variantRequired: "Masukkan ID varian.", idInvalid: "Satu baris, sehingga 128 aksara.",
     queueMissing: "Baris gilir ini tidak wujud atau tidak tersedia.", saveFailed: "Tidak dapat disimpan. Semak medan dan cuba lagi.", forbidden: "Anda tidak boleh mengubah balasan ini.", notFound: "Balasan ini tidak lagi wujud.",
-    deleteFailed: "Tidak dapat dipadam. Cuba lagi.", noQueues: "Belum ada baris gilir",
+    deleteFailed: "Tidak dapat dipadam. Cuba lagi.",
   },
 };
 type Copy = typeof copy["zh-CN"];
@@ -144,6 +145,8 @@ interface ReplyForm {
   /** Management: the kind of scope and its fields. */
   scope?: HTMLSelectElement;
   queue?: HTMLSelectElement;
+  /** Searches the queues for `queue`, one page at a time. */
+  queuePicker?: SearchSelect;
   item?: HTMLInputElement;
   variant?: HTMLInputElement;
   /** Save dialog: the scopes this conversation offers. */
@@ -165,25 +168,8 @@ export function initQuickReplies(options: Options) {
   let client: SupportClient | undefined;
   let agent = false;
   let admin = false;
-  let queues: Queue[] = [];
-  let queuesLoaded: Promise<void> | undefined;
   const contexts = new Map<string, Promise<ConversationContext>>();
 
-  function loadQueues(active: SupportClient) {
-    queuesLoaded ??= (async () => {
-      const all: Queue[] = [];
-      let after = "";
-      for (let page = 0; page < 20; page++) {
-        const rows = await active.queues(after);
-        all.push(...rows);
-        if (rows.length < 100) break;
-        after = rows[rows.length - 1].id;
-      }
-      if (client === active) queues = all;
-    })().catch(() => { queuesLoaded = undefined; });
-    return queuesLoaded;
-  }
-  const queueName = (id?: string) => queues.find(queue => queue.id === id)?.name ?? "";
   function contextFor(room: string) {
     let found = contexts.get(room);
     if (!found && client) {
@@ -199,7 +185,7 @@ export function initQuickReplies(options: Options) {
     switch (reply.scope) {
       case "variant": return forConversation ? t("thisVariant") : t("variant") + " · " + reply.variant_id;
       case "product": return forConversation ? t("thisProduct") : t("product") + " · " + reply.item_id;
-      case "queue": return queueName(reply.queue_id) || t("queue");
+      case "queue": return reply.queue_name || t("queue");
       default: return t("general");
     }
   }
@@ -252,11 +238,9 @@ export function initQuickReplies(options: Options) {
     const request = ++generation;
     phase = "loading";
     drawList();
-    void loadQueues(session);
     void contextFor(open.id).catch(() => undefined);
     try {
       const page = await session.quickReplies({ conversation_id: open.id, q: query || undefined, limit: 100 });
-      await queuesLoaded;
       if (request !== generation || client !== session) return;
       if (!query) { loaded = page.items; complete = !page.next_cursor; loadedFor = open.id; }
       shown = query ? page.items : loaded.filter(reply => matches(reply, filter));
@@ -617,7 +601,7 @@ export function initQuickReplies(options: Options) {
         reply.submit.textContent = t("submit");
         if (reply.cancel) reply.cancel.textContent = t("cancel");
         if (reply.remove) reply.remove.textContent = t("delete");
-        if (reply.queue?.options[0] && !queues.length) reply.queue.options[0].textContent = t("noQueues");
+        reply.queuePicker?.relabel();
       },
     };
     if (kind === "save") {
@@ -642,7 +626,8 @@ export function initQuickReplies(options: Options) {
       field(scopeWrap, "itemField", item, "idHelp").dataset.scope = "product variant";
       field(scopeWrap, "variantField", variant).dataset.scope = "variant";
       applies.append(scopeWrap);
-      Object.assign(reply, { scope, queue, item, variant });
+      const queuePicker = searchSelect(queue, { load: queueChoices(() => client), text: () => pickerText(language.value, "queue") });
+      Object.assign(reply, { scope, queue, queuePicker, item, variant });
       scope.addEventListener("change", () => showScopeFields(reply));
     }
     const actions = reply.actions;
@@ -669,11 +654,6 @@ export function initQuickReplies(options: Options) {
     reply.applies.querySelectorAll<HTMLElement>("[data-scope]").forEach(wrap => {
       wrap.hidden = !wrap.dataset.scope!.split(" ").includes(kind);
     });
-  }
-  function fillQueues(select: HTMLSelectElement, chosen = "") {
-    select.replaceChildren(...(queues.length ? queues.map(queue => new Option(queue.name, queue.id)) : [new Option(t("noQueues"), "")]));
-    if (chosen && !queues.some(queue => queue.id === chosen)) select.append(new Option(chosen, chosen));
-    select.value = chosen || (queues[0]?.id ?? "");
   }
 
   /** Checks what the server would refuse, so most mistakes show under their field. */
@@ -703,7 +683,7 @@ export function initQuickReplies(options: Options) {
         if (!value) fail(input, key);
         else if (length(value) > 128 || unsafeText.test(value) || /[\r\n]/.test(value)) fail(input, "idInvalid");
       };
-      if (kind === "queue" && !reply.queue!.value) fail(reply.queue!, "queueRequired");
+      if (kind === "queue" && !reply.queue!.value) fail(reply.queuePicker!.input, "queueRequired");
       if (kind === "product" || kind === "variant") id(reply.item!, "itemRequired");
       if (kind === "variant") id(reply.variant!, "variantRequired");
     }
@@ -714,7 +694,7 @@ export function initQuickReplies(options: Options) {
   function apiError(reply: ReplyForm, cause: unknown) {
     const status = cause instanceof APIError ? cause.status : 0;
     if (status === 409) { fieldError(reply.shortcut, t("shortcutTaken")); reply.shortcut.focus(); return; }
-    if (status === 404 && reply.scope?.value === "queue") { fieldError(reply.queue!, t("queueMissing")); reply.queue!.focus(); return; }
+    if (status === 404 && reply.scope?.value === "queue") { fieldError(reply.queuePicker!.input, t("queueMissing")); reply.queuePicker!.input.focus(); return; }
     if (status === 404 && reply.choices) { fieldError(reply.applies, t("queueMissing")); return; }
     formError(reply.form, t(status === 403 ? "forbidden" : status === 404 ? "notFound" : "saveFailed"));
   }
@@ -768,12 +748,12 @@ export function initQuickReplies(options: Options) {
     saveDialog.showModal();
     saveForm.title.focus();
     const active = client;
-    const [context] = await Promise.all([contextFor(conversation.id).catch(() => undefined), loadQueues(active)]);
+    const context = await contextFor(conversation.id).catch(() => undefined);
     if (client !== active || saveRoom !== conversation.id || !saveDialog.open) return;
     if (context?.locale) saveForm.language!.value = replyLocale(context.locale);
     // Scopes from the conversation, most specific last; the most specific is preselected.
     const choices: [Key, string, Pick<QuickReplyInput, "queue_id" | "item_id" | "variant_id">][] = [["wholeOrg", "", {}]];
-    if (conversation.queue_id) choices.push(["thisQueue", queueName(conversation.queue_id) || conversation.queue_id, { queue_id: conversation.queue_id }]);
+    if (conversation.queue_id) choices.push(["thisQueue", context?.queue_name || conversation.queue_id, { queue_id: conversation.queue_id }]);
     const item = context?.item;
     if (item?.id && (!item.type || item.type === "product")) {
       choices.push(["thisProductOption", item.title || item.id, { item_id: item.id }]);
@@ -887,10 +867,7 @@ export function initQuickReplies(options: Options) {
     if (!append) manageStatus.textContent = t("loading");
     manageMore.disabled = true;
     try {
-      const [page] = await Promise.all([
-        active.quickReplies({ q: manageQueryValue || undefined, owner: manageOwner || undefined, cursor: append ? manageCursor : undefined, limit: 30 }),
-        loadQueues(active),
-      ]);
+      const page = await active.quickReplies({ q: manageQueryValue || undefined, owner: manageOwner || undefined, cursor: append ? manageCursor : undefined, limit: 30 });
       if (request !== manageGeneration || client !== active) return;
       manageEntries = append ? [...manageEntries, ...page.items] : page.items;
       manageCursor = page.next_cursor ?? "";
@@ -961,7 +938,7 @@ export function initQuickReplies(options: Options) {
     editor.personal.checked = !reply?.shared;
     const kind: Scope = reply?.scope ?? "organization";
     editor.scope!.value = kind;
-    fillQueues(editor.queue!, reply?.queue_id);
+    editor.queuePicker!.set(reply?.queue_id ? { value: reply.queue_id, label: reply.queue_name || reply.queue_id } : undefined);
     editor.item!.value = reply?.item_id ?? "";
     editor.variant!.value = reply?.variant_id ?? "";
     showScopeFields(editor);
@@ -1151,8 +1128,7 @@ export function initQuickReplies(options: Options) {
       client = next;
       agent = isAgent;
       admin = isAdmin;
-      queues = [];
-      queuesLoaded = undefined;
+      editor.queuePicker!.reset();
       contexts.clear();
       pending = undefined;
       loaded = [];

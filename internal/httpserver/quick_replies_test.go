@@ -68,12 +68,12 @@ func TestQuickRepliesMySQL(t *testing.T) {
 	admin, agentA, agentB := staff(tenant, "admin", "admin"), staff(tenant, "agent-a", "agent"), staff(tenant, "agent-b", "agent")
 	outsider := staff(other, "outside-admin", "admin")
 
-	var queues []support.Queue
+	var queues support.QueuePage
 	request("GET", "/v1/queues", admin.Token, "", 200, &queues)
-	if len(queues) != 1 || queues[0].Name != "Sales" {
+	if len(queues.Items) != 1 || queues.Items[0].Name != "Sales" {
 		t.Fatalf("queues: %+v", queues)
 	}
-	sales := queues[0].ID.String()
+	sales := queues.Items[0].ID.String()
 
 	// Customers ask about two variants of one product in the Sales queue.
 	conversation := func(subject, variant string) string {
@@ -91,8 +91,8 @@ func TestQuickRepliesMySQL(t *testing.T) {
 	// Agents see the variant as part of the unverified context.
 	var context support.ConversationContext
 	request("GET", "/v1/conversations/"+red+"/context", agentA.Token, "", 200, &context)
-	if context.Item == nil || context.Item.VariantID != "sku-1-red" || context.Item.Variant != "Colour: red / Size: L" {
-		t.Fatalf("context item: %+v", context.Item)
+	if context.Item == nil || context.Item.VariantID != "sku-1-red" || context.Item.Variant != "Colour: red / Size: L" || context.QueueName != "Sales" {
+		t.Fatalf("context item: %+v, queue %q", context.Item, context.QueueName)
 	}
 
 	create := func(token, body string) support.QuickReply {
@@ -118,7 +118,7 @@ func TestQuickRepliesMySQL(t *testing.T) {
 	mineOrg := create(agentA.Token, reply("Mine org", "", false))
 	mineProduct := create(agentA.Token, reply("Mine product", `,"item_id":"sku-1"`, false))
 	theirs := create(agentB.Token, `{"title":"B only","shortcut":"hi","texts":{"ms-MY":"Hai"}}`)
-	if !greeting.Shared || greeting.Scope != "organization" || queueTip.Scope != "queue" || queueTip.QueueID.String() != sales ||
+	if !greeting.Shared || greeting.Scope != "organization" || queueTip.Scope != "queue" || queueTip.QueueID.String() != sales || queueTip.QueueName != "Sales" || greeting.QueueName != "" ||
 		product.Scope != "product" || redVariant.Scope != "variant" || mineOrg.Shared || !mineOrg.Editable || greeting.Revision != 1 {
 		t.Fatalf("created replies: %+v %+v %+v %+v %+v", greeting, queueTip, product, redVariant, mineOrg)
 	}
@@ -307,7 +307,7 @@ func TestQuickRepliesMySQL(t *testing.T) {
 		t.Fatalf("synced reply: %+v", synced)
 	}
 	request("GET", "/v1/queues", admin.Token, "", 200, &queues)
-	if len(queues) != 2 {
+	if len(queues.Items) != 2 {
 		t.Fatalf("the Returns queue is created by name: %+v", queues)
 	}
 	request("POST", "/v1/quick-replies/"+first[0].ID.String()+"/use", agentA.Token, "", 200, nil)
@@ -400,10 +400,10 @@ func TestQuickRepliesMySQL(t *testing.T) {
 // otherQueue returns the ID of a queue in the outsider's tenant.
 func otherQueue(t *testing.T, request func(string, string, string, string, int, any), outsider support.Session) string {
 	t.Helper()
-	var queues []support.Queue
+	var queues support.QueuePage
 	request("GET", "/v1/queues", outsider.Token, "", 200, &queues)
-	if len(queues) == 0 {
+	if len(queues.Items) == 0 {
 		t.Fatal("the outsider has no queue")
 	}
-	return queues[0].ID.String()
+	return queues.Items[0].ID.String()
 }

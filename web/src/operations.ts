@@ -1,4 +1,5 @@
 import type { OperationsReport, SupportClient } from "./sdk";
+import { pickerText, queueChoices, searchSelect } from "./search-select";
 
 const translations = {
   "zh-CN": ["运营报表","起始日期（含）","结束日期（含）","客服队列","查询","全部队列","默认队列","加载中","查询失败，请检查日期范围","关闭","更多坐席","坐席","分配会话","处理中","进线会话","已关闭","排队中","平均排队（秒）","平均首次响应（秒）","工单","已解决工单","平均解决（秒）","首次响应达标率","解决达标率","样本","该范围内没有会话","运营控制台"],
@@ -25,6 +26,9 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
   let filter: [string, string, string] | undefined;
   let shown = false;
   const labels = () => translations[language.value as keyof typeof translations] ?? translations["zh-CN"];
+  /** "All queues" and "Default queue" come first; the organization's queues are searched page by page. */
+  const fixedQueues = () => [{ value: "", label: labels()[5] }, { value: "default", label: labels()[6] }];
+  const picker = searchSelect(queue, { load: queueChoices(() => client), fixed: fixedQueues, text: () => pickerText(language.value, "queue") });
 
   function render() {
     const copy = labels();
@@ -36,8 +40,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
     run.textContent = copy[4];
     consoleLink.textContent = copy[26];
     more.textContent = copy[10];
-    if (queue.options[0]) queue.options[0].textContent = copy[5];
-    if (queue.options[1]) queue.options[1].textContent = copy[6];
+    picker.relabel();
     totals.replaceChildren();
     body.replaceChildren();
     table.hidden = !report?.agents.length;
@@ -101,29 +104,11 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
     }
   }
 
-  /** The first visit lists the queues and runs the report for the last seven days. */
-  async function show() {
-    const active = client;
-    if (!active || shown) return;
+  /** The first visit runs the report for the last seven days. */
+  function show() {
+    if (!client || shown) return;
     shown = true;
     if (!report) form.requestSubmit();
-    const generation = request;
-    try {
-      const options = [new Option(labels()[5], ""), new Option(labels()[6], "default")];
-      let after = "";
-      while (true) {
-        const page = await active.queues(after);
-        if (client !== active || generation !== request) return;
-        options.push(...page.map(item => new Option(item.name, item.id)));
-        if (page.length < 100) break;
-        after = page.at(-1)!.id;
-      }
-      const previous = queue.value;
-      queue.replaceChildren(...options);
-      queue.value = Array.from(queue.options).some(option => option.value === previous) ? previous : "";
-    } catch {
-      if (client === active && generation === request) status.textContent = labels()[8];
-    }
   }
   form.onsubmit = event => {
     event.preventDefault();
@@ -137,7 +122,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
   render();
 
   return {
-    show() { void show(); },
+    show,
     setClient(next?: SupportClient) {
       client = next;
       request++;
@@ -146,7 +131,8 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
       cursor = "";
       status.textContent = "";
       consoleLink.hidden = !client;
-      queue.replaceChildren(new Option(labels()[5], ""), new Option(labels()[6], "default"));
+      picker.reset();
+      picker.set(fixedQueues()[0]);
       run.disabled = more.disabled = false;
       const end = new Date();
       to.value = end.toISOString().slice(0, 10);

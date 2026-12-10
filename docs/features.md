@@ -36,7 +36,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 | Staff password | `POST /v1/staff/login` with `tenant`, `login`, `password`. |
 
 - Admins issue 24-hour single-use invitations (`POST /v1/staff/invitations`); the invitee sets a password with `POST /v1/staff/invitations/accept`.
-- Admins list staff with `GET /v1/staff` and disable an agent with `POST /v1/staff/{id}/disable`. An agent disabled here stays disabled when the platform signs them in again; one revoked by the platform is re-enabled by its next `staff` assertion.
+- Admins list staff with `GET /v1/staff` (100 per page after `after`, a login; `q` matches logins and display names, `enabled=true` leaves out disabled accounts) and disable an agent with `POST /v1/staff/{id}/disable`. An agent disabled here stays disabled when the platform signs them in again; one revoked by the platform is re-enabled by its next `staff` assertion.
 - `POST /v1/session/logout` revokes the current token.
 - HTTP permissions are checked against the database on every request. Realtime connections revalidate about every 30 seconds.
 - Rate limits per source, shared by all replicas through MySQL: guest entry 30 per minute, login 12, invitation acceptance 12. Staff sign-in is also limited per account: 10 per minute from one address and 100 from all addresses together, so guessing from one place cannot lock the real person out.
@@ -48,6 +48,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 
 - Admins create named queues in the workbench and add or remove agents. Only members see, claim and receive conversations of a named queue.
 - The default queue (no queue chosen, and conversations from before queues) is open to every enabled agent of the tenant.
+- `GET /v1/queues` returns one page of queues in name order: `q` keeps names containing it, `limit` is 1–100 (50 by default) and `next_cursor` fetches the next page. The platform creates queues by name, so an organization may have tens of thousands; every queue and staff picker in the workbench searches the server as you type instead of loading the whole list.
 - An agent with active conversations in a queue must transfer or close them before being removed from it.
 - Agents switch automatic assignment on or off. The workbench renews availability every 15 seconds; it expires 45 seconds after the last renewal.
 - Capacity per agent defaults to 10 (1 to 100). Automatic assignment picks an available, eligible agent with spare capacity and gives them the oldest waiting conversation they can take. Manual claims and transfers also check capacity.

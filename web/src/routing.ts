@@ -1,5 +1,6 @@
 import { initSchedule } from "./schedule";
 import type { Routing, SupportClient } from "./sdk";
+import { pickerText, searchSelect, staffChoices } from "./search-select";
 
 const labels = {
   "zh-CN": { start:"开始接待", stop:"暂停接待", on:"接待中", off:"暂停接待", offShift:"班次外", failed:"状态更新失败", loading:"正在获取接待状态", schedule:"坐席排班", enforce:"按班次自动派单", addShift:"添加班次", saveSchedule:"保存排班", shiftStart:"开始（UTC）", shiftEnd:"结束（UTC）", removeShift:"移除班次", scheduleSaved:"排班已保存", scheduleConflict:"排班已更新，请重新选择坐席后编辑。", agent:"坐席账号", capacity:"并发容量", save:"保存容量", saved:"容量已保存", error:"操作失败，请重试。" },
@@ -27,6 +28,9 @@ export function initRouting() {
   function t() { return labels[language.value as keyof typeof labels] ?? labels["zh-CN"]; }
 
   const schedule = initSchedule(get, t);
+  let staffAdmin = false;
+  /** Staff are searched one page at a time; an organization may have thousands. */
+  const picker = searchSelect(agents, { load: staffChoices(() => staffAdmin ? client : undefined), text: () => pickerText(language.value, "staff") });
 
   function render() {
     const copy = t();
@@ -42,6 +46,7 @@ export function initRouting() {
       element.textContent = copy[element.dataset.routingText as keyof typeof copy];
     });
     schedule.translate();
+    picker.relabel();
   }
 
   async function refresh(active: SupportClient, next?: boolean) {
@@ -59,21 +64,6 @@ export function initRouting() {
       if (client === active) failure = true;
     } finally {
       if (client === active) { busy = false; render(); }
-    }
-  }
-
-  async function loadStaff(active: SupportClient) {
-    let after = "";
-    const options: HTMLOptionElement[] = [];
-    while (true) {
-      const page = await active.staffMembers(after);
-      options.push(...page.filter(({ enabled }) => enabled).map(({ login, id }) => new Option(login, id)));
-      if (page.length < 100) break;
-      after = page[page.length - 1].login;
-    }
-    if (active === client) {
-      agents.replaceChildren(...options);
-      schedule.setAgents(options);
     }
   }
 
@@ -105,13 +95,14 @@ export function initRouting() {
       accepting = busy = failure = saved = false;
       toggle.hidden = !next;
       schedule.setClient(admin ? next : undefined);
-      agents.replaceChildren();
+      staffAdmin = admin;
+      picker.reset();
+      picker.set();
       input.value = "";
       render();
       if (!next) return;
       void refresh(next);
       interval = window.setInterval(() => { if (client === next) void refresh(next, accepting ? true : undefined); }, 15000);
-      if (admin) void loadStaff(next).catch(() => { if (client === next) { failure = true; render(); } });
     },
   };
 }

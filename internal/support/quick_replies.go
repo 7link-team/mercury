@@ -39,10 +39,12 @@ type QuickReply struct {
 	Shortcut string          `json:"shortcut,omitempty"`
 	Texts    QuickReplyTexts `json:"texts"`
 	// Scope is where the reply applies, from the most specific.
-	Scope     string  `json:"scope" enum:"variant,product,queue,organization"`
-	QueueID   guid.ID `json:"queue_id,omitempty"`
-	ItemID    string  `json:"item_id,omitempty"`
-	VariantID string  `json:"variant_id,omitempty"`
+	Scope   string  `json:"scope" enum:"variant,product,queue,organization"`
+	QueueID guid.ID `json:"queue_id,omitempty"`
+	// QueueName is the name of the queue in queue_id.
+	QueueName string `json:"queue_name,omitempty"`
+	ItemID    string `json:"item_id,omitempty"`
+	VariantID string `json:"variant_id,omitempty"`
 	// ExternalKey is set on replies the platform maintains through the sync API.
 	ExternalKey string     `json:"external_key,omitempty"`
 	UseCount    int64      `json:"use_count"`
@@ -287,7 +289,8 @@ func nullableID(id guid.ID) any {
 	return id
 }
 
-const quickReplyColumns = `id, owner_id, title, COALESCE(shortcut, ''), texts, queue_id, COALESCE(item_id, ''), COALESCE(variant_id, ''),
+const quickReplyColumns = `id, owner_id, title, COALESCE(shortcut, ''), texts, queue_id,
+	(SELECT sq.name FROM support_queues AS sq WHERE sq.tenant_id = quick_replies.tenant_id AND sq.id = quick_replies.queue_id), COALESCE(item_id, ''), COALESCE(variant_id, ''),
 	COALESCE(external_key, ''), use_count, last_used_at, revision, created_at, updated_at`
 
 // quickReplyLevel ranks a reply by scope: variant, product, queue, organization.
@@ -298,13 +301,15 @@ func scanQuickReply(row scanner, caller actor) (QuickReply, error) {
 	var owner guid.ID
 	var texts []byte
 	var lastUsed, updated sql.NullTime
-	if err := row.Scan(&reply.ID, &owner, &reply.Title, &reply.Shortcut, &texts, &reply.QueueID, &reply.ItemID, &reply.VariantID,
+	var queueName sql.NullString
+	if err := row.Scan(&reply.ID, &owner, &reply.Title, &reply.Shortcut, &texts, &reply.QueueID, &queueName, &reply.ItemID, &reply.VariantID,
 		&reply.ExternalKey, &reply.UseCount, &lastUsed, &reply.Revision, &reply.CreatedAt, &updated); err != nil {
 		return QuickReply{}, err
 	}
 	if err := json.Unmarshal(texts, &reply.Texts); err != nil {
 		return QuickReply{}, err
 	}
+	reply.QueueName = queueName.String
 	reply.Shared = owner.Zero()
 	reply.Editable = !reply.Shared || caller.admin
 	if lastUsed.Valid {

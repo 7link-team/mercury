@@ -128,7 +128,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
           { label: t("queue"), value: q => q.id ? q.name : t("defaultQueue"), primary: true },
           { label: t("waiting"), value: q => num(q.waiting), numeric: true },
           { label: t("active"), value: q => num(q.active), numeric: true },
-        ], queues) : notice(t("noQueues"))),
+        ], queues) : notice(t("noQueues")), c.queues_truncated ? h("p", { class: "lead" }, t("liveQueuesTruncated")) : null),
         h("div", { class: "block" }, h("h3", {}, t("agents")), agents.length ? table<Agent>(t("agents"), [
           { label: t("agent"), value: agentName, primary: true },
           { label: t("connected"), value: x => status(x.connected, t("yes"), t("no")) },

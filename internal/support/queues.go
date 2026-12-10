@@ -3,8 +3,10 @@ package support
 import (
 	"context"
 	"database/sql"
-	"sevenlink.im/pkg/guid"
+	"encoding/base64"
 	"strings"
+
+	"sevenlink.im/pkg/guid"
 )
 
 type Queue struct {
@@ -12,26 +14,87 @@ type Queue struct {
 	Name string  `json:"name"`
 }
 
-func (s *Service) queues(ctx context.Context, caller actor, after string) ([]Queue, error) {
-	cursor, err := resolveQueueID(ctx, s.db, caller.tenantID, after)
-	if err != nil {
-		return nil, err
+// QueuePage is one page of queues in name order.
+type QueuePage struct {
+	Items []Queue `json:"items"`
+	// NextCursor fetches the next page; absent on the last page.
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
+// QueueListQuery searches and pages a queue list. The platform creates queues
+// by name, so an organization may have tens of thousands: every queue list is
+// a bounded page.
+type QueueListQuery struct {
+	// Query matches queue names that contain it, ignoring case.
+	Query  string `query:"q" maxLength:"100"`
+	Cursor string `query:"cursor" maxLength:"600" doc:"next_cursor of the previous page"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+}
+
+// queueSearch returns the conditions on support_queues AS q for a name search
+// and a page cursor, and the page size. Names are unique per organization
+// (index queue_name on tenant_id, name), so the name alone orders queues
+// stably and a page is a range of that index starting after the cursor. A
+// search reads only the organization's entries of the same index, which hold
+// the name and ID, and stops as soon as the page is full.
+func queueSearch(in QueueListQuery) (string, []any, int, error) {
+	var where string
+	var args []any
+	if query := strings.TrimSpace(in.Query); query != "" {
+		if !singleLine(query, 100) {
+			return "", nil, 0, ErrInvalid
+		}
+		where += ` AND q.name LIKE ? ESCAPE '!'`
+		args = append(args, likePattern(query))
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name FROM support_queues WHERE tenant_id = ? AND id > ?
-		AND (? = 0 OR id = ?) ORDER BY id LIMIT 100`, caller.tenantID, cursor, caller.requesterQueueID, caller.requesterQueueID)
+	if in.Cursor != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
+		if err != nil || !validText(string(decoded), 100) {
+			return "", nil, 0, ErrInvalid
+		}
+		where += ` AND q.name > ?`
+		args = append(args, string(decoded))
+	}
+	limit := in.Limit
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	return where, args, limit, nil
+}
+
+// queueCursor is the next_cursor of a page that ends at the queue named name.
+func queueCursor(name string) string { return base64.RawURLEncoding.EncodeToString([]byte(name)) }
+
+// queues lists the caller's queues in name order. A requester bound to a
+// queue sees only that queue.
+func (s *Service) queues(ctx context.Context, caller actor, in QueueListQuery) (QueuePage, error) {
+	where, args, limit, err := queueSearch(in)
 	if err != nil {
-		return nil, err
+		return QueuePage{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT q.id, q.name FROM support_queues AS q
+		WHERE q.tenant_id = ? AND (? = 0 OR q.id = ?)`+where+` ORDER BY q.name LIMIT ?`,
+		append(append([]any{caller.tenantID, caller.requesterQueueID, caller.requesterQueueID}, args...), limit+1)...)
+	if err != nil {
+		return QueuePage{}, err
 	}
 	defer rows.Close()
-	items := make([]Queue, 0)
+	page := QueuePage{Items: []Queue{}}
 	for rows.Next() {
 		var queue Queue
 		if err := rows.Scan(&queue.ID, &queue.Name); err != nil {
-			return nil, err
+			return QueuePage{}, err
 		}
-		items = append(items, queue)
+		page.Items = append(page.Items, queue)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return QueuePage{}, err
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		page.NextCursor = queueCursor(page.Items[limit-1].Name)
+	}
+	return page, nil
 }
 
 func (s *Service) createQueue(ctx context.Context, caller actor, name string) (Queue, error) {
