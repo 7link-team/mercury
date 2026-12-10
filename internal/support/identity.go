@@ -95,6 +95,9 @@ type SessionInfo struct {
 	Tenant SessionTenant `json:"tenant"`
 	// Operator marks administrators of the platform operator tenant.
 	Operator bool `json:"operator,omitempty"`
+	// Name is an agent's display name, or the login name when none is set,
+	// such as for the {agent_name} placeholder of quick replies. Absent for requesters.
+	Name string `json:"name,omitempty"`
 }
 
 // SessionTenant names the tenant of a session.

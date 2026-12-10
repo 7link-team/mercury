@@ -2,6 +2,7 @@ package support
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -39,6 +40,13 @@ func Register(api huma.API, s *Service) {
 		err := s.db.QueryRowContext(ctx, "SELECT slug, display_name FROM tenants WHERE id = ?", a.tenantID).Scan(&info.Tenant.Slug, &info.Tenant.Name)
 		if err != nil {
 			return info, lookupError(err)
+		}
+		if a.role == "agent" {
+			err = s.db.QueryRowContext(ctx, "SELECT COALESCE(NULLIF(display_name, ''), login_name) FROM staff_accounts WHERE tenant_id = ? AND actor_id = ?",
+				a.tenantID, a.id).Scan(&info.Name)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return info, err
+			}
 		}
 		info.Operator, err = s.isOperator(ctx, a)
 		return info, err

@@ -5,15 +5,15 @@ type Locale = "zh-CN" | "en-US" | "ms-MY";
 const copy = {
   "zh-CN": {
     offer: "要发送你正在浏览的商品吗？", send: "发送", dismiss: "不用了", open: "查看商品",
-    unverified: "顾客提供，未经核实", card: "商品卡片",
+    unverified: "顾客提供，未经核实", card: "商品卡片", verified: "商家已核实", outOfStock: "缺货",
   },
   "en-US": {
     offer: "Send the item you are viewing?", send: "Send", dismiss: "Not now", open: "View item",
-    unverified: "Provided by the customer, not verified", card: "Product card",
+    unverified: "Provided by the customer, not verified", card: "Product card", verified: "Verified by the store", outOfStock: "Out of stock",
   },
   "ms-MY": {
     offer: "Hantar item yang sedang anda lihat?", send: "Hantar", dismiss: "Bukan sekarang", open: "Lihat item",
-    unverified: "Diberikan oleh pelanggan, belum disahkan", card: "Kad produk",
+    unverified: "Diberikan oleh pelanggan, belum disahkan", card: "Kad produk", verified: "Disahkan oleh kedai", outOfStock: "Kehabisan stok",
   },
 } satisfies Record<Locale, Record<string, string>>;
 
@@ -36,7 +36,7 @@ const line = (value: string | null, max: number) => {
 
 /**
  * The product a page opened support for: ?item_title= (required), ?item_id=,
- * ?item_price=, ?item_image=, ?item_url= and up to four ?item_field=Label:Value.
+ * ?item_variant_id=, ?item_price=, ?item_image=, ?item_url= and up to four ?item_field=Label:Value.
  * Only products become cards; other item types stay context only.
  */
 export function launchCard(params: URLSearchParams): Card | undefined {
@@ -53,6 +53,9 @@ export function launchCard(params: URLSearchParams): Card | undefined {
   const id = line(params.get("item_id"), 128), price = line(params.get("item_price"), 32);
   const image = https(params.get("item_image")), url = https(params.get("item_url"));
   if (id) card.id = id;
+  // The variant the page has selected (?item_variant_id=); it needs the product ID.
+  const variant = id && line(params.get("item_variant_id"), 128);
+  if (variant) card.variant_id = variant;
   if (price) card.price = price;
   if (image) card.image = image;
   if (url) card.url = url;
@@ -86,11 +89,18 @@ export function cardView(card: Card, language: string, unverified: boolean) {
   const title = document.createElement("strong");
   title.textContent = card.title;
   body.append(title);
-  if (card.price) {
-    const price = document.createElement("span");
-    price.className = "product-card-price";
-    price.textContent = card.price;
-    body.append(price);
+  if (card.price || card.available === false) {
+    const line = document.createElement("span");
+    line.className = "product-card-line";
+    if (card.price) {
+      const price = document.createElement("span");
+      price.className = "product-card-price";
+      price.textContent = card.price;
+      line.append(price);
+    }
+    // Stock is shown in words, never by colour alone.
+    if (card.available === false) line.append(stockBadge(text.outOfStock));
+    body.append(line);
   }
   if (card.fields?.length) {
     const list = document.createElement("dl");
@@ -112,7 +122,12 @@ export function cardView(card: Card, language: string, unverified: boolean) {
     open.textContent = text.open;
     body.append(open);
   }
-  if (unverified) {
+  if (card.source === "catalog") {
+    const note = document.createElement("small");
+    note.className = "product-card-verified";
+    note.textContent = text.verified;
+    body.append(note);
+  } else if (unverified) {
     const note = document.createElement("small");
     note.className = "product-card-note";
     note.textContent = text.unverified;
@@ -120,6 +135,14 @@ export function cardView(card: Card, language: string, unverified: boolean) {
   }
   box.append(body);
   return box;
+}
+
+/** "Out of stock" as a labelled badge. */
+export function stockBadge(label: string) {
+  const badge = document.createElement("span");
+  badge.className = "stock-badge";
+  badge.textContent = label;
+  return badge;
 }
 
 /** The prompt above the composer: a preview of the card with Send and Not now. */

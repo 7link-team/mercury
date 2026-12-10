@@ -571,3 +571,49 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
   .qr-confirm { height: auto; margin: auto 0 0; border-radius: 22px 22px 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .bubble-action { transition: none; } }
+
+/* Product catalog: stock and verification on cards, the agent's product picker, variant chips, the customer's variant picker. */
+.product-card-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.product-card-verified, .bubble.own .product-card .product-card-verified { font-size: 12px; font-weight: 700; color: var(--ok); opacity: 1; }
+.stock-badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--warn-line); border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.cat-picker { width: min(460px, calc(100% - 24px)); height: min(560px, 70dvh); max-height: min(560px, 70dvh); }
+.cat-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.cat-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: 10px; padding: 2px; }
+.cat-section { display: grid; gap: 4px; }
+.cat-section h3 { margin: 4px 8px 0; font-size: 13px; font-weight: 700; color: var(--muted); }
+.cat-list { gap: 2px; }
+.cat-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 10px; border-radius: 14px; background: transparent; color: var(--ink); font-weight: 400; text-align: start; }
+.cat-item:hover { background: var(--soft); }
+.cat-item img { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--soft); }
+.cat-item-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.cat-item-body strong { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+.cat-item-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; }
+.cat-item-meta small { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.cat-item-action { flex: none; max-width: 40%; color: var(--link); font-size: 13px; font-weight: 700; text-align: end; }
+.cat-more { justify-self: stretch; }
+.cat-send { width: 100%; white-space: normal; }
+.variant-chooser { display: grid; gap: 14px; }
+.variant-head { display: flex; gap: 12px; align-items: flex-start; }
+.variant-head img { flex: none; width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--soft); }
+.variant-summary { display: grid; gap: 3px; min-width: 0; }
+.variant-summary strong { overflow-wrap: anywhere; line-height: 1.35; }
+.variant-state { min-height: 1.4em; }
+.variant-option { display: grid; gap: 6px; }
+.variant-label { font-size: 14px; font-weight: 600; }
+.variant-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.variant-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-solid); color: var(--ink); font-weight: 600; text-align: start; overflow-wrap: anywhere; }
+.variant-chip:hover { background: var(--soft); }
+.variant-chip[aria-checked=true] { border-color: var(--focus); background: var(--tint); box-shadow: inset 0 0 0 1px var(--focus); }
+.variant-chip[data-out] > span:first-child { color: var(--muted); text-decoration: line-through; }
+.variant-chip[data-out] { border-style: dashed; }
+.variant-dialog { width: min(480px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 22px; overflow-y: auto; }
+.variant-dialog h2 { margin: 0 0 14px; font-size: 18px; }
+.variant-dialog form { margin: 0; }
+.variant-dialog .dialog-actions { margin-top: 18px; flex-wrap: wrap; }
+.variant-dialog .dialog-actions button { white-space: normal; }
+@media (max-width: 690px) {
+  .cat-picker { width: auto; height: 78dvh; max-height: 78dvh; }
+  .variant-dialog { width: 100%; max-width: 100%; margin: auto 0 0; max-height: 88dvh; border-radius: 22px 22px 0 0; padding: 18px 16px max(18px, env(safe-area-inset-bottom)); }
+  .variant-dialog .dialog-actions button { flex: 1 1 auto; }
+}
+@media (forced-colors: active) { .variant-chip[aria-checked=true] { outline: 2px solid Highlight; } }

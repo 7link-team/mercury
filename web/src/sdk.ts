@@ -203,6 +203,8 @@ export interface SessionInfo {
   actor_id: string; role: string; admin: boolean; queue_id?: string; tenant: { slug: string; name: string };
   /** Present and true for administrators of the deployment's operator tenant. */
   operator?: boolean;
+  /** An agent's display name (or login name); absent for requesters and on older servers. */
+  name?: string;
 }
 export interface ConsoleCount { at: string; count: number }
 export interface ConsoleLive {

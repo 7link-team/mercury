@@ -122,6 +122,8 @@ interface Options {
   /** Whether the agent may write in the open conversation now. */
   canWrite(): boolean;
   organizationName(): string;
+  /** The signed-in agent's display name, for {agent_name}. */
+  agentName(): string;
   /** Opens the Knowledge view (the caller then selects the Quick replies tab). */
   showKnowledge(): void;
   /** On phones, shows the editor screen after a reply is opened. */
@@ -412,6 +414,7 @@ export function initQuickReplies(options: Options) {
     const body = insertedText(quickReplyText(reply, context?.locale || language.value), {
       customer_name: context?.requester?.name || conversation.requester?.name,
       product_title: product,
+      agent_name: options.agentName(),
       organization_name: options.organizationName(),
     });
     let [start, end] = mode === "slash" ? [0, text.value.length] : selection;

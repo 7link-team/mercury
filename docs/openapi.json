@@ -3252,6 +3252,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "operator": {
             "type": "boolean"
           },

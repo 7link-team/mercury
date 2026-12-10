@@ -101,12 +101,18 @@ func TestStaffMySQL(t *testing.T) {
 	}
 	var identity support.SessionInfo
 	check("GET", "/v1/session", owner.Token, nil, 200, &identity)
-	if !identity.Admin {
-		t.Fatal("administrator capability missing")
+	if !identity.Admin || identity.Name != "owner" {
+		t.Fatalf("administrator capability or name missing: %+v", identity)
 	}
+	identity = support.SessionInfo{}
 	check("GET", "/v1/session", first.Token, nil, 200, &identity)
-	if identity.Admin {
-		t.Fatal("invite granted administrative capability")
+	if identity.Admin || identity.Name != "member" {
+		t.Fatalf("invite granted administrative capability or lost the name: %+v", identity)
+	}
+	var guestSession support.SessionInfo
+	check("GET", "/v1/session", guest.Token, nil, 200, &guestSession)
+	if guestSession.Name != "" {
+		t.Fatalf("requesters have no agent name: %+v", guestSession)
 	}
 	var team []support.StaffMember
 	check("GET", "/v1/staff", owner.Token, nil, 200, &team)

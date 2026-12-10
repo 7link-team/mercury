@@ -24,8 +24,7 @@ Included:
 
 Excluded:
 
-- The workbench interface. Another change is redesigning `web/index.html`, `web/src/main.ts` and `web/src/style.css`; the planned interface is described under [Planned interface](#planned-interface) and will be built there.
-- Reading `?item_variant_id=` and `?item_variant=` from the visitor page link. The link parameters are read in `web/src/main.ts`, which the redesign owns. Until then the variant reaches the server through the SDK (`pageContext({ item: { variant_id, variant } })`) or any client that sends `context.item`.
+- Any client besides the Web workbench. The Web workbench interface is described under [Interface](#interface).
 - Android and iOS SDKs. They gain the variant fields and quick-reply calls in a follow-up.
 - AI suggestions or learning from use counts, product cards for variants, a product catalogue, import or export files, folders or tags, sharing a personal reply (an administrator creates a shared copy instead), attachments in replies.
 
@@ -121,13 +120,14 @@ The response of `PATCH` and of `use` is the reply. `DELETE` returns `{"completed
 
 Texts may hold `{customer_name}`, `{agent_name}`, `{product_title}` and `{organization_name}`. The server stores them as written and only checks that every brace belongs to one of these four. The client replaces them when the agent inserts the reply into the composer, from what it already shows: the requester's name in the visitor panel, the agent's own display name, the context item title, and the organization name from `GET /v1/session`. A placeholder without a value stays in the text, so the agent sees it and edits it before sending. The Web SDK's `fillQuickReply(text, values)` does this; `quickReplyText(reply, locale)` picks the text for the conversation language, then English, then the first language that is set.
 
-## Planned interface
+## Interface
 
-Built with the workbench redesign (not in this change; no Figma frames exist yet):
+Built in the Web workbench (`web/src/quick-replies.ts`; no Figma frames exist):
 
-- **Composer.** A lightning button next to the attachment button and typing `/` at the start of the composer open a panel of replies ranked for the open conversation (`GET /v1/quick-replies?conversation_id=…`). Typing after `/` filters by shortcut, title and text (`q`). Arrow keys move, Enter inserts, Escape closes. Each row shows the title, the shortcut, a level badge (Variant, Product, Queue, All), and "Mine" for personal replies. Inserting fills the placeholders, puts the text at the cursor (it never sends by itself), and calls `use`.
-- **Knowledge rail.** A Quick replies tab under Knowledge lists all visible replies with the owner filter (All, Mine, Shared), search, and create, edit and delete for the replies marked `editable`. Synced replies show "Managed by the platform" and a note that edits are replaced by the next sync.
-- **Sent messages.** "Save as quick reply" on the agent's own sent messages opens the create form with the text pre-filled. Agents save a personal reply; administrators can also choose Shared.
+- **Composer.** The lightning button in the composer tools, or `/` at the start of an empty message, opens a picker of the replies ranked for the open conversation (`GET /v1/quick-replies?conversation_id=…&limit=100`). It is a popover above the composer on wide screens and a bottom sheet on phones, and is offered only to the agent assigned to an open chat conversation. Typing (after `/`, or in the picker's search field) filters by title, shortcut and text; when the first page was not everything, the filter is sent to the server as `q` after 200 ms. Arrow keys move, Enter inserts, Escape closes and returns focus to the message box. Each row shows the title, the level badge (This variant, This product, the queue name, General), Personal for the agent's own replies, the shortcut and a two-line preview. Loading, an error with Try again, no replies (with Manage quick replies for administrators) and no match are shown in the picker.
+- **Inserting.** The text for the conversation language (`quickReplyText`) has its placeholders filled: `{customer_name}` from the conversation context or requester, `{agent_name}` from `name` of `GET /v1/session` (the agent's display name, or login name when none is set), `{product_title}` from the context item when it is a product, and `{organization_name}` from the session's organization. A placeholder without a value is removed. The text goes in at the cursor (or replaces the `/query`); it is never sent by itself, and inserting is refused when the message would exceed 4,000 characters. `use` is called for each inserted reply once the message is sent.
+- **Knowledge view.** A Quick replies tab beside Articles lists the visible replies with the owner filter (All, Personal, Shared), search and Load more, and creates, edits and deletes replies marked `editable` (delete asks for confirmation). Synced replies say that the next sync replaces edits; agents see shared replies read-only. A stale revision (409) loads the latest version and asks the agent to make the change again.
+- **Sent messages.** "Save as quick reply" on the agent's own text messages opens a form with the text, its language and the scopes the conversation offers (whole organization, this queue, this product, this variant). Agents save personal replies; administrators can also share.
 
 ## Review dimensions
 

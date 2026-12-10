@@ -161,6 +161,7 @@
             <button id="attachment-record" class="icon-button ghost" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="sr-only"></span></button>
           </span>
             <button id="qr-open" class="icon-button ghost" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="qr-picker" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span class="sr-only"></span></button>
+            <button id="cat-open" class="icon-button ghost" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="cat-picker" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><span class="sr-only"></span></button>
           </span>
           <textarea id="text" name="text" rows="1" maxlength="4000" placeholder="输入消息" required aria-describedby="composer-hint"></textarea>
           <button id="composer-send" class="icon-button" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span class="sr-only">发送</span></button>
@@ -171,6 +172,7 @@
             <ul id="qr-list" class="qr-list" role="listbox" aria-labelledby="qr-picker-title"></ul>
             <div id="qr-picker-state" class="qr-picker-state" role="status"></div>
           </div>
+          <div id="cat-picker" class="qr-picker cat-picker" role="dialog" aria-labelledby="cat-title" hidden></div>
           <div class="attachment-draft">
             <p id="attachment-status" role="status" aria-live="polite"></p>
             <button id="attachment-send" type="button" hidden></button>

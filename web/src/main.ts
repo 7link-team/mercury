@@ -12,8 +12,9 @@ import { initKnowledge } from "./knowledge";
 import { initQuickReplies } from "./quick-replies";
 import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
-import { APIError, SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
-import { cardOffer, cardView, launchCard } from "./cards";
+import { APIError, SupportClient, pageContext, type Card, type CatalogProduct, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
+import { cardCopy, cardOffer, cardView, launchCard } from "./cards";
+import { chooseVariant, initProductPicker, initialSelection, variantCard } from "./catalog";
 import { VisitorPanel } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
@@ -37,6 +38,10 @@ let syncClient: SupportClient | undefined;
 let pending = false;
 let createDraft: { subject: string; key: string; queue: string } | undefined;
 let sendDraft: { id: string; body: string; key: string } | undefined;
+/** The signed-in agent's display name, for quick replies. */
+let agentName = "";
+/** Whether the server has the platform's product catalog. */
+let catalogEnabled = false;
 
 const error = element("error");
 const status = element("status");
@@ -392,6 +397,7 @@ function launchItem(): ContextItem | undefined {
     type: type === "product" || type === "order" || type === "service" || type === "other" ? type : undefined,
     id: launch.get("item_id") ?? undefined, title: launch.get("item_title") ?? undefined,
     url: launch.get("item_url") ?? undefined, price: launch.get("item_price") ?? undefined,
+    variant_id: launch.get("item_variant_id") ?? undefined, variant: launch.get("item_variant") ?? undefined,
   };
   return Object.values(item).some(Boolean) ? item : undefined;
 }
@@ -428,10 +434,14 @@ function renderCardOffer(canWrite: boolean) {
   cardOfferBox.hidden = false;
   cardOfferBox.replaceChildren(cardOffer(launchedCard, language.value, async () => {
     if (!client) return;
-    const requestKey = cardKeys.get(room.id) ?? crypto.randomUUID();
-    cardKeys.set(room.id, requestKey);
     try {
-      await client.sendCard(room.id, launchedCard, requestKey);
+      const card = await offeredCard(client, room.id, launchedCard);
+      if (!card || !client) return;
+      // One key per conversation and variant, so a retry of the same card is not sent twice.
+      const attempt = room.id + "|" + (card.variant_id ?? "");
+      const requestKey = cardKeys.get(attempt) ?? crypto.randomUUID();
+      cardKeys.set(attempt, requestKey);
+      await client.sendCard(room.id, card, requestKey);
       cardDone(room.id);
       await sync();
     } catch (error) { showError(error); }
@@ -439,6 +449,28 @@ function renderCardOffer(canWrite: boolean) {
     cardDone(room.id);
     renderRoom();
   }));
+}
+
+/**
+ * The card to send for the page's product. Without the catalog, the page's card
+ * as it is. With it, a product with variants goes with the page's variant when
+ * that is complete; otherwise the customer chooses one first (undefined when
+ * they cancel). A product the catalog does not know goes without a variant.
+ */
+async function offeredCard(active: SupportClient, room: string, card: Card): Promise<Card | undefined> {
+  if (!catalogEnabled || !card.id) return card;
+  let product: CatalogProduct;
+  try {
+    product = await active.catalogProduct(card.id, room);
+  } catch (cause) {
+    if (cause instanceof APIError && cause.status === 404) return { ...card, variant_id: undefined };
+    throw cause;
+  }
+  if (!product.variants.length) return { ...card, variant_id: undefined };
+  const selected = product.variants.find((variant) => variant.id === card.variant_id);
+  if (selected) return variantCard(card, product, selected);
+  const chosen = await chooseVariant(product, language.value, initialSelection(product, "", launch.get("item_variant") ?? ""), cardCopy(language.value).send);
+  return chosen && variantCard(card, product, chosen);
 }
 
 function requesterLabel(room?: Pick<InboxItem, "requester">) {
@@ -467,6 +499,7 @@ function renderRoom() {
   if (kbToggle.hidden && !kbPanel.hidden) knowledgePanel(false, false);
   knowledgeSide.render();
   quickReplies.render();
+  productPicker.render();
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
   renderCardOffer(canWrite && current?.channel !== "email");
@@ -683,8 +716,14 @@ const quickReplies = initQuickReplies({
   conversation: () => agent ? current : undefined,
   canWrite: () => !!current && !current.closed_at && current.agent_id === actorID && current.channel !== "email",
   organizationName: () => tenantName.dataset.name ?? "",
+  agentName: () => agentName,
   showKnowledge: () => workspace.show("knowledge"),
   showDetail: () => workspace.showDetail(),
+});
+const productPicker = initProductPicker({
+  language,
+  conversation: () => agent && current && !current.closed_at && current.agent_id === actorID && current.channel !== "email" ? current : undefined,
+  sent: () => void sync(),
 });
 const routingUI = initRouting();
 
@@ -722,6 +761,9 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   knowledgeSide.setClient(isAgent ? selectedClient : undefined);
   knowledgeView.setClient(isAgent ? selectedClient : undefined, admin);
   quickReplies.setClient(isAgent ? selectedClient : undefined, isAgent, admin);
+  productPicker.setClient();
+  agentName = "";
+  catalogEnabled = false;
   knowledgePanel(false, false);
   queueUI.setClient(selectedClient, isAgent, admin, boundQueue);
   platformContact.hidden = true;
@@ -734,16 +776,20 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
     tenantName.dataset.name = info.tenant.name;
     tenantName.dataset.slug = info.tenant.slug;
     tenantName.hidden = false;
+    agentName = info.name ?? "";
   }, () => undefined);
-  if (isAgent) {
-    void selectedClient.capabilities().then((features) => {
-      if (client !== selectedClient) return;
+  void selectedClient.capabilities().then((features) => {
+    if (client !== selectedClient) return;
+    catalogEnabled = features.catalog === true;
+    productPicker.setClient(isAgent ? selectedClient : undefined, catalogEnabled);
+    renderRoom();
+    if (isAgent) {
       platformContact.dataset.name = features.platform_name ?? "";
       platformContact.textContent = features.platform_name
         ? labelFor("contactParent").replace("{name}", features.platform_name) : labelFor("platformContact");
       platformContact.hidden = !features.platform_support;
-    }, () => undefined);
-  }
+    }
+  }, () => undefined);
   routingUI.setClient(isAgent ? selectedClient : undefined, admin);
   callPanel.setClient(selectedClient);
   void attachments.connect(selectedClient);
@@ -931,6 +977,9 @@ element("logout").onclick = () => {
   knowledgeSide.setClient();
   knowledgeView.setClient();
   quickReplies.setClient();
+  productPicker.setClient();
+  agentName = "";
+  catalogEnabled = false;
   knowledgePanel(false, false);
   queueUI.setClient();
   routingUI.setClient();

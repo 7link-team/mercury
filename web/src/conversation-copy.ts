@@ -100,6 +100,9 @@ const labels = {
   rateLimited: ["操作过于频繁，请稍后重试。", "Too many requests. Try again shortly.", "Terlalu banyak permintaan. Cuba lagi sebentar nanti."],
   serviceUnavailable: ["客服服务暂时不可用，请稍后重试。", "Support is temporarily unavailable. Try again shortly.", "Khidmat pelanggan tidak tersedia buat sementara waktu. Cuba lagi sebentar nanti."],
   requestFailed: ["操作失败，请重试。", "The request failed. Try again.", "Permintaan gagal. Cuba lagi."],
+  catalogUnavailable: ["商品目录暂时无法访问，请稍后再试", "The product catalog is unavailable. Try again shortly.", "Katalog produk tidak tersedia. Cuba sebentar lagi."],
+  variantRequired: ["这个商品有多个规格，请先选择", "This product has variants. Choose one first.", "Produk ini mempunyai varian. Pilih satu dahulu."],
+  unknownVariant: ["这个规格已不存在，请重新选择", "This variant no longer exists. Choose again.", "Varian ini tidak lagi wujud. Pilih sekali lagi."],
 };
 
 export type ConversationLabel = keyof typeof labels;
@@ -121,6 +124,12 @@ const httpErrorLabels: Partial<Record<number, ConversationLabel>> = {
 };
 
 export function conversationErrorLabel(cause: unknown): ConversationLabel | undefined {
-  if (cause instanceof APIError) return httpErrorLabels[cause.status] ?? "requestFailed";
+  if (cause instanceof APIError) {
+    // The catalog answers with stable codes as the detail.
+    if (cause.message === "catalog_unavailable") return "catalogUnavailable";
+    if (cause.message === "variant_required") return "variantRequired";
+    if (cause.message === "unknown_variant") return "unknownVariant";
+    return httpErrorLabels[cause.status] ?? "requestFailed";
+  }
   if (cause instanceof TypeError) return "requestFailed";
 }

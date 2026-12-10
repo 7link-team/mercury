@@ -26,7 +26,7 @@ Included:
 
 Excluded:
 
-- The workbench and visitor page interface. Another change is redesigning `web/index.html`, `web/src/main.ts` and `web/src/style.css`; the planned interface is under [Planned interface](#planned-interface).
+- Clients besides the Web workbench and visitor page; their interface is under [Interface](#interface).
 - Android and iOS SDKs (follow-up).
 - Signing-key rotation and a console view of the key. The table can hold retired keys (`active` NULL) and the JWKS publishes every stored key, so rotation can be added without a schema change.
 - Checking stock or price at send time for requester cards (they stay unverified), prices as numbers, currencies, carts or orders.
@@ -101,13 +101,14 @@ GET /v1/platform/jwks.json
 
 Error details are stable codes where clients must react: `catalog_unavailable` (503), `variant_required` (400), `unknown_variant` (400).
 
-## Planned interface
+## Interface
 
-Built with the workbench redesign (not in this change; no Figma frames exist yet):
+Built in the Web workbench and visitor page (`web/src/catalog.ts`, `web/src/cards.ts`, `web/src/main.ts`; no Figma frames exist):
 
-- **Agent product search sheet.** A Products button in the composer toolbar opens a sheet (shown only when `capabilities.catalog`). A search field (debounced, `q`) lists products with image, title and price; "Load more" uses `next_cursor`. Choosing a product shows its options as chips grouped by option name; chips of values with no available variant in the current selection are shown with an "Out of stock" mark but stay selectable. When every option has a value the matching variant's price and image show, and Send posts `catalog-cards`. Send stays disabled until a variant is chosen for a product with variants.
-- **Customer variant picker.** Before "Send the item you are viewing?", the visitor page checks the page's selection. If complete it sends at once; otherwise it fetches the product for the conversation and shows the same chips; Send is enabled when a variant is chosen.
-- **Cards.** Catalog cards show a "Verified by the store" badge; client cards keep "Provided by the customer, not verified". `available: false` shows "Out of stock" on the card.
+- **Agent product picker.** A Products (bag) button in the composer tools, shown when `capabilities.catalog` is true to the agent assigned to an open chat conversation. It opens a popover above the composer on wide screens and a bottom sheet on phones. A search field (300 ms debounce, Enter searches at once) lists products with image, title, price and ID; "Load more" uses `next_cursor`. Without a query, the conversation's context product (an item of type `product` or none, with an ID the catalog knows) is listed first under "Product in this conversation". A product without variants is sent when its row is chosen (the row says Send); a product with variants opens its variants (the row says Choose variant), fetched fresh with `conversation_id`. Loading, no products, and failures (`catalog_unavailable` and others) with Try again are shown in the picker. Escape and Close return focus to the button.
+- **Variant chips.** One radio group per option (arrow keys, Home and End move and choose; one tab stop per group). A value with no variant in stock for the other chosen values is marked "Out of stock" in words and struck through, and stays selectable, since an out-of-stock variant can be sent. Choosing a value that no variant combines with the other choices keeps it and drops the conflicting choices. When every option has a value, the variant's price and image replace the product's and its stock is shown. Send stays disabled until a variant is chosen. Each send attempt keeps its request key until it succeeds or the product or variant changes, so a retry cannot send twice. `variant_required` and `unknown_variant` reload the product and show the message above Send.
+- **Customer variant picker.** The visitor page reads `?item_variant_id=` and `?item_variant=` with the other `item_*` parameters and sends them as `context.item.variant_id` and `variant`. On "Send the item you are viewing?" with the catalog on and an item ID, it fetches the product for the conversation: a known `item_variant_id` is sent at once; a product without variants is sent without one; otherwise a dialog (bottom sheet on phones) shows the same chips, preselected from `item_variant` text such as "Colour: Black / Size: L", and sends the chosen variant (Cancel sends nothing). The card takes the variant's price, image and link and its option values as fields. A product the catalog does not know (404) is sent as the page describes it, without a variant. With the catalog off, the page's card is sent as before.
+- **Cards.** Catalog cards show "Verified by the store"; client cards still show "Provided by the customer, not verified" to agents. `available: false` shows an "Out of stock" badge next to the price, in both views.
 
 ### Planned copy
 
