@@ -15,7 +15,8 @@ import (
 // archive.retention_months (default 24), with every row and stored object
 // that belongs to them, and clears visitor IP addresses after
 // archive.client_ip_days (default 90). Each is off while its setting is 0. Conversations with a ticket that is
-// not resolved are kept until it is. See docs/message-storage.md.
+// not resolved are kept until it is. See docs/message-storage.md. Every round
+// also deletes sessions a day after they expire, and expired hand-off codes.
 
 const (
 	retentionPeriod      = 10 * time.Minute
@@ -52,6 +53,9 @@ func (s *Service) RetentionRound(ctx context.Context, logger *slog.Logger) (int,
 	}
 	defer release()
 
+	if err := s.purgeExpiredSessions(ctx); err != nil {
+		logger.Warn("deleting expired sessions failed", "error", err)
+	}
 	policy := s.archivePolicy()
 	if policy.ClientIPDays > 0 {
 		if err := s.clearClientIPs(ctx, policy.ClientIPDays); err != nil {
@@ -87,13 +91,47 @@ func (s *Service) RetentionRound(ctx context.Context, logger *slog.Logger) (int,
 	return deleted, roundErr
 }
 
+// Expired sessions and hand-off codes are deleted oldest first, one batch per
+// statement. A session's presence, push devices and hand-off codes go with it
+// (the foreign keys cascade). Sessions stay a day past expiry, so a request
+// that authenticated just before expiry never finds its session row gone.
+var expiredSessionStatements = []string{
+	`DELETE FROM session_handoffs WHERE expires_at < UTC_TIMESTAMP(6) ORDER BY expires_at LIMIT ?`,
+	`DELETE FROM chat_sessions WHERE expires_at < CURRENT_TIMESTAMP - INTERVAL 1 DAY ORDER BY expires_at LIMIT ?`,
+}
+
+// purgeExpiredSessions deletes up to 20 batches of each per round, so a
+// backlog drains over several rounds without holding locks for long.
+func (s *Service) purgeExpiredSessions(ctx context.Context) error {
+	var failures error
+	for _, statement := range expiredSessionStatements {
+		for range 20 {
+			result, err := s.db.ExecContext(ctx, statement, deletionBatch)
+			if err != nil {
+				failures = errors.Join(failures, err)
+				break
+			}
+			if changed, _ := result.RowsAffected(); changed < deletionBatch {
+				break
+			}
+		}
+	}
+	return failures
+}
+
+// clearClientIPsStatement reads only rows that still hold an address:
+// conversation_context_ip is (client_ip_held, created_at), and a cleared row
+// leaves the client_ip_held = 1 range, so a round with nothing to clear reads
+// no rows.
+const clearClientIPsStatement = `UPDATE conversation_contexts SET client_ip = NULL
+	WHERE client_ip_held = 1 AND created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY
+	ORDER BY created_at LIMIT ?`
+
 // clearClientIPs removes visitor IP addresses older than days, in batches
 // small enough to keep row locks short.
 func (s *Service) clearClientIPs(ctx context.Context, days int) error {
 	for range 20 {
-		result, err := s.db.ExecContext(ctx, `UPDATE conversation_contexts SET client_ip = NULL
-			WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY AND client_ip IS NOT NULL
-			ORDER BY created_at LIMIT ?`, days, deletionBatch)
+		result, err := s.db.ExecContext(ctx, clearClientIPsStatement, days, deletionBatch)
 		if err != nil {
 			return err
 		}
@@ -104,19 +142,25 @@ func (s *Service) clearClientIPs(ctx context.Context, days int) error {
 	return nil
 }
 
+// retentionCandidatesQuery selects expired conversations oldest first.
+// conversation_waiting starts with closed_at: an index range. Conversations
+// held by an open ticket or a live call are left out here so they never block
+// the ones behind them. NO_SEMIJOIN keeps each NOT EXISTS a lookup in
+// ticket_conversation and call_active per candidate; as an anti-join MySQL
+// may instead materialize every ticket on each round.
+const retentionCandidatesQuery = `SELECT /*+ INDEX(c conversation_waiting) */ c.tenant_id, c.id
+	FROM conversations AS c
+	WHERE c.closed_at >= '1970-01-01 00:00:01' AND c.closed_at < UTC_TIMESTAMP(6) - INTERVAL ? MONTH
+	AND NOT EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM support_tickets AS t
+		WHERE t.tenant_id = c.tenant_id AND t.conversation_id = c.id AND t.status <> 'resolved')
+	AND NOT EXISTS (SELECT /*+ NO_SEMIJOIN() */ 1 FROM calls AS k WHERE k.tenant_id = c.tenant_id AND k.active_conversation = c.id)
+	ORDER BY c.closed_at LIMIT ?`
+
 // purgeExpired deletes expired conversations one transaction at a time.
 func (s *Service) purgeExpired(ctx context.Context, months int, logger *slog.Logger) (int, error) {
-	// conversation_waiting starts with closed_at: an index range, oldest first.
-	// Conversations held by an open ticket or a live call are left out here so
-	// they never block the ones behind them.
 	type candidate struct{ tenant, id guid.ID }
 	var due []candidate
-	err := eachRow(ctx, s.db, `SELECT /*+ INDEX(c conversation_waiting) */ c.tenant_id, c.id
-		FROM conversations AS c
-		WHERE c.closed_at >= '1970-01-01 00:00:01' AND c.closed_at < UTC_TIMESTAMP(6) - INTERVAL ? MONTH
-		AND NOT EXISTS (SELECT 1 FROM support_tickets AS t WHERE t.tenant_id = c.tenant_id AND t.conversation_id = c.id AND t.status <> 'resolved')
-		AND NOT EXISTS (SELECT 1 FROM calls AS k WHERE k.tenant_id = c.tenant_id AND k.active_conversation = c.id)
-		ORDER BY c.closed_at LIMIT ?`, []any{months, retentionBatch}, func(rows *sql.Rows) error {
+	err := eachRow(ctx, s.db, retentionCandidatesQuery, []any{months, retentionBatch}, func(rows *sql.Rows) error {
 		var item candidate
 		if err := rows.Scan(&item.tenant, &item.id); err != nil {
 			return err

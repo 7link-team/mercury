@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/settings"
@@ -277,13 +278,17 @@ func (s *Service) consoleChildren(ctx context.Context, caller actor, query strin
 	if strings.ContainsAny(query, "%_\\") {
 		return nil, ErrInvalid
 	}
+	children := []ChildTenant{}
+	pattern, ok := slugPrefix(query)
+	if !ok {
+		return children, nil
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT slug, display_name, COALESCE(kind, '') FROM tenants
-		WHERE parent_id = ? AND slug LIKE ? ORDER BY slug LIMIT 100`, caller.tenantID, strings.ToLower(query)+"%")
+		WHERE parent_id = ? AND slug LIKE ? ORDER BY slug LIMIT 100`, caller.tenantID, pattern)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	children := []ChildTenant{}
 	for rows.Next() {
 		var child ChildTenant
 		if err := rows.Scan(&child.Slug, &child.Name, &child.Kind); err != nil {
@@ -292,6 +297,18 @@ func (s *Service) consoleChildren(ctx context.Context, caller actor, query strin
 		children = append(children, child)
 	}
 	return children, rows.Err()
+}
+
+// slugPrefix returns the LIKE pattern for slugs that start with query. Slugs
+// are ASCII, so other text matches none; it reports false then, because MySQL
+// refuses to compare such text with the slug column (error 3988).
+func slugPrefix(query string) (string, bool) {
+	for i := 0; i < len(query); i++ {
+		if query[i] >= utf8.RuneSelf {
+			return "", false
+		}
+	}
+	return strings.ToLower(query) + "%", true
 }
 
 func (s *Service) liveDashboard(ctx context.Context, caller actor, slug string) (LiveDashboard, error) {
@@ -635,29 +652,31 @@ func (s *Service) platformOverview(ctx context.Context, caller actor, query stri
 		FROM conversations WHERE closed_at IS NULL`).Scan(&overview.Totals.Tenants, &overview.Totals.Waiting, &overview.Totals.Active); err != nil {
 		return PlatformOverview{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.slug, t.display_name,
-		COUNT(CASE WHEN c.id IS NOT NULL AND c.agent_id IS NULL THEN 1 END) AS waiting, COUNT(c.agent_id) AS active
-		FROM tenants AS t LEFT JOIN conversations AS c ON c.tenant_id = t.id AND c.closed_at IS NULL
-		WHERE t.slug LIKE ? GROUP BY t.id, t.slug, t.display_name
-		ORDER BY COUNT(c.id) DESC, t.slug LIMIT ?`, strings.ToLower(query)+"%", overviewCandidateRows)
-	if err != nil {
-		return PlatformOverview{}, err
-	}
 	var ids []guid.ID
 	tenants := map[guid.ID]*OverviewTenant{}
-	for rows.Next() {
-		var id guid.ID
-		var tenant OverviewTenant
-		if err := rows.Scan(&id, &tenant.Slug, &tenant.Name, &tenant.Waiting, &tenant.Active); err != nil {
-			rows.Close()
+	if pattern, ok := slugPrefix(query); ok {
+		rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.slug, t.display_name,
+			COUNT(CASE WHEN c.id IS NOT NULL AND c.agent_id IS NULL THEN 1 END) AS waiting, COUNT(c.agent_id) AS active
+			FROM tenants AS t LEFT JOIN conversations AS c ON c.tenant_id = t.id AND c.closed_at IS NULL
+			WHERE t.slug LIKE ? GROUP BY t.id, t.slug, t.display_name
+			ORDER BY COUNT(c.id) DESC, t.slug LIMIT ?`, pattern, overviewCandidateRows)
+		if err != nil {
 			return PlatformOverview{}, err
 		}
-		ids = append(ids, id)
-		tenants[id] = &tenant
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return PlatformOverview{}, err
+		for rows.Next() {
+			var id guid.ID
+			var tenant OverviewTenant
+			if err := rows.Scan(&id, &tenant.Slug, &tenant.Name, &tenant.Waiting, &tenant.Active); err != nil {
+				rows.Close()
+				return PlatformOverview{}, err
+			}
+			ids = append(ids, id)
+			tenants[id] = &tenant
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return PlatformOverview{}, err
+		}
 	}
 
 	var group sync.WaitGroup

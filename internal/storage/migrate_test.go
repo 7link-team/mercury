@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
 )
 
 func TestOpenRejectsInvalidMySQLCAConfiguration(t *testing.T) {
@@ -145,6 +147,101 @@ func TestMigrateMySQL(t *testing.T) {
 	if tableCount != 1 {
 		t.Fatalf("found %d tenants tables, want 1", tableCount)
 	}
+}
+
+// TestMigrationLockWaitMySQL holds a table open in a transaction while a
+// migration alters it. Normal queries must not wait behind the pending ALTER
+// for as long as the transaction lasts, and the ALTER must still complete.
+func TestMigrationLockWaitMySQL(t *testing.T) {
+	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("IM_TEST_MYSQL_DSN is unset")
+	}
+	wait, pause, attempts := migrationLockWait, migrationLockPause, migrationLockAttempts
+	t.Cleanup(func() { migrationLockWait, migrationLockPause, migrationLockAttempts = wait, pause, attempts })
+	migrationLockWait, migrationLockPause, migrationLockAttempts = time.Second, 100*time.Millisecond, 50
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+
+	migration, err := openMigration(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer migration.Close()
+	plain, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	var timeout int
+	if err := migration.QueryRowContext(ctx, "SELECT @@SESSION.lock_wait_timeout").Scan(&timeout); err != nil || timeout != 1 {
+		t.Fatalf("migration lock_wait_timeout = %d, %v", timeout, err)
+	}
+	table := fmt.Sprintf("lock_wait_probe_%d", time.Now().UnixNano())
+	if _, err := plain.ExecContext(ctx, "CREATE TABLE "+table+" (id INT PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if _, err := plain.ExecContext(context.Background(), "DROP TABLE IF EXISTS "+table); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	hold := func() *sql.Tx {
+		t.Helper()
+		tx, err := plain.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, "SELECT COUNT(*) FROM "+table); err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+
+	t.Run("reads pass while the ALTER retries, and the ALTER completes", func(t *testing.T) {
+		holder := hold()
+		defer holder.Rollback()
+		altered := make(chan error, 1)
+		go func() {
+			_, err := migration.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN extra INT NULL")
+			altered <- err
+		}()
+		time.Sleep(300 * time.Millisecond) // the ALTER is now waiting for the table
+		started := time.Now()
+		read, stop := context.WithTimeout(ctx, 3*time.Second)
+		defer stop()
+		var rows int
+		if err := plain.QueryRowContext(read, "SELECT COUNT(*) FROM "+table).Scan(&rows); err != nil {
+			t.Fatalf("a read waited %s behind the pending ALTER: %v", time.Since(started), err)
+		}
+		t.Logf("a read waited %s behind the pending ALTER", time.Since(started))
+		select {
+		case err := <-altered:
+			t.Fatalf("the ALTER finished while the table was held: %v", err)
+		case <-time.After(2 * time.Second):
+		}
+		if err := holder.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-altered; err != nil {
+			t.Fatalf("the ALTER did not complete after the transaction ended: %v", err)
+		}
+		if _, err := plain.ExecContext(ctx, "SELECT extra FROM "+table); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a table held past every attempt fails clearly", func(t *testing.T) {
+		migrationLockAttempts = 2
+		holder := hold()
+		defer holder.Rollback()
+		_, err := migration.ExecContext(ctx, "ALTER TABLE "+table+" DROP COLUMN extra")
+		var mysqlErr *mysql.MySQLError
+		if !errors.As(err, &mysqlErr) || mysqlErr.Number != 1205 || !strings.Contains(err.Error(), "long-running transaction holds the table") {
+			t.Fatalf("held table: %v", err)
+		}
+	})
 }
 
 func TestCheckSchemaMySQL(t *testing.T) {

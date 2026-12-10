@@ -270,6 +270,14 @@ func TestConsoleMySQL(t *testing.T) {
 	check("GET", "/v1/console/live", customer.Token, "", 403, nil)
 	check("GET", "/v1/console/overview", owner.Token, "", 403, nil)
 	check("GET", "/v1/console/settings", owner.Token, "", 403, nil)
+	// Slugs are ASCII: other text finds no organization instead of failing.
+	for _, query := range []string{"%E4%B8%AD", "a%E4%B8%AD", "%C3%A9"} {
+		children := []support.ChildTenant{{Slug: "unset"}}
+		check("GET", "/v1/console/children?q="+query, owner.Token, "", 200, &children)
+		if len(children) != 0 {
+			t.Fatalf("children for %s: %+v", query, children)
+		}
+	}
 
 	// With realtime status, users are counted by role.
 	user := func(id string) string { return "user:" + tenantID + ":" + id }
@@ -353,6 +361,11 @@ func TestConsoleMySQL(t *testing.T) {
 		t.Fatalf("dependencies: %+v", overview.Dependencies)
 	}
 	check("GET", "/v1/console/overview?q=a%25", operator.Token, "", 400, nil)
+	var foreign support.PlatformOverview
+	check("GET", "/v1/console/overview?q=%E4%B8%AD", operator.Token, "", 200, &foreign)
+	if len(foreign.Tenants) != 0 || foreign.Totals.Tenants < 2 {
+		t.Fatalf("overview for a non-ASCII search: %+v", foreign)
+	}
 
 	// Operators change settings with a reason; every change is audited.
 	var list []settings.Setting
