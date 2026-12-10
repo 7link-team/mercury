@@ -243,6 +243,7 @@ const content: HelpContent = {
                 { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
                   [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Alamat dengar"],
                   [[c("IM_OPERATOR_TENANT")], "organisasi persediaan atau platform", "Organisasi yang pentadbirnya ialah pengendali"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "tiada", ["URL asas API katalog produk platform anda; membolehkan ejen mencari produk dan menghantar kad katalog. Memerlukan ", c("IM_SETTINGS_KEY"), "; lihat ", a("Katalog produk", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "tiada", "Panggilan suara untuk setiap organisasi"],
                   [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "tiada", ["Fail untuk beberapa pembekal suara, pemberitahuan tolak mudah alih dan e-mel; lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Hari sebelum perbualan yang ditutup dipindahkan ke arkib, masa jalan"],
@@ -668,6 +669,90 @@ const content: HelpContent = {
                 ] },
                 { type: "p", text: "Apabila ejen membuka perbualan, balasan untuk varian pelanggan disenaraikan dahulu, kemudian produk, kemudian baris gilir, kemudian seluruh organisasi. Dalam setiap tahap, balasan peribadi didahulukan sebelum balasan kongsi, kemudian yang paling kerap digunakan, kemudian mengikut tajuk. Balasan varian tidak pernah dipaparkan untuk varian lain produk yang sama." },
                 { type: "code", sample: s.quickReplySync },
+              ],
+            },
+          ],
+        },
+        {
+          id: "product-catalog",
+          title: "Katalog produk",
+          intro: [
+            { type: "p", text: "Ejen mencari produk anda secara langsung dan menghantar kad produk yang dibina oleh IM daripada data anda, termasuk varian yang ditanya oleh pelanggan. IM tidak menyimpan salinan katalog anda: ia memanggil dua titik akhir baca sahaja pada backend anda, ditandatangani dengan kuncinya sendiri." },
+          ],
+          sections: [
+            {
+              id: "catalog-setup",
+              title: "Hidupkan",
+              blocks: [
+                { type: "steps", items: [
+                  ["Sediakan dua titik akhir di bawah pada backend anda, dan terima hanya permintaan yang ditandatangani oleh IM."],
+                  ["Tetapkan ", c("IM_PLATFORM_CATALOG_URL"), " kepada URL asasnya dan ", c("IM_SETTINGS_KEY"), " pada setiap replika IM, kemudian mulakan semula."],
+                  ["Klien melihat ", c("catalog"), " true dalam ", c("GET /v1/capabilities"), ". Tanpa URL, ciri ini dimatikan dan titik akhir katalog menjawab 404."],
+                ] },
+                { type: "code", sample: s.catalogEnv, caption: "IM" },
+              ],
+            },
+            {
+              id: "catalog-auth",
+              title: "Sahkan panggilan IM",
+              blocks: [
+                { type: "p", text: ["Setiap panggilan membawa ", c("Authorization: Bearer <JWT>"), " yang ditandatangani dengan kunci Ed25519 IM (", c("alg"), " EdDSA). IM mencipta kunci itu apabila mula-mula diperlukan dan menyiarkan bahagian awamnya di ", c("GET /v1/platform/jwks.json"), " (awam, simpan dalam cache selama 5 minit). ", c("Accept-Language"), " membawa bahasa perbualan atau pengguna."] },
+                { type: "table", head: ["Tuntutan", "Nilai"], rows: [
+                  [[c("iss")], [c("7link-im")]],
+                  [[c("aud")], ["Asal (origin) ", c("IM_PLATFORM_CATALOG_URL"), ", contohnya ", c("https://platform.example.com")]],
+                  [[c("iat"), ", ", c("exp")], "Masa dikeluarkan dan tamat tempoh, berselang 60 saat"],
+                  [[c("jti")], "Unik bagi setiap panggilan"],
+                  [[c("tenant")], "ID organisasi yang digunakan oleh penegasan anda; pulangkan produk organisasi itu sahaja"],
+                  [[c("sub")], "ID aktor IM bagi ejen atau peminta"],
+                  [[c("role")], [c("agent"), " atau ", c("requester")]],
+                ] },
+                { type: "code", sample: s.catalogToken },
+              ],
+            },
+            {
+              id: "catalog-contract",
+              title: "Titik akhir yang dipanggil oleh IM",
+              blocks: [
+                { type: "table", head: ["Panggilan", "Jawapan"], rows: [
+                  [[c("GET {base}/products?q=&cursor=&limit=")], [c("{items: [product], next_cursor}"), "; ", c("limit"), " ialah 1 hingga 50, ", c("next_cursor"), " sehingga 512 aksara boleh cetak, tiada pada halaman terakhir. Ejen sahaja."]],
+                  [[c("GET {base}/products/{id}")], ["Satu produk, atau 404 jika ia tidak wujud. Ejen, dan peminta untuk produk perbualan mereka sendiri."]],
+                ] },
+                { type: "table", head: ["Medan", "Peraturan"], rows: [
+                  [[c("id")], "Wajib, sehingga 128 aksara"],
+                  [[c("title")], "Wajib, sehingga 120 aksara"],
+                  [[c("price")], "Teks paparan pilihan sehingga 32 aksara, contohnya RM 59.00"],
+                  [[c("image"), ", ", c("url")], "Pilihan, https sahaja, tanpa nama pengguna atau kata laluan"],
+                  [[c("options")], ["Sehingga 3 ", c("{name, values}"), ": nama sehingga 32 aksara, 1 hingga 100 nilai berbeza, setiap satu sehingga 120"]],
+                  [[c("variants")], ["Sehingga 100 ", c("{id, title?, options, price?, image?, url?, available}"), ": ", c("options"), " menamakan satu nilai tersenarai bagi setiap pilihan; ", c("available"), " false bermaksud kehabisan stok"]],
+                ] },
+                { type: "list", items: [
+                  "Teks tidak boleh mengandungi aksara kawalan atau aksara arah teks. IM mengetepikan varian atau hasil carian yang melanggar peraturan ini; produk yang semua variannya tidak sah, atau carian satu produk yang melanggarnya, dianggap gagal.",
+                  ["IM menunggu paling lama 3 saat, membaca paling banyak 1 MiB, dan mengikut ubah hala pada asal yang sama sahaja. Kegagalan menjawab 503 dengan ", c("catalog_unavailable"), " kepada klien dan direkodkan dalam log; 404 anda menjawab 404."],
+                  "IM menyimpan satu produk dalam cache sehingga 30 saat bagi setiap organisasi dan bahasa, jadi jangan ubah produk mengikut pengguna.",
+                ] },
+                { type: "code", sample: s.catalogProduct },
+              ],
+            },
+            {
+              id: "catalog-cards",
+              title: "Kad dengan varian",
+              blocks: [
+                { type: "list", items: [
+                  ["Ejen yang ditugaskan menghantar ", c("POST /v1/conversations/{id}/catalog-cards"), " dengan ", c("product_id"), " dan ", c("variant_id"), ". IM mengambil produk itu dan membina kad: tajuk, nilai pilihan varian sebagai medan, serta harga, imej dan pautan varian menggantikan milik produk. Kad itu membawa ", c("source"), " catalog dan klien memaparkannya sebagai disahkan."],
+                  ["Produk yang mempunyai varian memerlukan satu varian: tanpanya jawapan ialah 400 ", c("variant_required"), "; varian yang tiada dalam produk menjawab 400 ", c("unknown_variant"), ". Varian yang tidak tersedia masih boleh dihantar; kad memaparkannya sebagai kehabisan stok."],
+                  ["Kad pelanggan masih datang daripada klien dan kekal tidak disahkan. Apabila halaman produk memberikan varian yang lengkap, klien menghantarnya dengan ", c("variant_id"), "; jika tidak, ia mengambil ", c("GET /v1/catalog/products/{id}?conversation_id="), " dan meminta pelanggan memilih. Dengan katalog dikonfigurasikan, IM menyemak bahawa varian itu wujud."],
+                ] },
+                { type: "code", sample: s.catalogSdk },
+              ],
+            },
+            {
+              id: "catalog-spring",
+              title: "Contoh Spring Boot",
+              blocks: [
+                { type: "p", text: ["Pelayan sumber mengesahkan token IM; pengawal menjawab daripada perkhidmatan produk anda sendiri dalam bahasa pemanggil. ", c("SupportProperties"), " ialah konfigurasi daripada contoh sesi."] },
+                { type: "code", sample: s.catalogDependency, caption: "pom.xml" },
+                { type: "code", sample: s.catalogSecurity },
+                { type: "code", sample: s.catalogController },
               ],
             },
           ],

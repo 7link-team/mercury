@@ -24,7 +24,9 @@ func TestCardValidation(t *testing.T) {
 		"too many fields": func(c *Card) {
 			c.Fields = []CardField{{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}, {"e", "5"}}
 		},
-		"empty field value": func(c *Card) { c.Fields = []CardField{{Label: "Colour"}} },
+		"empty field value":  func(c *Card) { c.Fields = []CardField{{Label: "Colour"}} },
+		"variant without ID": func(c *Card) { c.ID, c.VariantID = "", "sku-1-black" },
+		"long variant":       func(c *Card) { c.VariantID = string(make([]rune, 129)) },
 	}
 	for name, change := range bad {
 		card := valid
@@ -41,5 +43,18 @@ func TestCardValidation(t *testing.T) {
 	changed.Fields = []CardField{{Label: "Colour", Value: "White"}}
 	if !sameCard(&valid, &valid) || sameCard(&valid, &changed) || sameCard(&valid, nil) || !sameCard(nil, nil) {
 		t.Fatal("sameCard")
+	}
+	inStock, soldOut := true, false
+	variant := valid
+	variant.VariantID, variant.Available, variant.Source = "sku-1-black", &inStock, "catalog"
+	if !variant.validate() {
+		t.Fatal("a card with a variant was refused")
+	}
+	other := variant
+	other.Available = &soldOut
+	unverified := variant
+	unverified.Source = ""
+	if !sameCard(&variant, &variant) || sameCard(&variant, &other) || sameCard(&variant, &unverified) || sameCard(&valid, &variant) {
+		t.Fatal("sameCard with variants")
 	}
 }

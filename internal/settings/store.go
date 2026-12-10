@@ -109,6 +109,18 @@ func (s *Store) open(name string, raw json.RawMessage) (string, error) {
 	return string(plain), nil
 }
 
+// SealSecret encrypts value with IM_SETTINGS_KEY, bound to name, for a secret
+// kept outside the settings catalog (such as IM's own signing key).
+func (s *Store) SealSecret(name, value string) (json.RawMessage, error) { return s.seal(name, value) }
+
+// OpenSecret decrypts what SealSecret returned for the same name.
+func (s *Store) OpenSecret(name string, raw json.RawMessage) (string, error) {
+	return s.open(name, raw)
+}
+
+// CanSeal reports whether IM_SETTINGS_KEY is configured.
+func (s *Store) CanSeal() bool { return s.aead != nil }
+
 // Values are console values by name, decoded and with secrets opened.
 type Values map[string]any
 

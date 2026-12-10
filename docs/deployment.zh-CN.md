@@ -60,6 +60,7 @@
 | 数据库账号 | 把 `IM_MIGRATE_DSN` 设为有改表权限的账号，`IM_MYSQL_DSN` 里的服务账号就只需要数据读写权限。未设置时用 `IM_MYSQL_DSN` 迁移。 |
 | 数据保留 | 已关闭的会话在 `IM_ARCHIVE_RETENTION_MONTHS`（默认 24）个月后删除，访客 IP 地址在 `IM_ARCHIVE_CLIENT_IP_DAYS`（默认 90）天后清除，有无对象存储都会执行。设为 `0` 表示保留。 |
 | 匿名访客 | 设置了 `IM_PLATFORM_JWKS_URL` 时，每个组织默认不接受匿名访客咨询，组织管理员在控制台“排队设置 → 匿名访客”中开启后才接受。通过平台登录的客户不受影响。 |
+| 商品目录 | 把 `IM_PLATFORM_CATALOG_URL` 设为平台商品目录接口的基础地址（HTTPS；只有回环主机可用 HTTP；不能带凭据、查询参数或片段），坐席即可搜索商品并发送目录卡片。需要同时配置 `IM_MYSQL_DSN` 和 `IM_SETTINGS_KEY`，后者用于加密 IM 自己的签名私钥；所有副本必须使用同一个 `IM_SETTINGS_KEY`，更换后已保存的签名密钥无法解密（目录调用返回 503，直到删除 `platform_signing_keys` 中的记录并重新生成密钥）。平台用 `GET /v1/platform/jwks.json` 中的公钥验证 IM 的调用。各副本都要能访问目录主机；调用 3 秒超时。不设置时该功能关闭。接口约定见帮助中心“业务后端接入 → 商品目录”。 |
 | 安全加固 | 网关发送安全响应头（Content-Security-Policy、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`），并隐藏版本号（`server_tokens off`）。容器以只读方式运行，去掉全部 capabilities，并启用 `no-new-privileges`。 |
 
 ### RDS 使用专用 CA

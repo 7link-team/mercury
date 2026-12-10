@@ -21,7 +21,8 @@ type Tag struct {
 var Tags = []Tag{
 	{"Integration", "Called by your backend, never by browsers or apps. " +
 		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. " +
-		"Also opens anonymous guest sessions, accepts inbound email from a mail gateway, and keeps shared quick replies in step with the platform.",
+		"Also opens anonymous guest sessions, accepts inbound email from a mail gateway, keeps shared quick replies in step with the platform, " +
+		"and publishes the keys IM signs product catalog requests with.",
 		[]string{"/v1/platform", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound", "/v1/quick-replies/external"}},
 	{"Sessions", "The current session, sign-out, one-time hand-off codes, and the session an agent opens to contact its parent organization.",
 		[]string{"/v1/session", "/v1/platform-support"}},
@@ -37,6 +38,8 @@ var Tags = []Tag{
 		[]string{"/v1/knowledge"}},
 	{"Quick replies", "Texts agents insert into the composer: shared by the organization or personal, for a product variant, a product, a queue or the whole organization, ranked for a conversation.",
 		[]string{"/v1/quick-replies"}},
+	{"Product catalog", "Products agents search live in the integrating platform's catalog (IM_PLATFORM_CATALOG_URL), and the product a requester asks about with its variants. IM stores no catalog.",
+		[]string{"/v1/catalog"}},
 	{"Routing and queues", "Named queues, memberships, agent availability and automatic assignment.",
 		[]string{"/v1/queues", "/v1/routing"}},
 	{"Staff", "Staff sign-in, invitations, capacity, shifts and disabling accounts, and the one-time setup form of a standalone install.",
@@ -154,6 +157,33 @@ const quickReplyDeleteCurl = `curl -X POST https://support.example.com/v1/quick-
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"external_keys":["faq-shipping"]}'`
 
+const catalogJava = `// Spring Boot 3 resource server for the catalog IM calls (IM_PLATFORM_CATALOG_URL = https://shop.example.com/im-catalog).
+// Needs com.nimbusds:nimbus-jose-jwt and com.google.crypto.tink:tink (Ed25519 signatures).
+@Bean
+SecurityFilterChain imCatalog(HttpSecurity http) throws Exception {
+    JWKSource<SecurityContext> keys = JWKSourceBuilder
+            .create(new URL("https://support.example.com/v1/platform/jwks.json")).build();
+    DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
+    processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.EdDSA, keys));
+    processor.setJWTClaimsSetVerifier(new DefaultJWTClaimsVerifier<>("https://shop.example.com",
+            new JWTClaimsSet.Builder().issuer("7link-im").build(), Set.of("iat", "exp", "jti", "tenant", "sub", "role")));
+    return http.securityMatcher("/im-catalog/**")
+            .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+            .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.decoder(new NimbusJwtDecoder(processor))))
+            .build();
+}
+
+@GetMapping("/im-catalog/products/{id}")
+ResponseEntity<Product> product(@PathVariable String id, @AuthenticationPrincipal Jwt jwt, Locale locale) {
+    // jwt.getClaimAsString("tenant") is the shop; return only its products, in the Accept-Language locale.
+    return catalog.find(jwt.getClaimAsString("tenant"), id, locale)
+            .map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+}`
+
+const catalogCurl = `# The keys a platform verifies IM's catalog requests with. Cache for 5 minutes.
+curl https://support.example.com/v1/platform/jwks.json
+# {"keys":[{"kty":"OKP","crv":"Ed25519","kid":"…","use":"sig","alg":"EdDSA","x":"…"}]}`
+
 const guestCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/guest-sessions`
 
 type integration struct {
@@ -186,6 +216,17 @@ var integrations = map[string]integration{
 		description: "`act` `tenant` with `disabled` true or false. Disabling ends the sessions of the organization and of every organization under it, " +
 			"and refuses new ones until it is restored. Data is kept.",
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": tenantStateJava}, {"lang": "Shell", "label": "curl", "source": tenantStateCurl}},
+	},
+	"getPlatformJWKS": {
+		summary: "Public keys of IM's catalog requests",
+		description: "With `IM_PLATFORM_CATALOG_URL` set, IM calls the platform's catalog with `Authorization: Bearer <JWT>` signed by its own Ed25519 key (`alg` `EdDSA`, `kid` header). " +
+			"Claims: `iss` `7link-im`, `aud` the origin of `IM_PLATFORM_CATALOG_URL`, `iat`, `exp` (60 seconds later), a unique `jti`, " +
+			"`tenant` (the organization ID your assertions use), `sub` (the IM actor ID) and `role` (`agent` or `requester`). `Accept-Language` carries the conversation or user language. " +
+			"Calls: `GET {base}/products?q=&cursor=&limit=` answers `{items: [product], next_cursor}`; `GET {base}/products/{id}` answers a product or 404. " +
+			"A product is `{id, title, image?, url?, price?, options: [{name, values}], variants: [{id, title?, options: {name: value}, price?, image?, url?, available}]}` " +
+			"with at most 3 options and 100 variants. IM drops invalid products and variants, waits at most 3 seconds, reads at most 1 MiB and follows redirects only on the same origin. " +
+			"This document is public, cacheable for 5 minutes, and answers 404 while the catalog is not configured. The key is created on first use and kept.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": catalogJava}, {"lang": "Shell", "label": "curl", "source": catalogCurl}},
 	},
 	"openGuestSession": {
 		summary:     "Open an anonymous guest session",

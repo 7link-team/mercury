@@ -41,6 +41,7 @@ type Service struct {
 	attachments     AttachmentStore
 	clientAddresses ClientAddresses
 	platform        PlatformVerifier
+	catalog         *catalogClient
 	geo             GeoLocator
 	visitorIPOff    atomic.Bool
 	queue           queueState

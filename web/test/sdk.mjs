@@ -33,6 +33,9 @@ const cases = [
   ["suggestedArticle", ["r1", "a/1"], "GET", "/v1/conversations/r1/articles/a%2F1"],
   ["sendCard", ["r/1", { template: "product", title: "Desk lamp", price: "RM 59.00" }, "k1"], "POST", "/v1/conversations/r%2F1/cards",
     { request_key: "k1", card: { template: "product", title: "Desk lamp", price: "RM 59.00" } }],
+  ["sendCard", ["r/1", { template: "product", id: "lamp", variant_id: "lamp-bs", title: "Desk lamp", fields: [{ label: "Colour", value: "Black" }] }, "k2"],
+    "POST", "/v1/conversations/r%2F1/cards",
+    { request_key: "k2", card: { template: "product", id: "lamp", variant_id: "lamp-bs", title: "Desk lamp", fields: [{ label: "Colour", value: "Black" }] } }],
   ["queuePolicies", [], "GET", "/v1/console/queue-policies"],
   ["updateQueuePolicy", ["default", { bot: false }], "PUT", "/v1/console/queue-policies/default", { bot: false }],
   ["consoleLive", [], "GET", "/v1/console/live"],
@@ -104,6 +107,15 @@ const cases = [
   ["send", ["room/01", "Hello", "request-2"], "POST", "/v1/conversations/room%2F01/messages", { request_key: "request-2", body: "Hello" }],
   ["history", ["room/01", 12], "GET", "/v1/conversations/room%2F01/messages?limit=100&after=12"],
   ["capabilities", [], "GET", "/v1/capabilities"],
+  ["catalogProducts", [], "GET", "/v1/catalog/products"],
+  ["catalogProducts", [{ q: "lamp & shade", cursor: "page/2", limit: 10, extra: undefined }], "GET", "/v1/catalog/products?q=lamp+%26+shade&cursor=page%2F2&limit=10"],
+  ["catalogProducts", [{ q: "" }], "GET", "/v1/catalog/products"],
+  ["catalogProduct", ["sku/1"], "GET", "/v1/catalog/products/sku%2F1"],
+  ["catalogProduct", ["sku/1", "room/01"], "GET", "/v1/catalog/products/sku%2F1?conversation_id=room%2F01"],
+  ["sendCatalogCard", ["room/01", "lamp", "lamp-ws", "card-1"], "POST", "/v1/conversations/room%2F01/catalog-cards",
+    { request_key: "card-1", product_id: "lamp", variant_id: "lamp-ws" }],
+  ["sendCatalogCard", ["room/01", "mug", "", "card-2"], "POST", "/v1/conversations/room%2F01/catalog-cards", { request_key: "card-2", product_id: "mug" }],
+  ["sendCatalogCard", ["room/01", "mug", undefined, "card-3"], "POST", "/v1/conversations/room%2F01/catalog-cards", { request_key: "card-3", product_id: "mug" }],
   ["activeCalls", [], "GET", "/v1/calls"],
   ["latestCall", ["room/01"], "GET", "/v1/conversations/room%2F01/calls/latest"],
   ["startCall", ["room/01", "request-3"], "POST", "/v1/conversations/room%2F01/calls", { request_key: "request-3" }],
@@ -126,6 +138,14 @@ for (const [operation, args, method, path, body] of cases) {
     assert.equal(fetch.mock.callCount(), 1);
   });
 }
+
+test("reports catalog failures with their stable codes", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "catalog_unavailable" }, { status: 503 }));
+  await assert.rejects(client.catalogProduct("lamp"), { constructor: APIError, status: 503, message: "catalog_unavailable" });
+  fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "variant_required" }, { status: 400 }));
+  await assert.rejects(client.sendCatalogCard("room", "lamp", undefined, "k"), { constructor: APIError, status: 400, message: "variant_required" });
+});
 
 test("translates structured and non-JSON failures to APIError", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");

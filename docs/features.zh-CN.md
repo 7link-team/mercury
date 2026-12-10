@@ -15,6 +15,7 @@
 - [运营控制台](#运营控制台)
 - [排队体验](#排队体验)
 - [快捷回复](#快捷回复)
+- [商品目录](#商品目录)
 - [附件与语音留言](#附件与语音留言)
 - [工单](#工单)
 - [SLA 时限](#sla-时限)
@@ -119,6 +120,8 @@
 
 商品页打开客服时，除 `item_title`、`item_price`、`item_url` 外还可以带上 `item_image=`（https）和最多四个 `item_field=名称:值`。每个会话只询问一次“要发送你正在浏览的商品吗？”，顾客选择“发送”后才会发出一条 `card` 类型的消息（`POST /v1/conversations/{id}/cards`）。双方都能看到图片、标题、价格、规格和链接；坐席会看到“顾客提供，未经核实”。标题最多 120 个字符，价格最多 32 个，最多 4 个规格，图片和链接只能是 https。服务端从不抓取图片或页面；网关的 CSP 为此允许 https 图片。SDK：Web、Android、iOS 均提供 `sendCard`。
 
+卡片可以指明商品规格（`variant_id`，最多 128 个字符），并把该规格的选项值作为规格字段。配置了[商品目录](#商品目录)时，服务端会核对该规格属于该商品（否则返回 400 `unknown_variant`），卡片仍是未经核实的。坐席从商品目录发送的卡片带有 `source: "catalog"`，显示为已核实。
+
 ## 实时连接管控
 
 - 退出登录、停用坐席、撤销请求方时，所有副本上相关的 WebSocket 立即断开。
@@ -175,6 +178,24 @@
 - 工作台界面（输入框的闪电按钮和“/”触发、知识库下的“快捷回复”页签、已发送消息上的“存为快捷回复”）随工作台改版一起提供。
 
 设计见 [quick-replies.zh-CN.md](quick-replies.zh-CN.md)。
+
+## 商品目录
+
+坐席实时搜索接入平台的商品，并发送由服务端根据平台数据生成的商品卡片。IM 不保存商品目录。设置 `IM_PLATFORM_CATALOG_URL` 后开启（同时需要 `IM_SETTINGS_KEY`）；`GET /v1/capabilities` 通过 `catalog` 告知客户端。
+
+| 操作 | 接口 |
+|---|---|
+| 搜索（坐席） | `GET /v1/catalog/products?q=&cursor=&limit=` |
+| 查询单个商品及其规格（坐席；请求方只能查询自己会话中的商品） | `GET /v1/catalog/products/{id}?conversation_id=` |
+| 发送根据商品目录生成的卡片（会话的负责坐席） | `POST /v1/conversations/{id}/catalog-cards` `{request_key, product_id, variant_id?}` |
+| 供平台验证的 IM 公钥 | `GET /v1/platform/jwks.json`（公开，缓存 5 分钟） |
+
+- IM 用自己的 Ed25519 密钥为每次平台调用签名（`iss` `7link-im`、`aud` 为目录地址的源、有效 60 秒、`tenant`、`sub`、`role`），并通过 `Accept-Language` 传递会话或用户的语言。密钥在首次需要时生成，保存在 MySQL 中，私钥加密存储，所有副本共用。
+- 商品最多 3 个选项、100 个规格。有规格的商品必须选定规格（否则返回 400 `variant_required`）；规格的选项值成为卡片字段，规格的价格、图片和链接优先于商品的。不可购买的规格也可以发送，卡片带 `available: false`，显示为缺货。
+- IM 丢弃不符合约定的商品和规格（长度、仅限 https 链接、控制字符或文字方向字符），最多等待 3 秒，最多读取 1 MiB，单个商品缓存 30 秒。失败返回 503 `catalog_unavailable`；平台不认识的商品返回 404。
+- 坐席的商品搜索面板和顾客的规格选择随工作台改版一起提供。
+
+设计见 [product-catalog.zh-CN.md](product-catalog.zh-CN.md)。平台接口约定和 Spring Boot 示例见帮助中心“业务后端接入 → 商品目录”。
 
 ## 附件与语音留言
 

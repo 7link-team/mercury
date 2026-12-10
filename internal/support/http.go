@@ -131,6 +131,7 @@ func Register(api huma.API, s *Service) {
 	registerAccounts(api, s)
 	s.registerHandoffs(api)
 	s.registerCards(api)
+	s.registerCatalog(api)
 	s.registerGuestAccess(api)
 	registerDevices(api, s)
 	registerQueues(api, s)
@@ -260,6 +261,8 @@ func respond[T any](value T, err error) (*response[T], error) {
 
 func httpError(err error) huma.StatusError {
 	switch {
+	case errors.Is(err, ErrVariantRequired), errors.Is(err, ErrUnknownVariant):
+		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, ErrInvalid):
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, settings.ErrInvalid), errors.Is(err, settings.ErrReason):
@@ -276,7 +279,7 @@ func httpError(err error) huma.StatusError {
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
 		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable),
-		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable):
+		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable), errors.Is(err, ErrCatalogUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrTooManyRequests):
 		return huma.NewError(http.StatusTooManyRequests, err.Error())

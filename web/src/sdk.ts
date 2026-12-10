@@ -82,9 +82,29 @@ export interface Message {
 export interface CardField { label: string; value: string }
 /**
  * A product card: title up to 120 characters, price text up to 32, HTTPS image
- * and link, up to 4 fields. The sender supplies it, so agents see it as unverified.
+ * and link, up to 4 fields, and the variant (SKU) up to 128. A card the sender
+ * supplies is unverified; `source` "catalog" marks one the server built from the
+ * platform catalog (see `sendCatalogCard`), where `available` false means out of stock.
+ * The server sets `source` and `available`; values a client sends are ignored.
  */
-export interface Card { template: "product"; id?: string; title: string; price?: string; image?: string; url?: string; fields?: CardField[] }
+export interface Card {
+  template: "product"; id?: string; variant_id?: string; title: string; price?: string; image?: string; url?: string; fields?: CardField[];
+  available?: boolean; source?: "catalog";
+}
+/** One way a catalog product varies, such as colour, with its values in display order. */
+export interface CatalogOption { name: string; values: string[] }
+/** One purchasable combination of option values; `options` names a value of every product option. */
+export interface CatalogVariant {
+  id: string; title?: string; options: Record<string, string>; price?: string; image?: string; url?: string; available: boolean;
+}
+/** A product of the integrating platform's catalog, validated by the server. */
+export interface CatalogProduct {
+  id: string; title: string; image?: string; url?: string; price?: string; options: CatalogOption[]; variants: CatalogVariant[];
+}
+export interface CatalogPage { items: CatalogProduct[]; next_cursor?: string }
+export interface CatalogQuery { q?: string; cursor?: string; limit?: number }
+/** Optional features available to the session. Older servers omit `catalog`. */
+export interface Capabilities { voice: boolean; attachments: boolean; platform_support?: boolean; platform_name?: string; catalog?: boolean }
 /** Where a waiting requester stands. `estimated_wait_seconds` is absent when no agent is available. */
 export interface QueueStatus {
   state: "waiting" | "message" | "assigned" | "closed"; position: number; waiting: number; agents_available: boolean;
@@ -633,7 +653,37 @@ export class SupportClient {
     return this.request<Message[]>("GET", this.room(id) + "/messages?limit=100&after=" + after);
   }
 
-  capabilities() { return this.request<{ voice: boolean; attachments: boolean; platform_support?: boolean; platform_name?: string }>("GET", "/v1/capabilities"); }
+  capabilities() { return this.request<Capabilities>("GET", "/v1/capabilities"); }
+
+  /**
+   * Searches the platform's product catalog live; agents only. Fails with 404 when
+   * the catalog is not configured (`capabilities().catalog`) and with 503 and the
+   * message "catalog_unavailable" when the platform cannot be reached.
+   */
+  catalogProducts(query: CatalogQuery = {}) {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(name, String(value));
+    const search = params.toString();
+    return this.request<CatalogPage>("GET", "/v1/catalog/products" + (search ? "?" + search : ""));
+  }
+
+  /**
+   * One catalog product with its variants. Agents may look up any product; a requester
+   * only the product of their conversation's context, and must pass the conversation.
+   */
+  catalogProduct(id: string, conversationID = "") {
+    const search = conversationID ? "?" + new URLSearchParams({ conversation_id: conversationID }) : "";
+    return this.request<CatalogProduct>("GET", "/v1/catalog/products/" + encodeURIComponent(id) + search);
+  }
+
+  /**
+   * Sends a product card the server builds from the catalog; the assigned agent only.
+   * A product with variants needs `variantID` (400 "variant_required"); an unknown one
+   * answers 400 "unknown_variant". Retries must reuse the key.
+   */
+  sendCatalogCard(id: string, productID: string, variantID: string | undefined, key: string) {
+    return this.request<Message>("POST", this.room(id) + "/catalog-cards", { request_key: key, product_id: productID, variant_id: variantID || undefined });
+  }
 
   async sendAttachment(id: string, content: Blob, name: string, kind: Attachment["kind"], key: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ name, kind });

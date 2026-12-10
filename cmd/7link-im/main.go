@@ -155,6 +155,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			}
 		}()
 	}
+	catalogURL := os.Getenv("IM_PLATFORM_CATALOG_URL")
+	if catalogURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
+		return fmt.Errorf("IM_MYSQL_DSN is required with IM_PLATFORM_CATALOG_URL")
+	}
+	if catalogURL != "" && os.Getenv("IM_SETTINGS_KEY") == "" {
+		return fmt.Errorf("IM_SETTINGS_KEY is required with IM_PLATFORM_CATALOG_URL")
+	}
 	redisURL := os.Getenv("IM_REDIS_URL")
 	if redisURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_REDIS_URL")
@@ -382,6 +389,11 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		store, err := runtimesettings.NewStore(db, os.Getenv("IM_SETTINGS_KEY"), base.IDs.Next)
 		if err != nil {
 			return err
+		}
+		if catalogURL != "" {
+			if err := chat.ConfigureCatalog(catalogURL, store); err != nil {
+				return err
+			}
 		}
 		consoleConfig := support.ConsoleConfig{OperatorTenant: operator, Settings: store, Probes: probes}
 		if messageCounts != nil {

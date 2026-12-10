@@ -443,6 +443,9 @@
           "attachments": {
             "type": "boolean"
           },
+          "catalog": {
+            "type": "boolean"
+          },
           "platform_name": {
             "type": "string"
           },
@@ -456,13 +459,19 @@
         "required": [
           "voice",
           "attachments",
-          "platform_support"
+          "platform_support",
+          "catalog"
         ],
         "type": "object"
       },
       "Card": {
         "additionalProperties": false,
         "properties": {
+          "available": {
+            "description": "Set by the server on catalog cards with a variant; false means out of stock. Ignored in requests.",
+            "readOnly": true,
+            "type": "boolean"
+          },
           "fields": {
             "items": {
               "$ref": "#/components/schemas/CardField"
@@ -488,6 +497,14 @@
             "maxLength": 32,
             "type": "string"
           },
+          "source": {
+            "description": "catalog when the server built the card from the platform catalog (verified); absent when a client supplied it (unverified). Ignored in requests.",
+            "enum": [
+              "catalog"
+            ],
+            "readOnly": true,
+            "type": "string"
+          },
           "template": {
             "enum": [
               "product"
@@ -502,6 +519,11 @@
           "url": {
             "description": "HTTPS address of the item page",
             "maxLength": 2048,
+            "type": "string"
+          },
+          "variant_id": {
+            "description": "Your variant (SKU) ID",
+            "maxLength": 128,
             "type": "string"
           }
         },
@@ -528,6 +550,134 @@
         "required": [
           "label",
           "value"
+        ],
+        "type": "object"
+      },
+      "CatalogOption": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Option name such as Colour; 1–32 characters",
+            "type": "string"
+          },
+          "values": {
+            "description": "The values in display order; 1–120 characters each, at most 100",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "type": "object"
+      },
+      "CatalogPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogProduct"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CatalogProduct": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogOption"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "price": {
+            "description": "Display text such as RM 59.00",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogVariant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "options",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "CatalogVariant": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "false shows the variant as out of stock",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "price": {
+            "description": "Display text; the product price applies when absent",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "options",
+          "available"
         ],
         "type": "object"
       },
@@ -1369,6 +1519,69 @@
         },
         "required": [
           "login"
+        ],
+        "type": "object"
+      },
+      "JWK": {
+        "additionalProperties": false,
+        "properties": {
+          "alg": {
+            "enum": [
+              "EdDSA"
+            ],
+            "type": "string"
+          },
+          "crv": {
+            "enum": [
+              "Ed25519"
+            ],
+            "type": "string"
+          },
+          "kid": {
+            "type": "string"
+          },
+          "kty": {
+            "enum": [
+              "OKP"
+            ],
+            "type": "string"
+          },
+          "use": {
+            "enum": [
+              "sig"
+            ],
+            "type": "string"
+          },
+          "x": {
+            "description": "The public key, base64url without padding",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kty",
+          "crv",
+          "kid",
+          "use",
+          "alg",
+          "x"
+        ],
+        "type": "object"
+      },
+      "JWKS": {
+        "additionalProperties": false,
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/JWK"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "keys"
         ],
         "type": "object"
       },
@@ -2953,6 +3166,29 @@
         ],
         "type": "object"
       },
+      "SendCatalogCardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "product_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "request_key": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "variant_id": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_key",
+          "product_id"
+        ],
+        "type": "object"
+      },
       "SendMessageRequest": {
         "additionalProperties": false,
         "properties": {
@@ -4006,6 +4242,297 @@
         ],
         "tags": [
           "Realtime and devices"
+        ]
+      }
+    },
+    "/v1/catalog/products": {
+      "get": {
+        "operationId": "searchCatalogProducts",
+        "parameters": [
+          {
+            "description": "Search text, passed to the platform",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Search text, passed to the platform",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page",
+              "maxLength": 512,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 50,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Product catalog"
+        ]
+      }
+    },
+    "/v1/catalog/products/{id}": {
+      "get": {
+        "operationId": "getCatalogProduct",
+        "parameters": [
+          {
+            "description": "The platform's product ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The platform's product ID",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The conversation whose language and context apply; required for requesters",
+            "explode": false,
+            "in": "query",
+            "name": "conversation_id",
+            "schema": {
+              "description": "The conversation whose language and context apply; required for requesters",
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogProduct"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Product catalog"
         ]
       }
     },
@@ -7243,6 +7770,142 @@
         ]
       }
     },
+    "/v1/conversations/{id}/catalog-cards": {
+      "post": {
+        "operationId": "sendCatalogCard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendCatalogCardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
     "/v1/conversations/{id}/claim": {
       "post": {
         "operationId": "claimConversation",
@@ -9643,6 +10306,77 @@
         ],
         "tags": [
           "Sessions"
+        ]
+      }
+    },
+    "/v1/platform/jwks.json": {
+      "get": {
+        "description": "With `IM_PLATFORM_CATALOG_URL` set, IM calls the platform's catalog with `Authorization: Bearer \u003cJWT\u003e` signed by its own Ed25519 key (`alg` `EdDSA`, `kid` header). Claims: `iss` `7link-im`, `aud` the origin of `IM_PLATFORM_CATALOG_URL`, `iat`, `exp` (60 seconds later), a unique `jti`, `tenant` (the organization ID your assertions use), `sub` (the IM actor ID) and `role` (`agent` or `requester`). `Accept-Language` carries the conversation or user language. Calls: `GET {base}/products?q=\u0026cursor=\u0026limit=` answers `{items: [product], next_cursor}`; `GET {base}/products/{id}` answers a product or 404. A product is `{id, title, image?, url?, price?, options: [{name, values}], variants: [{id, title?, options: {name: value}, price?, image?, url?, available}]}` with at most 3 options and 100 variants. IM drops invalid products and variants, waits at most 3 seconds, reads at most 1 MiB and follows redirects only on the same origin. This document is public, cacheable for 5 minutes, and answers 404 while the catalog is not configured. The key is created on first use and kept.",
+        "operationId": "getPlatformJWKS",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JWKS"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Public keys of IM's catalog requests",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Spring Boot",
+            "lang": "Java",
+            "source": "// Spring Boot 3 resource server for the catalog IM calls (IM_PLATFORM_CATALOG_URL = https://shop.example.com/im-catalog).\n// Needs com.nimbusds:nimbus-jose-jwt and com.google.crypto.tink:tink (Ed25519 signatures).\n@Bean\nSecurityFilterChain imCatalog(HttpSecurity http) throws Exception {\n    JWKSource\u003cSecurityContext\u003e keys = JWKSourceBuilder\n            .create(new URL(\"https://support.example.com/v1/platform/jwks.json\")).build();\n    DefaultJWTProcessor\u003cSecurityContext\u003e processor = new DefaultJWTProcessor\u003c\u003e();\n    processor.setJWSKeySelector(new JWSVerificationKeySelector\u003c\u003e(JWSAlgorithm.EdDSA, keys));\n    processor.setJWTClaimsSetVerifier(new DefaultJWTClaimsVerifier\u003c\u003e(\"https://shop.example.com\",\n            new JWTClaimsSet.Builder().issuer(\"7link-im\").build(), Set.of(\"iat\", \"exp\", \"jti\", \"tenant\", \"sub\", \"role\")));\n    return http.securityMatcher(\"/im-catalog/**\")\n            .authorizeHttpRequests(auth -\u003e auth.anyRequest().authenticated())\n            .oauth2ResourceServer(server -\u003e server.jwt(jwt -\u003e jwt.decoder(new NimbusJwtDecoder(processor))))\n            .build();\n}\n\n@GetMapping(\"/im-catalog/products/{id}\")\nResponseEntity\u003cProduct\u003e product(@PathVariable String id, @AuthenticationPrincipal Jwt jwt, Locale locale) {\n    // jwt.getClaimAsString(\"tenant\") is the shop; return only its products, in the Accept-Language locale.\n    return catalog.find(jwt.getClaimAsString(\"tenant\"), id, locale)\n            .map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());\n}"
+          },
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# The keys a platform verifies IM's catalog requests with. Cache for 5 minutes.\ncurl https://support.example.com/v1/platform/jwks.json\n# {\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"…\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"…\"}]}"
+          }
         ]
       }
     },
@@ -14872,7 +15606,7 @@
   },
   "tags": [
     {
-      "description": "Called by your backend, never by browsers or apps. Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. Also opens anonymous guest sessions, accepts inbound email from a mail gateway, and keeps shared quick replies in step with the platform.",
+      "description": "Called by your backend, never by browsers or apps. Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. Also opens anonymous guest sessions, accepts inbound email from a mail gateway, keeps shared quick replies in step with the platform, and publishes the keys IM signs product catalog requests with.",
       "name": "Integration"
     },
     {
@@ -14902,6 +15636,10 @@
     {
       "description": "Texts agents insert into the composer: shared by the organization or personal, for a product variant, a product, a queue or the whole organization, ranked for a conversation.",
       "name": "Quick replies"
+    },
+    {
+      "description": "Products agents search live in the integrating platform's catalog (IM_PLATFORM_CATALOG_URL), and the product a requester asks about with its variants. IM stores no catalog.",
+      "name": "Product catalog"
     },
     {
       "description": "Named queues, memberships, agent availability and automatic assignment.",

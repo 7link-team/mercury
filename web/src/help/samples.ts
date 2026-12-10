@@ -636,3 +636,163 @@ await client.sendCard(conversation.id, {
   url: "https://shop.example.com/p/1001",              // https only
   fields: [{ label: "Colour", value: "Black" }],       // up to 4
 }, requestKey);                                        // reuse the key on retry` };
+
+export const catalogEnv: Sample = { lang: "sh", code: `# IM side: the base URL of your catalog API. IM calls {base}/products and {base}/products/{id}.
+IM_PLATFORM_CATALOG_URL=https://platform.example.com/im-catalog
+# Required with it: encrypts IM's own signing key in MySQL (32 random bytes in base64, the same on every replica).
+IM_SETTINGS_KEY=<openssl rand -base64 32>` };
+
+export const catalogToken: Sample = { lang: "json", code: `// Header
+{"alg": "EdDSA", "typ": "JWT", "kid": "<RFC 7638 thumbprint of IM's key>"}
+// Claims
+{
+  "iss": "7link-im",
+  "aud": "https://platform.example.com",     // the origin of IM_PLATFORM_CATALOG_URL
+  "iat": 1797000000,
+  "exp": 1797000060,                          // 60 seconds later
+  "jti": "2bqK1bYk9iWJc6o3m1f0Lw",            // unique per call
+  "tenant": "shop-7",                         // the organization ID your assertions use
+  "sub": "1907263512736112640",               // the IM actor ID of the agent or requester
+  "role": "agent"                             // agent | requester
+}` };
+
+export const catalogProduct: Sample = { lang: "json", code: `// GET {base}/products/lamp-1001        Accept-Language: zh-CN
+{
+  "id": "lamp-1001",                                    // up to 128 characters
+  "title": "Desk lamp",                                 // up to 120
+  "image": "https://cdn.platform.example.com/1001.jpg", // https, optional
+  "url": "https://platform.example.com/p/1001",         // https, optional
+  "price": "RM 59.00",                                  // display text up to 32, optional
+  "options": [                                          // up to 3
+    {"name": "Colour", "values": ["Black", "White"]},   // name up to 32, values up to 120 each
+    {"name": "Size", "values": ["S", "M"]}
+  ],
+  "variants": [                                         // up to 100
+    {"id": "lamp-1001-black-s", "options": {"Colour": "Black", "Size": "S"}, "available": true},
+    {"id": "lamp-1001-white-s", "title": "White, small", "options": {"Colour": "White", "Size": "S"},
+     "price": "RM 49.00", "image": "https://cdn.platform.example.com/1001-white.jpg", "available": false}
+  ]
+}
+// GET {base}/products?q=lamp&limit=20&cursor=…  →  {"items": [ …products… ], "next_cursor": "…"}` };
+
+export const catalogDependency: Sample = { lang: "xml", code: `<!-- Spring Security's resource server brings Nimbus JOSE + JWT; Tink adds Ed25519 (EdDSA) signatures. -->
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+</dependency>
+<dependency>
+  <groupId>com.google.crypto.tink</groupId>
+  <artifactId>tink</artifactId>
+  <version>1.15.0</version>
+</dependency>` };
+
+export const catalogSecurity: Sample = { lang: "java", code: `package com.example.support;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import java.net.URL;
+import java.util.Set;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+// Accepts only requests IM signed: EdDSA with a key from IM's JWKS, issuer 7link-im,
+// audience = your origin, and an unexpired exp.
+@Configuration
+public class CatalogSecurity {
+  @Bean
+  @Order(1)
+  SecurityFilterChain imCatalog(HttpSecurity http, SupportProperties support) throws Exception {
+    JWKSource<SecurityContext> keys = JWKSourceBuilder
+        .create(new URL(support.baseUrl() + "/v1/platform/jwks.json"))   // cached; refetched for an unknown kid
+        .build();
+    DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
+    processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.EdDSA, keys));
+    processor.setJWTClaimsSetVerifier(new DefaultJWTClaimsVerifier<>(
+        "https://platform.example.com",                                   // aud: the origin of IM_PLATFORM_CATALOG_URL
+        new JWTClaimsSet.Builder().issuer("7link-im").build(),
+        Set.of("iat", "exp", "jti", "tenant", "sub", "role")));
+    return http.securityMatcher("/im-catalog/**")
+        .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+        .oauth2ResourceServer(server -> server.jwt(jwt -> jwt.decoder(new NimbusJwtDecoder(processor))))
+        .build();
+  }
+}` };
+
+export const catalogController: Sample = { lang: "java", code: `package com.example.support;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/im-catalog")
+public class CatalogController {
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Product(String id, String title, String image, String url, String price,
+                        List<Option> options, List<Variant> variants) {}
+  public record Option(String name, List<String> values) {}
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Variant(String id, String title, Map<String, String> options, String price,
+                        String image, String url, boolean available) {}
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Page(List<Product> items, @JsonProperty("next_cursor") String nextCursor) {}
+
+  private final ProductCatalog catalog;   // your own product service
+
+  public CatalogController(ProductCatalog catalog) { this.catalog = catalog; }
+
+  // Agents search; IM never sends requesters here.
+  @GetMapping("/products")
+  public Page search(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "") String q,
+                     @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit,
+                     Locale locale) {                                  // from Accept-Language
+    if (!"agent".equals(jwt.getClaimAsString("role"))) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    return catalog.search(shop(jwt), q, cursor, Math.min(limit, 50), locale);
+  }
+
+  // Agents, and requesters for the product of their own conversation (IM checks that).
+  @GetMapping("/products/{id}")
+  public ResponseEntity<Product> product(@AuthenticationPrincipal Jwt jwt, @PathVariable String id, Locale locale) {
+    return catalog.find(shop(jwt), id, locale)                         // only this shop's products
+        .map(ResponseEntity::ok)
+        .orElse(ResponseEntity.notFound().build());                    // IM answers 404 too
+  }
+
+  // tenant is the organization ID your assertions use, such as the shop.
+  private static String shop(Jwt jwt) { return jwt.getClaimAsString("tenant"); }
+}` };
+
+export const catalogSdk: Sample = { lang: "ts", code: `// Agent: search, then send the chosen variant. The server builds the card from your catalog.
+if ((await client.capabilities()).catalog) {
+  const page = await client.catalogProducts({ q: "lamp", limit: 20 });
+  const product = page.items[0];
+  const variant = product.variants.find((v) => v.options.Colour === "White" && v.options.Size === "S");
+  await client.sendCatalogCard(conversation.id, product.id, variant?.id, requestKey);  // 400 variant_required without one
+}
+
+// Customer: send the page's variant when the selection is complete; otherwise ask them to choose first.
+const product = await client.catalogProduct(item.id, conversation.id);  // only the conversation's own product
+let chosen = product.variants.find((v) => v.id === item.variant_id);
+if (!chosen && product.variants.length > 0) chosen = await askCustomerToChoose(product);  // your variant picker
+await client.sendCard(conversation.id, {
+  template: "product", id: product.id, variant_id: chosen?.id, title: product.title,
+  fields: chosen ? product.options.map((o) => ({ label: o.name, value: chosen.options[o.name] })) : [],
+}, requestKey);` };

@@ -249,6 +249,12 @@ func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, c
 	return err
 }
 
+// agentSeesConversation limits conversation c to those the agent sees in the
+// inbox: assigned to them, or waiting unassigned in a queue they belong to.
+// It takes the agent's ID twice.
+const agentSeesConversation = `(c.agent_id = ? OR (c.agent_id IS NULL AND c.closed_at IS NULL AND (c.queue_id IS NULL OR EXISTS (
+	SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`
+
 // conversationContext returns the context of a conversation the agent can see in the inbox.
 func (s *Service) conversationContext(ctx context.Context, caller actor, id guid.ID) (ConversationContext, error) {
 	if caller.role != "agent" {
@@ -272,9 +278,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 		LEFT JOIN conversation_contexts AS cc ON cc.tenant_id = c.tenant_id AND cc.conversation_id = c.id
 		LEFT JOIN requester_identities AS ri ON ri.tenant_id = c.tenant_id AND ri.actor_id = c.requester_id
 		LEFT JOIN email_conversations AS em ON em.tenant_id = c.tenant_id AND em.conversation_id = c.id
-		WHERE c.tenant_id = ? AND c.id = ? AND em.conversation_id IS NULL
-		AND (c.agent_id = ? OR (c.agent_id IS NULL AND c.closed_at IS NULL AND (c.queue_id IS NULL OR EXISTS (
-			SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`,
+		WHERE c.tenant_id = ? AND c.id = ? AND em.conversation_id IS NULL AND `+agentSeesConversation,
 		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
 		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
 		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &variantID, &variant, &createdAt, &kind, &shop, &name, &label, &attributes,

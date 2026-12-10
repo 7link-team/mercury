@@ -15,6 +15,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 - [Operations console](#operations-console)
 - [Queue experience](#queue-experience)
 - [Quick replies](#quick-replies)
+- [Product catalog](#product-catalog)
 - [Attachments and voice notes](#attachments-and-voice-notes)
 - [Tickets](#tickets)
 - [SLA](#sla)
@@ -119,6 +120,8 @@ Design: [visitor-context.md](visitor-context.md), [geoip.md](geoip.md).
 
 A product page can open support with `item_image=` (https) and up to four `item_field=Label:Value` besides `item_title`, `item_price` and `item_url`. The requester is asked "Send the item you are viewing?" once per conversation; only after they select Send does a message of kind `card` go out (`POST /v1/conversations/{id}/cards`). Both sides see the image, title, price, fields and link; agents see it marked as provided by the customer and not verified. Title up to 120 characters, price up to 32, at most 4 fields, https images and links only. The server never fetches the image or the page; the gateway's CSP allows https images for this. SDKs: `sendCard` on Web, Android and iOS.
 
+A card can name the product variant (`variant_id`, up to 128 characters) with the variant's option values as its fields. With the [product catalog](#product-catalog) configured, the server checks that the variant exists for the product (400 `unknown_variant` otherwise); the card stays unverified. Cards an agent sends from the catalog carry `source: "catalog"` and are shown as verified.
+
 ## Realtime controls
 
 - Logout, staff disable and requester revoke close the affected WebSockets on every replica at once.
@@ -175,6 +178,24 @@ Texts agents insert into the composer. Organization admins keep shared replies; 
 - The workbench interface (lightning button and "/" in the composer, a Quick replies tab under Knowledge, "save as quick reply" on sent messages) is planned with the workbench redesign.
 
 Design: [quick-replies.md](quick-replies.md).
+
+## Product catalog
+
+Agents search the integrating platform's products live and send product cards that the server builds from the platform's data. IM stores no catalog. On when `IM_PLATFORM_CATALOG_URL` is set (it needs `IM_SETTINGS_KEY`); `GET /v1/capabilities` reports `catalog`.
+
+| Operation | Endpoint |
+|---|---|
+| Search (agents) | `GET /v1/catalog/products?q=&cursor=&limit=` |
+| One product with its variants (agents; a requester only for the product of their own conversation) | `GET /v1/catalog/products/{id}?conversation_id=` |
+| Send a card built from the catalog (assigned agent) | `POST /v1/conversations/{id}/catalog-cards` `{request_key, product_id, variant_id?}` |
+| IM's public keys for the platform | `GET /v1/platform/jwks.json` (public, cached 5 minutes) |
+
+- IM signs each call to the platform with its own Ed25519 key (`iss` `7link-im`, `aud` the origin of the catalog URL, 60 seconds, `tenant`, `sub`, `role`) and sends the conversation or user language as `Accept-Language`. The key is created on first need, kept in MySQL with the private half encrypted, and shared by all replicas.
+- Products have up to 3 options and 100 variants. A product with variants needs a chosen variant (400 `variant_required`); its option values become the card fields, and its price, image and link replace the product's. A variant that cannot be bought is sent with `available: false` and shown out of stock.
+- IM drops products and variants that break the contract (lengths, https-only links, control or text-direction characters), waits at most 3 seconds, reads at most 1 MiB, and caches a product for 30 seconds. Failures answer 503 `catalog_unavailable`; a product the platform does not know answers 404.
+- The agent's product search sheet and the customer's variant picker are planned with the workbench redesign.
+
+Design: [product-catalog.md](product-catalog.md). Platform contract and Spring Boot sample: help center, Business backend integration → Product catalog.
 
 ## Attachments and voice notes
 

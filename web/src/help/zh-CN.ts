@@ -243,6 +243,7 @@ const content: HelpContent = {
                 { type: "table", head: ["变量", "默认值", "含义"], rows: [
                   [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "监听地址"],
                   [[c("IM_OPERATOR_TENANT")], "初始化或平台组织", "其管理员为运营人员的组织"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "无", ["平台商品目录接口的基础地址；开启后坐席可以搜索商品并发送目录卡片。需要 ", c("IM_SETTINGS_KEY"), "；见", a("商品目录", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), "、", c("IM_AGORA_APP_CERTIFICATE")], "无", "为所有组织启用语音通话"],
                   [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、移动推送和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "已关闭会话移入归档前的天数，运行时"],
@@ -668,6 +669,90 @@ const content: HelpContent = {
                 ] },
                 { type: "p", text: "坐席打开会话时，先列出客户所选规格的回复，然后是该商品、该队列，最后是整个组织的回复。同一级别内，个人回复排在共享回复之前，再按使用次数从多到少、按标题排序。某个规格的回复不会出现在同一商品的其他规格上。" },
                 { type: "code", sample: s.quickReplySync },
+              ],
+            },
+          ],
+        },
+        {
+          id: "product-catalog",
+          title: "商品目录",
+          intro: [
+            { type: "p", text: "坐席实时搜索你的商品，并发送由 IM 根据你的数据生成的商品卡片，包括顾客咨询的规格。IM 不保存商品目录的副本：它用自己的密钥签名，调用你后端的两个只读接口。" },
+          ],
+          sections: [
+            {
+              id: "catalog-setup",
+              title: "开启",
+              blocks: [
+                { type: "steps", items: [
+                  ["在你的后端提供下面两个接口，只接受 IM 签名的请求。"],
+                  ["在每个 IM 副本上把 ", c("IM_PLATFORM_CATALOG_URL"), " 设为它们的基础地址，并配置 ", c("IM_SETTINGS_KEY"), "，然后重启。"],
+                  ["客户端会在 ", c("GET /v1/capabilities"), " 中看到 ", c("catalog"), " 为 true。未设置地址时该功能关闭，目录接口返回 404。"],
+                ] },
+                { type: "code", sample: s.catalogEnv, caption: "IM" },
+              ],
+            },
+            {
+              id: "catalog-auth",
+              title: "验证 IM 的调用",
+              blocks: [
+                { type: "p", text: ["每次调用都带有 ", c("Authorization: Bearer <JWT>"), "，由 IM 的 Ed25519 密钥签名（", c("alg"), " 为 EdDSA）。IM 在首次需要时生成密钥，并在 ", c("GET /v1/platform/jwks.json"), " 公开公钥（无需登录，可缓存 5 分钟）。", c("Accept-Language"), " 传递会话或用户的语言。"] },
+                { type: "table", head: ["声明", "值"], rows: [
+                  [[c("iss")], [c("7link-im")]],
+                  [[c("aud")], [c("IM_PLATFORM_CATALOG_URL"), " 的源，例如 ", c("https://platform.example.com")]],
+                  [[c("iat"), "、", c("exp")], "签发时间和过期时间，相差 60 秒"],
+                  [[c("jti")], "每次调用唯一"],
+                  [[c("tenant")], "你在断言中使用的组织 ID；只返回该组织的商品"],
+                  [[c("sub")], "坐席或请求方在 IM 中的 actor ID"],
+                  [[c("role")], [c("agent"), " 或 ", c("requester")]],
+                ] },
+                { type: "code", sample: s.catalogToken },
+              ],
+            },
+            {
+              id: "catalog-contract",
+              title: "IM 调用的接口",
+              blocks: [
+                { type: "table", head: ["调用", "响应"], rows: [
+                  [[c("GET {base}/products?q=&cursor=&limit=")], [c("{items: [product], next_cursor}"), "；", c("limit"), " 为 1 到 50，", c("next_cursor"), " 最多 512 个可打印字符，最后一页不返回。仅坐席调用。"]],
+                  [[c("GET {base}/products/{id}")], ["返回一个商品，不存在时返回 404。坐席调用，请求方只能查询自己会话中的商品。"]],
+                ] },
+                { type: "table", head: ["字段", "规则"], rows: [
+                  [[c("id")], "必填，最多 128 个字符"],
+                  [[c("title")], "必填，最多 120 个字符"],
+                  [[c("price")], "可选的展示文本，最多 32 个字符，例如 RM 59.00"],
+                  [[c("image"), "、", c("url")], "可选，只能是 https，不能带用户名或密码"],
+                  [[c("options")], ["最多 3 个 ", c("{name, values}"), "：名称最多 32 个字符，1 到 100 个互不相同的值，每个最多 120 个字符"]],
+                  [[c("variants")], ["最多 100 个 ", c("{id, title?, options, price?, image?, url?, available}"), "：", c("options"), " 为每个选项指定一个已列出的值；", c("available"), " 为 false 表示缺货"]],
+                ] },
+                { type: "list", items: [
+                  "文本不能包含控制字符或文字方向字符。不符合规则的规格或搜索结果会被 IM 丢弃；全部规格都无效的商品，或不符合规则的单个商品查询，按失败处理。",
+                  ["IM 最多等待 3 秒，最多读取 1 MiB，只跟随同源的重定向。失败时向客户端返回 503 ", c("catalog_unavailable"), " 并记录日志；你返回的 404 会原样返回 404。"],
+                  "IM 按组织和语言把单个商品缓存最多 30 秒，因此不要按用户返回不同的商品内容。",
+                ] },
+                { type: "code", sample: s.catalogProduct },
+              ],
+            },
+            {
+              id: "catalog-cards",
+              title: "带规格的卡片",
+              blocks: [
+                { type: "list", items: [
+                  ["会话的负责坐席调用 ", c("POST /v1/conversations/{id}/catalog-cards"), "，传入 ", c("product_id"), " 和 ", c("variant_id"), "。IM 获取商品并生成卡片：标题、规格的选项值作为字段，规格的价格、图片和链接优先于商品的。卡片带有 ", c("source"), " catalog，客户端显示为已核实。"],
+                  ["有规格的商品必须指定规格：未指定时返回 400 ", c("variant_required"), "；商品中不存在的规格返回 400 ", c("unknown_variant"), "。不可购买的规格也可以发送，卡片显示为缺货。"],
+                  ["顾客发送的卡片仍由客户端提供，属于未经核实。商品页给出完整规格时，客户端带上 ", c("variant_id"), " 发送；否则先调用 ", c("GET /v1/catalog/products/{id}?conversation_id="), "，请顾客选择后再发送。配置了商品目录时，IM 会核对该规格是否存在。"],
+                ] },
+                { type: "code", sample: s.catalogSdk },
+              ],
+            },
+            {
+              id: "catalog-spring",
+              title: "Spring Boot 示例",
+              blocks: [
+                { type: "p", text: ["资源服务器验证 IM 的令牌；控制器按调用方的语言从你自己的商品服务返回数据。", c("SupportProperties"), " 是会话示例中的配置。"] },
+                { type: "code", sample: s.catalogDependency, caption: "pom.xml" },
+                { type: "code", sample: s.catalogSecurity },
+                { type: "code", sample: s.catalogController },
               ],
             },
           ],

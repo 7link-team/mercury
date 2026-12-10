@@ -16,6 +16,10 @@ type Capabilities struct {
 	// PlatformName names the parent organization that platform support
 	// reaches, when the tenant was placed under one by its platform.
 	PlatformName string `json:"platform_name,omitempty"`
+	// Catalog reports whether the platform's product catalog is configured
+	// (IM_PLATFORM_CATALOG_URL): agents can search it and send catalog cards,
+	// and requesters can look up the product of their conversation.
+	Catalog bool `json:"catalog"`
 }
 
 // platformLinkFor returns the organization the caller's agents can contact:

@@ -243,6 +243,7 @@ const content: HelpContent = {
                 { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
                   [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Listen address"],
                   [[c("IM_OPERATOR_TENANT")], "setup or platform organization", "Organization whose administrators are operators"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "none", ["Base URL of your platform's product catalog API; lets agents search products and send catalog cards. Needs ", c("IM_SETTINGS_KEY"), "; see ", a("Product catalog", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "none", "Voice calls for every organization"],
                   [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "none", ["Files for several voice providers, mobile push and email; see ", a("Email, push and calls", "#channels")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Days before a closed conversation moves to the archive, runtime"],
@@ -668,6 +669,90 @@ const content: HelpContent = {
                 ] },
                 { type: "p", text: "When an agent opens a conversation, replies for the customer's variant come first, then the product, then the queue, then the whole organization. Within each level, personal replies come before shared ones, then the most used, then by title. A variant reply never shows for another variant of the same product." },
                 { type: "code", sample: s.quickReplySync },
+              ],
+            },
+          ],
+        },
+        {
+          id: "product-catalog",
+          title: "Product catalog",
+          intro: [
+            { type: "p", text: "Agents search your products live and send product cards that IM builds from your data, with the variant the customer asks about. IM keeps no copy of your catalog: it calls two read-only endpoints on your backend, signed with its own key." },
+          ],
+          sections: [
+            {
+              id: "catalog-setup",
+              title: "Turn it on",
+              blocks: [
+                { type: "steps", items: [
+                  ["Serve the two endpoints below on your backend, accepting only requests IM signed."],
+                  ["Set ", c("IM_PLATFORM_CATALOG_URL"), " to their base URL and ", c("IM_SETTINGS_KEY"), " on every IM replica, then restart."],
+                  ["Clients see ", c("catalog"), " true in ", c("GET /v1/capabilities"), ". Without the URL the feature is off and the catalog endpoints answer 404."],
+                ] },
+                { type: "code", sample: s.catalogEnv, caption: "IM" },
+              ],
+            },
+            {
+              id: "catalog-auth",
+              title: "Verify IM's calls",
+              blocks: [
+                { type: "p", text: ["Every call carries ", c("Authorization: Bearer <JWT>"), " signed with IM's Ed25519 key (", c("alg"), " EdDSA). IM creates the key on first need and publishes the public half at ", c("GET /v1/platform/jwks.json"), " (public, cache it for 5 minutes). ", c("Accept-Language"), " carries the language of the conversation or of the user."] },
+                { type: "table", head: ["Claim", "Value"], rows: [
+                  [[c("iss")], [c("7link-im")]],
+                  [[c("aud")], ["The origin of ", c("IM_PLATFORM_CATALOG_URL"), ", such as ", c("https://platform.example.com")]],
+                  [[c("iat"), ", ", c("exp")], "Issue time and expiry, 60 seconds apart"],
+                  [[c("jti")], "Unique per call"],
+                  [[c("tenant")], "The organization ID your assertions use; return only that organization's products"],
+                  [[c("sub")], "The IM actor ID of the agent or requester"],
+                  [[c("role")], [c("agent"), " or ", c("requester")]],
+                ] },
+                { type: "code", sample: s.catalogToken },
+              ],
+            },
+            {
+              id: "catalog-contract",
+              title: "The endpoints IM calls",
+              blocks: [
+                { type: "table", head: ["Call", "Answer"], rows: [
+                  [[c("GET {base}/products?q=&cursor=&limit=")], [c("{items: [product], next_cursor}"), "; ", c("limit"), " is 1 to 50, ", c("next_cursor"), " up to 512 printable characters, absent on the last page. Agents only."]],
+                  [[c("GET {base}/products/{id}")], ["A product, or 404 when it does not exist. Agents, and requesters for the product of their own conversation."]],
+                ] },
+                { type: "table", head: ["Field", "Rule"], rows: [
+                  [[c("id")], "Required, up to 128 characters"],
+                  [[c("title")], "Required, up to 120 characters"],
+                  [[c("price")], "Optional display text up to 32 characters, such as RM 59.00"],
+                  [[c("image"), ", ", c("url")], "Optional, https only, no user name or password"],
+                  [[c("options")], ["Up to 3 of ", c("{name, values}"), ": name up to 32 characters, 1 to 100 distinct values of up to 120"]],
+                  [[c("variants")], ["Up to 100 of ", c("{id, title?, options, price?, image?, url?, available}"), ": ", c("options"), " names one listed value of every option; ", c("available"), " false means out of stock"]],
+                ] },
+                { type: "list", items: [
+                  "Text may not contain control or text-direction characters. IM leaves out a variant or a search result that breaks these rules; a product whose variants are all invalid, or a product lookup that breaks them, is treated as a failure.",
+                  ["IM waits at most 3 seconds, reads at most 1 MiB, and follows redirects only on the same origin. A failure answers 503 with ", c("catalog_unavailable"), " to the client and is logged; your 404 answers 404."],
+                  "IM caches a product for up to 30 seconds per organization and language, so do not vary a product by user.",
+                ] },
+                { type: "code", sample: s.catalogProduct },
+              ],
+            },
+            {
+              id: "catalog-cards",
+              title: "Cards with variants",
+              blocks: [
+                { type: "list", items: [
+                  ["The assigned agent sends ", c("POST /v1/conversations/{id}/catalog-cards"), " with ", c("product_id"), " and ", c("variant_id"), ". IM fetches the product and builds the card: the title, the variant's option values as fields, and the variant's price, image and link in place of the product's. The card carries ", c("source"), " catalog and clients show it as verified."],
+                  ["A product with variants needs one: without it the answer is 400 ", c("variant_required"), "; a variant the product does not list answers 400 ", c("unknown_variant"), ". A variant that is not available can still be sent; the card shows it out of stock."],
+                  ["A customer's card still comes from the client and stays unverified. When the product page gives a complete variant, the client sends it with ", c("variant_id"), "; otherwise it fetches ", c("GET /v1/catalog/products/{id}?conversation_id="), " and asks the customer to choose. With the catalog configured, IM checks that the variant exists."],
+                ] },
+                { type: "code", sample: s.catalogSdk },
+              ],
+            },
+            {
+              id: "catalog-spring",
+              title: "Spring Boot example",
+              blocks: [
+                { type: "p", text: ["The resource server verifies IM's tokens; the controller answers from your own product service in the caller's language. ", c("SupportProperties"), " is the configuration from the session example."] },
+                { type: "code", sample: s.catalogDependency, caption: "pom.xml" },
+                { type: "code", sample: s.catalogSecurity },
+                { type: "code", sample: s.catalogController },
               ],
             },
           ],
