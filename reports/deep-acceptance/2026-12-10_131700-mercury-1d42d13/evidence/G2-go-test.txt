@@ -1,0 +1,67 @@
+ok  	sevenlink.im/cmd/7link-im	19.820s	coverage: 29.1% of statements
+ok  	sevenlink.im/internal/geoip	14.799s	coverage: 74.2% of statements
+2026/12/10 13:22:16 INFO guid generator ready worker_id=0
+2026/12/10 13:22:18 INFO guid generator ready worker_id=0
+2026/12/10 13:22:18 INFO guid generator ready worker_id=0
+2026/12/10 13:22:19 INFO guid generator ready worker_id=0
+2026/12/10 13:22:19 ERROR read archived conversation tenant=49752061037772800 conversation=49752061104881664 error="archive object 49752061037772800/49752061104881664.json.gz failed its integrity check"
+2026/12/10 13:22:19 INFO guid generator ready worker_id=0
+2026/12/10 13:22:20 INFO guid generator ready worker_id=0
+2026/12/10 13:22:20 INFO guid generator ready worker_id=0
+2026/12/10 13:22:21 INFO guid generator ready worker_id=0
+2026/12/10 13:22:21 INFO guid generator ready worker_id=0
+2026/12/10 13:22:26 INFO guid generator ready worker_id=0
+2026/12/10 13:22:26 INFO guid generator ready worker_id=1
+2026/12/10 13:22:26 INFO guid generator ready worker_id=2
+2026/12/10 13:22:26 INFO guid generator ready worker_id=3
+2026/12/10 13:22:32 INFO guid generator ready worker_id=0
+2026/12/10 13:22:32 INFO guid generator ready worker_id=0
+2026/12/10 13:22:33 INFO guid generator ready worker_id=0
+--- FAIL: TestOpenAPIConventions (0.01s)
+    openapi_test.go:70: the overview must link to the Spring Boot guide
+2026/12/10 13:22:33 INFO guid generator ready worker_id=0
+2026/12/10 13:22:35 INFO guid generator ready worker_id=0
+2026/12/10 13:22:35 INFO guid generator ready worker_id=0
+2026/12/10 13:22:36 INFO guid generator ready worker_id=0
+2026/12/10 13:22:37 INFO guid generator ready worker_id=0
+2026/12/10 13:22:38 INFO guid generator ready worker_id=0
+2026/12/10 13:22:40 INFO guid generator ready worker_id=0
+2026/12/10 13:22:41 INFO guid generator ready worker_id=0
+FAIL
+coverage: 96.3% of statements
+FAIL	sevenlink.im/internal/httpserver	41.574s
+ok  	sevenlink.im/internal/infra/dlock	6.696s	coverage: 23.1% of statements
+	sevenlink.im/internal/infra/dlock/dbgen		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/dlock/model		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/dlock/query	9.010s	coverage: 19.7% of statements
+ok  	sevenlink.im/internal/infra/guid	15.028s	coverage: 91.2% of statements
+	sevenlink.im/internal/infra/guid/i18n		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/guid/proto/gen/go/guid/v1		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/wuid	4.599s	coverage: 45.6% of statements
+	sevenlink.im/internal/infra/wuid/dbgen		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/wuid/model		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/wuid/query	19.776s	coverage: 30.4% of statements
+ok  	sevenlink.im/internal/platform	4.110s	coverage: 48.3% of statements
+ok  	sevenlink.im/internal/platformauth	4.659s	coverage: 85.8% of statements
+	sevenlink.im/internal/platformauth/platformtest		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/realtime	19.035s	coverage: 90.9% of statements
+ok  	sevenlink.im/internal/rtc	4.630s	coverage: 96.9% of statements
+ok  	sevenlink.im/internal/settings	7.283s	coverage: 85.3% of statements
+ok  	sevenlink.im/internal/storage	7.853s	coverage: 15.5% of statements
+ok  	sevenlink.im/internal/support	63.128s	coverage: 17.9% of statements
+ok  	sevenlink.im/pkg/appenv	0.143s	coverage: 96.4% of statements
+ok  	sevenlink.im/pkg/config	0.333s	coverage: 93.0% of statements
+ok  	sevenlink.im/pkg/extension/goose	16.811s	coverage: 81.5% of statements
+ok  	sevenlink.im/pkg/extension/gorm	14.462s	coverage: 90.4% of statements
+ok  	sevenlink.im/pkg/extension/gorm/gen	15.500s	coverage: 25.0% of statements
+ok  	sevenlink.im/pkg/extension/grpc	3.743s	coverage: 90.2% of statements
+ok  	sevenlink.im/pkg/extension/huma	3.750s	coverage: 80.0% of statements
+ok  	sevenlink.im/pkg/extension/huma/docs	11.894s	coverage: 95.8% of statements
+ok  	sevenlink.im/pkg/extension/huma/fieldrules	0.143s	coverage: 100.0% of statements
+ok  	sevenlink.im/pkg/extension/huma/respx	6.265s	coverage: 93.5% of statements
+	sevenlink.im/pkg/extension/slog		coverage: 0.0% of statements
+ok  	sevenlink.im/pkg/guid	0.125s	coverage: 100.0% of statements
+ok  	sevenlink.im/pkg/i18n	0.510s	coverage: 98.5% of statements
+ok  	sevenlink.im/pkg/module	15.501s	coverage: 90.7% of statements
+ok  	sevenlink.im/pkg/timezone	0.191s	coverage: 100.0% of statements
+FAIL

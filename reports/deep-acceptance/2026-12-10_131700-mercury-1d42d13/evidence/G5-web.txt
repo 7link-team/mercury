@@ -1,0 +1,595 @@
+
+> test:sdk
+> npm run build:sdk && node --test --experimental-test-coverage --test-coverage-include=sdk/dist/sdk.js --test-coverage-lines=90 --test-coverage-branches=90 test/sdk.mjs
+
+
+> build:sdk
+> tsc -p tsconfig.sdk.json
+
+TAP version 13
+# Subtest: guest startup omits authentication and encodes the tenant path
+ok 1 - guest startup omits authentication and encodes the tenant path
+  ---
+  duration_ms: 14.913
+  type: 'test'
+  ...
+# Subtest: identity sends GET /v1/session
+ok 2 - identity sends GET /v1/session
+  ---
+  duration_ms: 1.0082
+  type: 'test'
+  ...
+# Subtest: openPlatformSupport sends POST /v1/platform-support/sessions
+ok 3 - openPlatformSupport sends POST /v1/platform-support/sessions
+  ---
+  duration_ms: 0.2254
+  type: 'test'
+  ...
+# Subtest: conversationContext sends GET /v1/conversations/A%2FB/context
+ok 4 - conversationContext sends GET /v1/conversations/A%2FB/context
+  ---
+  duration_ms: 0.1929
+  type: 'test'
+  ...
+# Subtest: realtimeUsers sends GET /v1/realtime/users
+ok 5 - realtimeUsers sends GET /v1/realtime/users
+  ---
+  duration_ms: 0.2125
+  type: 'test'
+  ...
+# Subtest: queueStatus sends GET /v1/conversations/r%2F1/queue
+ok 6 - queueStatus sends GET /v1/conversations/r%2F1/queue
+  ---
+  duration_ms: 0.1781
+  type: 'test'
+  ...
+# Subtest: leaveMessage sends POST /v1/conversations/r1/leave-message
+ok 7 - leaveMessage sends POST /v1/conversations/r1/leave-message
+  ---
+  duration_ms: 0.1874
+  type: 'test'
+  ...
+# Subtest: suggestedArticle sends GET /v1/conversations/r1/articles/a%2F1
+ok 8 - suggestedArticle sends GET /v1/conversations/r1/articles/a%2F1
+  ---
+  duration_ms: 0.2449
+  type: 'test'
+  ...
+# Subtest: sendCard sends POST /v1/conversations/r%2F1/cards
+ok 9 - sendCard sends POST /v1/conversations/r%2F1/cards
+  ---
+  duration_ms: 0.2684
+  type: 'test'
+  ...
+# Subtest: queuePolicies sends GET /v1/console/queue-policies
+ok 10 - queuePolicies sends GET /v1/console/queue-policies
+  ---
+  duration_ms: 0.1876
+  type: 'test'
+  ...
+# Subtest: updateQueuePolicy sends PUT /v1/console/queue-policies/default
+ok 11 - updateQueuePolicy sends PUT /v1/console/queue-policies/default
+  ---
+  duration_ms: 0.1953
+  type: 'test'
+  ...
+# Subtest: consoleLive sends GET /v1/console/live
+ok 12 - consoleLive sends GET /v1/console/live
+  ---
+  duration_ms: 0.2294
+  type: 'test'
+  ...
+# Subtest: consoleLive sends GET /v1/console/live?tenant=*
+ok 13 - consoleLive sends GET /v1/console/live?tenant=*
+  ---
+  duration_ms: 0.1466
+  type: 'test'
+  ...
+# Subtest: consoleLive sends GET /v1/console/live?tenant=shop%2F7
+ok 14 - consoleLive sends GET /v1/console/live?tenant=shop%2F7
+  ---
+  duration_ms: 0.2563
+  type: 'test'
+  ...
+# Subtest: consoleTrends sends GET /v1/console/trends?range=1h
+ok 15 - consoleTrends sends GET /v1/console/trends?range=1h
+  ---
+  duration_ms: 0.2617
+  type: 'test'
+  ...
+# Subtest: consoleTrends sends GET /v1/console/trends?range=24h&tenant=*
+ok 16 - consoleTrends sends GET /v1/console/trends?range=24h&tenant=*
+  ---
+  duration_ms: 0.741
+  type: 'test'
+  ...
+# Subtest: consoleOverview sends GET /v1/console/overview
+ok 17 - consoleOverview sends GET /v1/console/overview
+  ---
+  duration_ms: 0.201
+  type: 'test'
+  ...
+# Subtest: consoleOverview sends GET /v1/console/overview?q=shop%267
+ok 18 - consoleOverview sends GET /v1/console/overview?q=shop%267
+  ---
+  duration_ms: 0.2853
+  type: 'test'
+  ...
+# Subtest: consoleSettings sends GET /v1/console/settings
+ok 19 - consoleSettings sends GET /v1/console/settings
+  ---
+  duration_ms: 0.1887
+  type: 'test'
+  ...
+# Subtest: updateConsoleSetting sends PUT /v1/console/settings/geoip.sources
+ok 20 - updateConsoleSetting sends PUT /v1/console/settings/geoip.sources
+  ---
+  duration_ms: 0.212
+  type: 'test'
+  ...
+# Subtest: updateConsoleSetting sends PUT /v1/console/settings/visitor.ip_capture
+ok 21 - updateConsoleSetting sends PUT /v1/console/settings/visitor.ip_capture
+  ---
+  duration_ms: 0.2016
+  type: 'test'
+  ...
+# Subtest: resetConsoleSetting sends DELETE /v1/console/settings/a%2Fb?revision=rev%261&reason=Back+to+env
+ok 22 - resetConsoleSetting sends DELETE /v1/console/settings/a%2Fb?revision=rev%261&reason=Back+to+env
+  ---
+  duration_ms: 0.2035
+  type: 'test'
+  ...
+# Subtest: consoleSettingChanges sends GET /v1/console/settings/changes
+ok 23 - consoleSettingChanges sends GET /v1/console/settings/changes
+  ---
+  duration_ms: 0.1576
+  type: 'test'
+  ...
+# Subtest: consoleSettingChanges sends GET /v1/console/settings/changes?after=id%2F9
+ok 24 - consoleSettingChanges sends GET /v1/console/settings/changes?after=id%2F9
+  ---
+  duration_ms: 0.1327
+  type: 'test'
+  ...
+# Subtest: staffLogin sends POST /v1/staff/login
+ok 25 - staffLogin sends POST /v1/staff/login
+  ---
+  duration_ms: 0.1716
+  type: 'test'
+  ...
+# Subtest: acceptInvitation sends POST /v1/staff/invitations/accept
+ok 26 - acceptInvitation sends POST /v1/staff/invitations/accept
+  ---
+  duration_ms: 0.1538
+  type: 'test'
+  ...
+# Subtest: inviteStaff sends POST /v1/staff/invitations
+ok 27 - inviteStaff sends POST /v1/staff/invitations
+  ---
+  duration_ms: 0.1533
+  type: 'test'
+  ...
+# Subtest: staffMembers sends GET /v1/staff?after=A%2FB
+ok 28 - staffMembers sends GET /v1/staff?after=A%2FB
+  ---
+  duration_ms: 0.1522
+  type: 'test'
+  ...
+# Subtest: disableStaff sends POST /v1/staff/A%2FB/disable
+ok 29 - disableStaff sends POST /v1/staff/A%2FB/disable
+  ---
+  duration_ms: 0.1525
+  type: 'test'
+  ...
+# Subtest: logout sends POST /v1/session/logout
+ok 30 - logout sends POST /v1/session/logout
+  ---
+  duration_ms: 0.1509
+  type: 'test'
+  ...
+# Subtest: createTicket sends POST /v1/conversations/room%2F01/ticket
+ok 31 - createTicket sends POST /v1/conversations/room%2F01/ticket
+  ---
+  duration_ms: 0.1418
+  type: 'test'
+  ...
+# Subtest: tickets sends GET /v1/tickets?after=cursor%2F1&limit=7&status=resolved
+ok 32 - tickets sends GET /v1/tickets?after=cursor%2F1&limit=7&status=resolved
+  ---
+  duration_ms: 0.1894
+  type: 'test'
+  ...
+# Subtest: tickets sends GET /v1/tickets?after=&limit=30
+ok 33 - tickets sends GET /v1/tickets?after=&limit=30
+  ---
+  duration_ms: 0.1426
+  type: 'test'
+  ...
+# Subtest: ticketSLAPolicy sends GET /v1/tickets/sla-policy?queue_id=queue%2F1
+ok 34 - ticketSLAPolicy sends GET /v1/tickets/sla-policy?queue_id=queue%2F1
+  ---
+  duration_ms: 0.1643
+  type: 'test'
+  ...
+# Subtest: setTicketSLAPolicy sends PUT /v1/tickets/sla-policy?queue_id=queue%2F1
+ok 35 - setTicketSLAPolicy sends PUT /v1/tickets/sla-policy?queue_id=queue%2F1
+  ---
+  duration_ms: 0.1749
+  type: 'test'
+  ...
+# Subtest: ticket sends GET /v1/tickets/ticket%2F1
+ok 36 - ticket sends GET /v1/tickets/ticket%2F1
+  ---
+  duration_ms: 0.1417
+  type: 'test'
+  ...
+# Subtest: ticketEvents sends GET /v1/tickets/ticket%2F1/events?after=4&limit=9
+ok 37 - ticketEvents sends GET /v1/tickets/ticket%2F1/events?after=4&limit=9
+  ---
+  duration_ms: 0.1775
+  type: 'test'
+  ...
+# Subtest: ticketAssignees sends GET /v1/tickets/ticket%2F1/assignees?after=after%2B1
+ok 38 - ticketAssignees sends GET /v1/tickets/ticket%2F1/assignees?after=after%2B1
+  ---
+  duration_ms: 0.1734
+  type: 'test'
+  ...
+# Subtest: updateTicketWork sends PATCH /v1/tickets/ticket%2F1
+ok 39 - updateTicketWork sends PATCH /v1/tickets/ticket%2F1
+  ---
+  duration_ms: 0.1943
+  type: 'test'
+  ...
+# Subtest: changeTicketStatus sends PUT /v1/tickets/ticket%2F1/status
+ok 40 - changeTicketStatus sends PUT /v1/tickets/ticket%2F1/status
+  ---
+  duration_ms: 0.1643
+  type: 'test'
+  ...
+# Subtest: conversations sends GET /v1/conversations
+ok 41 - conversations sends GET /v1/conversations
+  ---
+  duration_ms: 0.1443
+  type: 'test'
+  ...
+# Subtest: inbox sends GET /v1/conversations/page?q=new+%2B+old&cursor=cursor%2F1&limit=10
+ok 42 - inbox sends GET /v1/conversations/page?q=new+%2B+old&cursor=cursor%2F1&limit=10
+  ---
+  duration_ms: 0.182
+  type: 'test'
+  ...
+# Subtest: markRead sends PUT /v1/conversations/room%2F01/read
+ok 43 - markRead sends PUT /v1/conversations/room%2F01/read
+  ---
+  duration_ms: 0.1695
+  type: 'test'
+  ...
+# Subtest: routing sends GET /v1/routing
+ok 44 - routing sends GET /v1/routing
+  ---
+  duration_ms: 0.182
+  type: 'test'
+  ...
+# Subtest: availability sends PUT /v1/routing/availability
+ok 45 - availability sends PUT /v1/routing/availability
+  ---
+  duration_ms: 0.173
+  type: 'test'
+  ...
+# Subtest: knowledge sends GET /v1/knowledge/articles?q=help&after=&drafts=true
+ok 46 - knowledge sends GET /v1/knowledge/articles?q=help&after=&drafts=true
+  ---
+  duration_ms: 0.1788
+  type: 'test'
+  ...
+# Subtest: article sends GET /v1/knowledge/articles/article%2F01?draft=false
+ok 47 - article sends GET /v1/knowledge/articles/article%2F01?draft=false
+  ---
+  duration_ms: 0.16
+  type: 'test'
+  ...
+# Subtest: saveArticle sends POST /v1/knowledge/articles
+ok 48 - saveArticle sends POST /v1/knowledge/articles
+  ---
+  duration_ms: 0.7211
+  type: 'test'
+  ...
+# Subtest: saveArticle sends PUT /v1/knowledge/articles/article%2F01
+ok 49 - saveArticle sends PUT /v1/knowledge/articles/article%2F01
+  ---
+  duration_ms: 0.2337
+  type: 'test'
+  ...
+# Subtest: publishArticle sends PUT /v1/knowledge/articles/article%2F01/publication
+ok 50 - publishArticle sends PUT /v1/knowledge/articles/article%2F01/publication
+  ---
+  duration_ms: 0.217
+  type: 'test'
+  ...
+# Subtest: operationsReport sends GET /v1/reports/operations?from=2026-01-01&to=2026-01-02&queue=queue%2F1&after_agent=
+ok 51 - operationsReport sends GET /v1/reports/operations?from=2026-01-01&to=2026-01-02&queue=queue%2F1&after_agent=
+  ---
+  duration_ms: 0.2987
+  type: 'test'
+  ...
+# Subtest: registerPushDevice sends PUT /v1/devices/device%2F1/fcm
+ok 52 - registerPushDevice sends PUT /v1/devices/device%2F1/fcm
+  ---
+  duration_ms: 0.1713
+  type: 'test'
+  ...
+# Subtest: unregisterPushDevice sends DELETE /v1/devices/device%2F1/apns
+ok 53 - unregisterPushDevice sends DELETE /v1/devices/device%2F1/apns
+  ---
+  duration_ms: 0.1767
+  type: 'test'
+  ...
+# Subtest: staffSchedule sends GET /v1/staff/agent%2F1/schedule
+ok 54 - staffSchedule sends GET /v1/staff/agent%2F1/schedule
+  ---
+  duration_ms: 0.1535
+  type: 'test'
+  ...
+# Subtest: setStaffSchedule sends PUT /v1/staff/agent%2F1/schedule
+ok 55 - setStaffSchedule sends PUT /v1/staff/agent%2F1/schedule
+  ---
+  duration_ms: 0.1776
+  type: 'test'
+  ...
+# Subtest: setCapacity sends PUT /v1/staff/agent%2F1/capacity
+ok 56 - setCapacity sends PUT /v1/staff/agent%2F1/capacity
+  ---
+  duration_ms: 0.1717
+  type: 'test'
+  ...
+# Subtest: queues sends GET /v1/queues?after=queue%2F1
+ok 57 - queues sends GET /v1/queues?after=queue%2F1
+  ---
+  duration_ms: 0.1534
+  type: 'test'
+  ...
+# Subtest: createQueue sends POST /v1/queues
+ok 58 - createQueue sends POST /v1/queues
+  ---
+  duration_ms: 0.1747
+  type: 'test'
+  ...
+# Subtest: setQueueMember sends PUT /v1/queues/queue%2F1/members/agent%2F1
+ok 59 - setQueueMember sends PUT /v1/queues/queue%2F1/members/agent%2F1
+  ---
+  duration_ms: 0.1606
+  type: 'test'
+  ...
+# Subtest: queueMembers sends GET /v1/queues/queue%2F1/members?after=agent%2F1
+ok 60 - queueMembers sends GET /v1/queues/queue%2F1/members?after=agent%2F1
+  ---
+  duration_ms: 0.163
+  type: 'test'
+  ...
+# Subtest: create sends POST /v1/conversations
+ok 61 - create sends POST /v1/conversations
+  ---
+  duration_ms: 0.1805
+  type: 'test'
+  ...
+# Subtest: create sends POST /v1/conversations
+ok 62 - create sends POST /v1/conversations
+  ---
+  duration_ms: 0.1382
+  type: 'test'
+  ...
+# Subtest: claim sends POST /v1/conversations/room%2F01/claim
+ok 63 - claim sends POST /v1/conversations/room%2F01/claim
+  ---
+  duration_ms: 0.156
+  type: 'test'
+  ...
+# Subtest: transferTargets sends GET /v1/conversations/transfer-targets?after=next&conversation_id=room%2F01
+ok 64 - transferTargets sends GET /v1/conversations/transfer-targets?after=next&conversation_id=room%2F01
+  ---
+  duration_ms: 0.1453
+  type: 'test'
+  ...
+# Subtest: transfer sends POST /v1/conversations/room%2F01/transfer
+ok 65 - transfer sends POST /v1/conversations/room%2F01/transfer
+  ---
+  duration_ms: 0.1651
+  type: 'test'
+  ...
+# Subtest: close sends POST /v1/conversations/room%2F01/close
+ok 66 - close sends POST /v1/conversations/room%2F01/close
+  ---
+  duration_ms: 0.1406
+  type: 'test'
+  ...
+# Subtest: send sends POST /v1/conversations/room%2F01/messages
+ok 67 - send sends POST /v1/conversations/room%2F01/messages
+  ---
+  duration_ms: 0.1491
+  type: 'test'
+  ...
+# Subtest: history sends GET /v1/conversations/room%2F01/messages?limit=100&after=12
+ok 68 - history sends GET /v1/conversations/room%2F01/messages?limit=100&after=12
+  ---
+  duration_ms: 0.1406
+  type: 'test'
+  ...
+# Subtest: capabilities sends GET /v1/capabilities
+ok 69 - capabilities sends GET /v1/capabilities
+  ---
+  duration_ms: 0.1324
+  type: 'test'
+  ...
+# Subtest: activeCalls sends GET /v1/calls
+ok 70 - activeCalls sends GET /v1/calls
+  ---
+  duration_ms: 0.1346
+  type: 'test'
+  ...
+# Subtest: latestCall sends GET /v1/conversations/room%2F01/calls/latest
+ok 71 - latestCall sends GET /v1/conversations/room%2F01/calls/latest
+  ---
+  duration_ms: 0.14
+  type: 'test'
+  ...
+# Subtest: startCall sends POST /v1/conversations/room%2F01/calls
+ok 72 - startCall sends POST /v1/conversations/room%2F01/calls
+  ---
+  duration_ms: 0.157
+  type: 'test'
+  ...
+# Subtest: changeCallState sends POST /v1/conversations/room%2F01/calls/call%2F1/state
+ok 73 - changeCallState sends POST /v1/conversations/room%2F01/calls/call%2F1/state
+  ---
+  duration_ms: 0.1675
+  type: 'test'
+  ...
+# Subtest: callCredentials sends POST /v1/conversations/room%2F01/calls/call%2F1/credentials
+ok 74 - callCredentials sends POST /v1/conversations/room%2F01/calls/call%2F1/credentials
+  ---
+  duration_ms: 0.1752
+  type: 'test'
+  ...
+# Subtest: translates structured and non-JSON failures to APIError
+ok 75 - translates structured and non-JSON failures to APIError
+  ---
+  duration_ms: 1.0069
+  type: 'test'
+  ...
+# Subtest: transfers binary attachments with idempotency and cancellation
+ok 76 - transfers binary attachments with idempotency and cancellation
+  ---
+  duration_ms: 1.339
+  type: 'test'
+  ...
+# Subtest: watch refreshes on connection and sync events and releases the fallback timer
+ok 77 - watch refreshes on connection and sync events and releases the fallback timer
+  ---
+  duration_ms: 1.5962
+  type: 'test'
+  ...
+# Subtest: attachment previews follow verified voice types and file extensions
+ok 78 - attachment previews follow verified voice types and file extensions
+  ---
+  duration_ms: 0.5055
+  type: 'test'
+  ...
+# Subtest: page context reports safe browser details and the discussed item
+ok 79 - page context reports safe browser details and the discussed item
+  ---
+  duration_ms: 11.6997
+  type: 'test'
+  ...
+# Subtest: user agent summaries name the platform, browser, and host app
+ok 80 - user agent summaries name the platform, browser, and host app
+  ---
+  duration_ms: 0.3899
+  type: 'test'
+  ...
+1..80
+# tests 80
+# suites 0
+# pass 80
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 171.6103
+# start of coverage report
+# --------------------------------------------------------------------------
+# file      | line % | branch % | funcs % | uncovered lines
+# --------------------------------------------------------------------------
+# sdk       |        |          |         | 
+#  dist     |        |          |         | 
+#   sdk.js  |  97.13 |    96.09 |   91.92 | 3-4 20-21 42-43 120-121 246-247
+# --------------------------------------------------------------------------
+# all files |  97.13 |    96.09 |   91.92 | 
+# --------------------------------------------------------------------------
+# end of coverage report
+
+> build
+> tsc --noEmit && vite build
+
+[36mvite v7.3.8 [32mbuilding client environment for production...[36m[39m
+transforming...
+[32m✓[39m 1584 modules transformed.
+rendering chunks...
+computing gzip size...
+[2mdist/[22m[32mhelp.html                                        [39m[1m[2m    1.07 kB[22m[1m[22m[2m │ gzip:   0.60 kB[22m
+[2mdist/[22m[32mconsole.html                                     [39m[1m[2m    1.95 kB[22m[1m[22m[2m │ gzip:   0.82 kB[22m
+[2mdist/[22m[32mindex.html                                       [39m[1m[2m   15.96 kB[22m[1m[22m[2m │ gzip:   3.93 kB[22m
+[2mdist/[22m[35massets/theme-BiB6VKyz.css                        [39m[1m[2m    8.03 kB[22m[1m[22m[2m │ gzip:   2.16 kB[22m
+[2mdist/[22m[35massets/help-BlPvW7a1.css                         [39m[1m[2m   10.68 kB[22m[1m[22m[2m │ gzip:   2.90 kB[22m
+[2mdist/[22m[35massets/main-CRfXj8jF.css                         [39m[1m[2m   15.98 kB[22m[1m[22m[2m │ gzip:   3.99 kB[22m
+[2mdist/[22m[35massets/console-CpqHGYio.css                      [39m[1m[2m   28.57 kB[22m[1m[22m[2m │ gzip:   6.46 kB[22m
+[2mdist/[22m[36massets/channel-BGcIeewe.js                       [39m[1m[2m    0.12 kB[22m[1m[22m[2m │ gzip:   0.13 kB[22m
+[2mdist/[22m[36massets/chunk-2Q5K7J3B-R1sGpcOH.js                [39m[1m[2m    0.19 kB[22m[1m[22m[2m │ gzip:   0.16 kB[22m
+[2mdist/[22m[36massets/chunk-JWPE2WC7-B0mrQxLS.js                [39m[1m[2m    0.23 kB[22m[1m[22m[2m │ gzip:   0.17 kB[22m
+[2mdist/[22m[36massets/chunk-XXDRQBXY-6mt9VXhq.js                [39m[1m[2m    0.23 kB[22m[1m[22m[2m │ gzip:   0.21 kB[22m
+[2mdist/[22m[36massets/_commonjsHelpers-Cpj98o6Y.js              [39m[1m[2m    0.24 kB[22m[1m[22m[2m │ gzip:   0.18 kB[22m
+[2mdist/[22m[36massets/chunk-5VM5RSS4-pf0Rq5Xf.js                [39m[1m[2m    0.37 kB[22m[1m[22m[2m │ gzip:   0.27 kB[22m
+[2mdist/[22m[36massets/stateDiagram-v2-MP3YSRHH-DeDV2VxK.js      [39m[1m[2m    0.48 kB[22m[1m[22m[2m │ gzip:   0.33 kB[22m
+[2mdist/[22m[36massets/chunk-POPQ4Y6H-DdU5ume9.js                [39m[1m[2m    0.51 kB[22m[1m[22m[2m │ gzip:   0.36 kB[22m
+[2mdist/[22m[36massets/classDiagram-ZZMXUADV-DUrYEP4B.js         [39m[1m[2m    0.52 kB[22m[1m[22m[2m │ gzip:   0.35 kB[22m
+[2mdist/[22m[36massets/classDiagram-v2-VYDZK3BY-Irr-dce5.js      [39m[1m[2m    0.52 kB[22m[1m[22m[2m │ gzip:   0.35 kB[22m
+[2mdist/[22m[36massets/swimlanesDiagram-VR7AAH4N-D5OyFGwf.js     [39m[1m[2m    0.60 kB[22m[1m[22m[2m │ gzip:   0.40 kB[22m
+[2mdist/[22m[36massets/infoDiagram-27XIBGKW-DprP7lhT.js          [39m[1m[2m    0.63 kB[22m[1m[22m[2m │ gzip:   0.43 kB[22m
+[2mdist/[22m[36massets/sizeCapture-INFHLROL-KbB6jQPE.js          [39m[1m[2m    0.98 kB[22m[1m[22m[2m │ gzip:   0.56 kB[22m
+[2mdist/[22m[36massets/preload-helper-BXl3LOEh.js                [39m[1m[2m    1.11 kB[22m[1m[22m[2m │ gzip:   0.65 kB[22m
+[2mdist/[22m[36massets/railroadDiagram-O6MQD6OU-wlftWZQe.js      [39m[1m[2m    1.65 kB[22m[1m[22m[2m │ gzip:   0.78 kB[22m
+[2mdist/[22m[36massets/abnfDiagram-VCTEODGH-CO8RlZIg.js          [39m[1m[2m    1.86 kB[22m[1m[22m[2m │ gzip:   0.92 kB[22m
+[2mdist/[22m[36massets/chunk-F27PBJKO-AxlHGBzQ.js                [39m[1m[2m    1.88 kB[22m[1m[22m[2m │ gzip:   0.83 kB[22m
+[2mdist/[22m[36massets/pegDiagram-XKGWAZYB-D_my9MfG.js           [39m[1m[2m    2.00 kB[22m[1m[22m[2m │ gzip:   0.95 kB[22m
+[2mdist/[22m[36massets/ebnfDiagram-PWID7BFC-BCiMepqS.js          [39m[1m[2m    2.05 kB[22m[1m[22m[2m │ gzip:   0.91 kB[22m
+[2mdist/[22m[36massets/theme-DBCyaV1C.js                         [39m[1m[2m    3.04 kB[22m[1m[22m[2m │ gzip:   1.52 kB[22m
+[2mdist/[22m[36massets/diagram-Z3DM3KII-D7nIrHkM.js              [39m[1m[2m    4.26 kB[22m[1m[22m[2m │ gzip:   1.86 kB[22m
+[2mdist/[22m[36massets/pieDiagram-E7YTZNPT-gzQwAN_5.js           [39m[1m[2m    5.13 kB[22m[1m[22m[2m │ gzip:   2.19 kB[22m
+[2mdist/[22m[36massets/diagram-UQ7AKVKN-CA-h1uVz.js              [39m[1m[2m    6.12 kB[22m[1m[22m[2m │ gzip:   2.65 kB[22m
+[2mdist/[22m[36massets/diagram-S7CK7UJ4-BgmEMQZD.js              [39m[1m[2m    8.27 kB[22m[1m[22m[2m │ gzip:   3.71 kB[22m
+[2mdist/[22m[36massets/cynefinDiagram-5FMLGOSQ-QsO8CDOF.js       [39m[1m[2m   10.15 kB[22m[1m[22m[2m │ gzip:   3.66 kB[22m
+[2mdist/[22m[36massets/stateDiagram-D77RDMKH-AxmWglRB.js         [39m[1m[2m   10.40 kB[22m[1m[22m[2m │ gzip:   3.65 kB[22m
+[2mdist/[22m[36massets/dagre-GXQ25YYZ-BlWneF0B.js                [39m[1m[2m   10.72 kB[22m[1m[22m[2m │ gzip:   4.06 kB[22m
+[2mdist/[22m[36massets/diagram-VSXAHHWV-DfbdOKoW.js              [39m[1m[2m   10.76 kB[22m[1m[22m[2m │ gzip:   4.16 kB[22m
+[2mdist/[22m[36massets/chunk-SVP7TREG-CdBecK0b.js                [39m[1m[2m   15.74 kB[22m[1m[22m[2m │ gzip:   4.41 kB[22m
+[2mdist/[22m[36massets/diagram-VX7I27RA-CmUDTMpT.js              [39m[1m[2m   16.35 kB[22m[1m[22m[2m │ gzip:   5.84 kB[22m
+[2mdist/[22m[36massets/ishikawaDiagram-5VMMS53U-8KGRcyMg.js      [39m[1m[2m   17.52 kB[22m[1m[22m[2m │ gzip:   6.67 kB[22m
+[2mdist/[22m[36massets/kanban-definition-UXKFOSKX-Db_g94nf.js    [39m[1m[2m   20.34 kB[22m[1m[22m[2m │ gzip:   7.24 kB[22m
+[2mdist/[22m[36massets/mindmap-definition-YA3MSWOX-htSK-L0l.js   [39m[1m[2m   23.22 kB[22m[1m[22m[2m │ gzip:   7.86 kB[22m
+[2mdist/[22m[36massets/journeyDiagram-3NMN7TZE-Bznfn3Eo.js       [39m[1m[2m   23.59 kB[22m[1m[22m[2m │ gzip:   8.37 kB[22m
+[2mdist/[22m[36massets/wardleyDiagram-VM6X3IG4-CMB8ABhk.js       [39m[1m[2m   25.55 kB[22m[1m[22m[2m │ gzip:   6.82 kB[22m
+[2mdist/[22m[36massets/gitGraphDiagram-WWUBYQGX-IwlpoWJT.js      [39m[1m[2m   29.47 kB[22m[1m[22m[2m │ gzip:   8.73 kB[22m
+[2mdist/[22m[36massets/erDiagram-RLTQ6QDP-ClOJjXel.js            [39m[1m[2m   30.84 kB[22m[1m[22m[2m │ gzip:  10.62 kB[22m
+[2mdist/[22m[36massets/timeline-definition-24CTP7MA-D3ejcrOx.js  [39m[1m[2m   30.85 kB[22m[1m[22m[2m │ gzip:  10.17 kB[22m
+[2mdist/[22m[36massets/requirementDiagram-BXWQKSXE-Dy07faLi.js   [39m[1m[2m   31.05 kB[22m[1m[22m[2m │ gzip:   9.76 kB[22m
+[2mdist/[22m[36massets/quadrantDiagram-AXDQQJYC-B40vwl5X.js      [39m[1m[2m   34.00 kB[22m[1m[22m[2m │ gzip:   9.98 kB[22m
+[2mdist/[22m[36massets/layout-BnhhAHlU.js                        [39m[1m[2m   35.44 kB[22m[1m[22m[2m │ gzip:  12.74 kB[22m
+[2mdist/[22m[36massets/chunk-IMKFNOWR-CMv87Gz9.js                [39m[1m[2m   38.08 kB[22m[1m[22m[2m │ gzip:  12.51 kB[22m
+[2mdist/[22m[36massets/sankeyDiagram-P5KCCOFB-CcSTI60x.js        [39m[1m[2m   39.96 kB[22m[1m[22m[2m │ gzip:  15.15 kB[22m
+[2mdist/[22m[36massets/d3-scale-4DPf7zan.js                      [39m[1m[2m   41.33 kB[22m[1m[22m[2m │ gzip:  15.14 kB[22m
+[2mdist/[22m[36massets/blockDiagram-I7D4REHJ-B16EBC9S.js         [39m[1m[2m   41.78 kB[22m[1m[22m[2m │ gzip:  13.61 kB[22m
+[2mdist/[22m[36massets/vennDiagram-4TSXK5OY-Cqkig67M.js          [39m[1m[2m   42.01 kB[22m[1m[22m[2m │ gzip:  15.73 kB[22m
+[2mdist/[22m[36massets/xychartDiagram-S5SC5T6Z-8-i_5T6N.js       [39m[1m[2m   43.21 kB[22m[1m[22m[2m │ gzip:  12.11 kB[22m
+[2mdist/[22m[36massets/chunk-TICWLB2K-BO24OxWA.js                [39m[1m[2m   49.18 kB[22m[1m[22m[2m │ gzip:  15.75 kB[22m
+[2mdist/[22m[36massets/ganttDiagram-EL5Y4UJY-t4YJMDRe.js         [39m[1m[2m   52.50 kB[22m[1m[22m[2m │ gzip:  18.03 kB[22m
+[2mdist/[22m[36massets/flowDiagram-HODETNUW-KPmfE2-8.js          [39m[1m[2m   61.85 kB[22m[1m[22m[2m │ gzip:  19.87 kB[22m
+[2mdist/[22m[36massets/c4Diagram-7LVT6UL2-Cz-cAeFZ.js            [39m[1m[2m   65.52 kB[22m[1m[22m[2m │ gzip:  18.82 kB[22m
+[2mdist/[22m[36massets/console-CKpLj94S.js                       [39m[1m[2m   74.37 kB[22m[1m[22m[2m │ gzip:  26.18 kB[22m
+[2mdist/[22m[36massets/cose-bilkent-JH36ORCC-C5q9R5N2.js         [39m[1m[2m   81.75 kB[22m[1m[22m[2m │ gzip:  22.51 kB[22m
+[2mdist/[22m[36massets/main-DLN6r2zq.js                          [39m[1m[2m   99.32 kB[22m[1m[22m[2m │ gzip:  35.57 kB[22m
+[2mdist/[22m[36massets/sdk-DaquCMb7.js                           [39m[1m[2m  111.37 kB[22m[1m[22m[2m │ gzip:  27.56 kB[22m
+[2mdist/[22m[36massets/swimlanes-42K2YHIH-C-UKCJv5.js            [39m[1m[2m  115.84 kB[22m[1m[22m[2m │ gzip:  42.55 kB[22m
+[2mdist/[22m[36massets/sequenceDiagram-WJ2MYXX4-CxmdxUDT.js      [39m[1m[2m  117.01 kB[22m[1m[22m[2m │ gzip:  31.17 kB[22m
+[2mdist/[22m[36massets/architectureDiagram-5GKGNRK7-Nb0iBTWy.js  [39m[1m[2m  151.88 kB[22m[1m[22m[2m │ gzip:  43.18 kB[22m
+[2mdist/[22m[36massets/help-BYnE8WOB.js                          [39m[1m[2m  187.73 kB[22m[1m[22m[2m │ gzip:  65.71 kB[22m
+[2mdist/[22m[36massets/katex-HP8lGamR.js                         [39m[1m[2m  261.31 kB[22m[1m[22m[2m │ gzip:  77.57 kB[22m
+[2mdist/[22m[36massets/cytoscape.esm-BHa1VTXv.js                 [39m[1m[2m  450.32 kB[22m[1m[22m[2m │ gzip: 144.03 kB[22m
+[2mdist/[22m[36massets/mermaid.core-YWVXwghs.js                  [39m[1m[33m  665.03 kB[39m[22m[2m │ gzip: 163.24 kB[22m
+[2mdist/[22m[36massets/cynefin-OW5HDTMX-BWW9hRKz.js              [39m[1m[33m  687.92 kB[39m[22m[2m │ gzip: 154.14 kB[22m
+[2mdist/[22m[36massets/media-agora-UXsl7JEA.js                   [39m[1m[33m1,622.15 kB[39m[22m[2m │ gzip: 448.42 kB[22m
+[33m
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[32m✓ built in 6.35s[39m

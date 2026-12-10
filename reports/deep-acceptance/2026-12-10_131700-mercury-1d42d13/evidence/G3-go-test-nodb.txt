@@ -1,0 +1,37 @@
+ok  	sevenlink.im/cmd/7link-im	0.182s	coverage: 29.1% of statements
+ok  	sevenlink.im/internal/geoip	0.496s	coverage: 74.2% of statements
+ok  	sevenlink.im/internal/httpserver	1.566s	coverage: 96.3% of statements
+ok  	sevenlink.im/internal/infra/dlock	0.227s	coverage: 0.0% of statements
+	sevenlink.im/internal/infra/dlock/dbgen		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/dlock/model		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/dlock/query	0.236s	coverage: 19.7% of statements
+ok  	sevenlink.im/internal/infra/guid	0.809s	coverage: 91.2% of statements
+	sevenlink.im/internal/infra/guid/i18n		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/guid/proto/gen/go/guid/v1		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/wuid	0.252s	coverage: 0.0% of statements
+	sevenlink.im/internal/infra/wuid/dbgen		coverage: 0.0% of statements
+	sevenlink.im/internal/infra/wuid/model		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/infra/wuid/query	0.239s	coverage: 30.4% of statements
+ok  	sevenlink.im/internal/platform	0.249s	coverage: 0.0% of statements
+ok  	sevenlink.im/internal/platformauth	0.312s	coverage: 85.8% of statements
+	sevenlink.im/internal/platformauth/platformtest		coverage: 0.0% of statements
+ok  	sevenlink.im/internal/realtime	0.255s	coverage: 21.0% of statements
+ok  	sevenlink.im/internal/rtc	0.163s	coverage: 96.9% of statements
+ok  	sevenlink.im/internal/settings	0.253s	coverage: 29.1% of statements
+ok  	sevenlink.im/internal/storage	0.283s	coverage: 10.0% of statements
+ok  	sevenlink.im/internal/support	0.362s	coverage: 5.9% of statements
+ok  	sevenlink.im/pkg/appenv	0.216s	coverage: 96.4% of statements
+ok  	sevenlink.im/pkg/config	0.416s	coverage: 93.0% of statements
+ok  	sevenlink.im/pkg/extension/goose	0.236s	coverage: 10.6% of statements
+ok  	sevenlink.im/pkg/extension/gorm	0.408s	coverage: 36.2% of statements
+ok  	sevenlink.im/pkg/extension/gorm/gen	0.267s	coverage: 25.0% of statements
+ok  	sevenlink.im/pkg/extension/grpc	0.408s	coverage: 90.2% of statements
+ok  	sevenlink.im/pkg/extension/huma	0.313s	coverage: 80.0% of statements
+ok  	sevenlink.im/pkg/extension/huma/docs	0.256s	coverage: 95.8% of statements
+ok  	sevenlink.im/pkg/extension/huma/fieldrules	0.110s	coverage: 100.0% of statements
+ok  	sevenlink.im/pkg/extension/huma/respx	0.175s	coverage: 93.5% of statements
+	sevenlink.im/pkg/extension/slog		coverage: 0.0% of statements
+ok  	sevenlink.im/pkg/guid	0.107s	coverage: 100.0% of statements
+ok  	sevenlink.im/pkg/i18n	0.564s	coverage: 98.5% of statements
+ok  	sevenlink.im/pkg/module	0.144s	coverage: 90.7% of statements
+ok  	sevenlink.im/pkg/timezone	0.199s	coverage: 100.0% of statements

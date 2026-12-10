@@ -1,0 +1,77 @@
+guest unknown tenant                                         404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g1 create conv                                               200  {"id": "49752419969531904", "subject": "hello", "requester_id": "49752419835314176", "last_sequence": 1, "created_at": "2026-12-10T05:25:53.196358Z", "agent_id"
+g1 send msg                                                  200  {"id": "49752420003086336", "sequence": 2, "author_id": "49752419835314176", "body": "<img src=x onerror=alert(1)>", "created_at": "2026-12-10T05:25:53.218883Z"
+g1 card js url                                               400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g1 card http url                                             400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g1 card creds url                                            400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g1 card bidi title                                           400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g1 card data img                                             400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g1 card ok                                                   200  {"id": "49752420221190144", "sequence": 3, "author_id": "49752419835314176", "body": "Shoe\nRM 1\nhttps://shop.example/p/1", "created_at": "2026-12-10T05:25:53.
+subject bidi                                                 400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+ctx javascript url                                           400  {"title": "Bad Request", "status": 400, "detail": "invalid input"}
+g2 (same tenant) list msgs                                   404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g2 send                                                      404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g2 context                                                   404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g2 queue status                                              404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g2 close                                                     404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g2 read mark                                                 404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+g3 (other tenant) list msgs                                  404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+agentB list msgs                                             404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+agentB claim                                                 404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+agentB ticket                                                404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+agentA msgs before claim                                     404  {"title": "Not Found", "status": 404, "detail": "resource not found"}
+guest claim                                                  403  {"title": "Forbidden", "status": 403, "detail": "operation is not allowed"}
+agentA claim                                                 200  {"id": "49752419969531904", "subject": "hello", "requester_id": "49752419835314176", "last_sequence": 4, "created_at": "2026-12-10T05:25:53.196358Z", "agent_id"
+agentA msgs after claim                                      200  [{"id": "49752419986309120", "sequence": 1, "author_id": "49752419969597440", "body": "[Auto-reply] Hello and welcome! We are finding an agent for you.\nNo agen
+agentA context                                               200  {"client_ip": "127.0.0.1", "user_agent": "Python-urllib/3.12", "requester": {"kind": "guest"}, "created_at": "2026-12-10T05:25:53.197103Z", "presence": {"online
+g1 upload html as file                                       503  {"title": "Service Unavailable", "status": 503, "detail": "attachment storage unavailable"}
+g1 upload bidi name                                          503  {"title": "Service Unavailable", "status": 503, "detail": "attachment storage unavailable"}
+g1 upload wrong ctype                                        503  {"title": "Service Unavailable", "status": 503, "detail": "attachment storage unavailable"}
+  role GET /v1/console/live                         guest=403 agent(non-admin)=403
+  role GET /v1/console/overview                     guest=403 agent(non-admin)=403
+  role GET /v1/console/settings                     guest=403 agent(non-admin)=403
+  role GET /v1/console/guest-access                 guest=403 agent(non-admin)=403
+  role GET /v1/console/queue-policies               guest=403 agent(non-admin)=403
+  role GET /v1/console/children                     guest=403 agent(non-admin)=403
+  role GET /v1/console/trends                       guest=403 agent(non-admin)=403
+  role GET /v1/staff                                guest=403 agent(non-admin)=403
+  role GET /v1/reports/operations                   guest=422 agent(non-admin)=422
+  role GET /v1/realtime/users                       guest=403 agent(non-admin)=403
+  role GET /v1/tickets                              guest=403 agent(non-admin)=200
+  role GET /v1/queues                               guest=200 agent(non-admin)=200
+  role GET /v1/knowledge/articles                   guest=403 agent(non-admin)=200
+  role GET /v1/tickets/sla-policy                   guest=403 agent(non-admin)=403
+  role GET /v1/routing                              guest=403 agent(non-admin)=200
+  role GET /v1/calls                                guest=200 agent(non-admin)=200
+  role PUT /v1/console/guest-access                 guest=403 agent(non-admin)=403
+  role POST /v1/staff/invitations                    guest=403 agent(non-admin)=403
+  role POST /v1/queues                               guest=403 agent(non-admin)=403
+  role PUT /v1/tickets/sla-policy                   guest=422 agent(non-admin)=422
+  role POST /v1/knowledge/articles                   guest=403 agent(non-admin)=403
+  role PUT /v1/console/settings/queue.bot           guest=422 agent(non-admin)=422
+  role POST /v1/platform-support/sessions            guest=403 agent(non-admin)=404
+agent create conversation                                    403  {"title": "Forbidden", "status": 403, "detail": "operation is not allowed"}
+console live other tenant slug                               403  {"title": "Forbidden", "status": 403, "detail": "operation is not allowed"}
+no auth                                                      401 {'WWW-Authenticate': None} {"title": "Unauthorized", "status": 401, "detail": "invalid or expired session"}
+garbage token                                                401  {"title": "Unauthorized", "status": 401, "detail": "invalid or expired session"}
+session info cache                                           200 {'Cache-Control': 'no-store'} {"actor_id": "49752419835314176", "role": "guest", "admin": false, "expires_at": "2026-12-11T05:25:53Z", "tenant": {"slug": "audit-a", "name": "Audit A"}}
+handoff create                                               200  {"code": "<redacted-43>", "expires_at": "2026-12-10T05:26:54Z"}
+handoff redeem 1                                             200  {"token": "<redacted-43>", "actor_id": "49752419835314176", "expires_at": "2026-12-11T05:25:53Z"}
+handoff redeem 2 (replay)                                    401  {"title": "Unauthorized", "status": 401, "detail": "invalid or expired session"}
+logout original g1                                           200  {"completed": true}
+g1 after logout                                              401  {"title": "Unauthorized", "status": 401, "detail": "invalid or expired session"}
+handoff-derived token after original logout                  200  {"actor_id": "49752419835314176", "role": "guest", "admin": false, "expires_at": "2026-12-11T05:25:53Z", "tenant": {"slug": "audit-a", "name": "Audit A"}}
+GET setup                                                    200  {"available": true, "code_required": true}
+POST setup wrong code                                        403  {"title": "Forbidden", "status": 403, "detail": "operation is not allowed"}
+POST setup no code                                           403  {"title": "Forbidden", "status": 403, "detail": "operation is not allowed"}
+oversized body secured                                       413  {"title": "Request Entity Too Large", "status": 413, "detail": "request body is too large limit=32768 bytes"}
+  route /docs                     200 text/html; charset=utf-8
+  route /openapi.json             200 application/openapi+json
+  route /openapi.yaml             200 application/openapi+yaml
+  route /                         200 application/json
+  route /v1/mail/inbound/x        404 text/plain; charset=utf-8
+  route /livez                    200 application/json
+  route /metrics                  404 text/plain; charset=utf-8
+  route /debug/pprof/             404 text/plain; charset=utf-8
+  g2 12 creates: [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 429, 429]
+  13th 429 60 {'title': 'Too Many Requests', 'status': 429, 'detail': 'too many requests'}

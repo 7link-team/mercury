@@ -1,0 +1,16 @@
+# npm audit report
+
+katex  0.11.0 - 0.18.1
+KaTeX: Existing prototype pollution can bypass trust restrictions - https://github.com/advisories/GHSA-238p-pmpm-9mq7
+fix available via `npm audit fix --force`
+Will install mermaid@12.4.1, which is a breaking change
+node_modules/katex
+  mermaid  10.9.0-rc.1 - 12.1.0
+  Depends on vulnerable versions of katex
+  node_modules/mermaid
+
+2 low severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+exit 1
