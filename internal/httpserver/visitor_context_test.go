@@ -236,6 +236,21 @@ func TestVisitorContextMySQL(t *testing.T) {
 			t.Fatalf("invalid context %s returned %d: %s", invalid, resp.Code, resp.Body)
 		}
 	}
+	// Text-direction characters and URLs carrying credentials or a fragment
+	// are refused like they are in cards and subjects.
+	for _, invalid := range []string{
+		`{"page_title":"Order ‮gnp.exe"}`,
+		`{"item":{"type":"product","title":"Refund ‮00.1$"}}`,
+		`{"page_url":"https://user:secret@shop.example/p"}`,
+		`{"page_url":"https://shop.example/p#access_token=abc"}`,
+		`{"item":{"type":"product","url":"http://user:pw@shop.example/x"}}`,
+		`{"referrer":"https://search.example/#q"}`,
+	} {
+		resp := chatRequest(api, "POST", "/v1/conversations", guest.Token, `{"request_key":"bad-`+strings.ToLower(rand.Text())[:8]+`","subject":"Bad","context":`+invalid+`}`)
+		if resp.Code != 400 {
+			t.Fatalf("unsafe context %s returned %d: %s", invalid, resp.Code, resp.Body)
+		}
+	}
 	for _, invalid := range []string{
 		`{"kind":"customer","subject":"a","attributes":{"":"x"}}`,
 		`{"kind":"customer","subject":"a","attributes":{"Level":"bad\u0007"}}`,

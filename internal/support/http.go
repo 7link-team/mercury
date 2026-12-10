@@ -202,7 +202,8 @@ func Register(api huma.API, s *Service) {
 func secured[I, O any](api huma.API, method, path, id string, handler func(context.Context, actor, *I) (O, error)) {
 	huma.Register(api, huma.Operation{Method: method, Path: path, OperationID: id, MaxBodyBytes: 32 * 1024,
 		Security: []map[string][]string{{"bearer": {}}},
-		Errors:   []int{400, 401, 403, 404, 409, 422, 500, 503}},
+		// 429: guest sessions are held to per-minute quotas (see guestOverQuota).
+		Errors: []int{400, 401, 403, 404, 409, 422, 429, 500, 503}},
 		func(ctx context.Context, in *I) (*response[O], error) {
 			caller, ok := ctx.Value(callerKey{}).(actor)
 			if !ok {

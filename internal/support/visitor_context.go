@@ -117,19 +117,23 @@ func headerLocale(header string) string {
 	return tag
 }
 
+// plainText accepts optional text that agents see, filtered like other
+// requester text: no control or text-direction characters.
 func plainText(value string, max int) bool {
-	return value == "" || validText(value, max) && strings.IndexFunc(value, unicode.IsControl) < 0
+	return value == "" || singleLine(value, max)
 }
 
+// webURL accepts an optional absolute HTTP(S) address. Credentials and the
+// fragment can hold tokens the agent must not see, so either is refused.
 func webURL(value string) bool {
 	if value == "" {
 		return true
 	}
-	if len(value) > 2048 || !utf8.ValidString(value) || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+	if len(value) > 2048 || !utf8.ValidString(value) || strings.ContainsFunc(value, unsafeRune) || strings.Contains(value, "#") {
 		return false
 	}
 	parsed, err := url.Parse(value)
-	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" && parsed.User == nil
 }
 
 func (c *ClientContext) validate() error {

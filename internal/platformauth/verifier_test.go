@@ -170,7 +170,15 @@ func TestVerifierStopsServingStaleKeys(t *testing.T) {
 		t.Fatalf("cached key refused while the platform is briefly unreachable: %v", err)
 	}
 	verifier.fetchedAt, verifier.triedAt = time.Now().Add(-2*time.Hour), time.Time{}
-	if _, err := verifier.Verify(ctx, token); err == nil {
-		t.Fatal("cached key still accepted an hour after the platform became unreachable")
+	// Past the hour the key is no longer used, and the outage is reported as
+	// such rather than as a bad assertion.
+	if _, err := verifier.Verify(ctx, token); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrInvalid) {
+		t.Fatalf("cached key an hour after the platform became unreachable: %v", err)
+	}
+	// A key the cache never saw cannot be checked during the outage either.
+	platform.Rotate("k-outage")
+	verifier.triedAt = time.Time{}
+	if _, err := verifier.Verify(ctx, platform.Sign(nil)); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("unknown key during an outage: %v", err)
 	}
 }

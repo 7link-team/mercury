@@ -151,7 +151,7 @@ function setupForm() {
     try {
       const created = await new SupportClient().setupFirstAdmin({ name: String(data.get("name")).trim(), slug: String(data.get("slug")).trim(),
         login: String(data.get("login")).trim(), password: String(data.get("password")),
-        ...(setupCodeRequired ? { code: String(data.get("code")).trim() } : {}) });
+        code: setupCodeRequired ? String(data.get("code")).trim() : "" });
       setupAvailable = false;
       storage.set(created.token);
       await start(created.token);

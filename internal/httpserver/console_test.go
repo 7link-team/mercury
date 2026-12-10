@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -247,9 +248,24 @@ func TestConsoleMySQL(t *testing.T) {
 		t.Fatalf("messages: %+v", live.Messages)
 	}
 	check("GET", "/v1/console/live?tenant="+tenant, owner.Token, "", 200, nil)
-	check("GET", "/v1/console/live?tenant="+operatorSlug, owner.Token, "", 403, nil)
+	// Another existing organization answers exactly like an unknown slug, so a
+	// tenant administrator cannot probe which slugs exist.
+	var existing, unknown map[string]any
+	check("GET", "/v1/console/live?tenant="+operatorSlug, owner.Token, "", 404, &existing)
+	check("GET", "/v1/console/live?tenant=no-such-organization", owner.Token, "", 404, &unknown)
+	if !reflect.DeepEqual(existing, unknown) {
+		t.Fatalf("existing organization %v differs from unknown %v", existing, unknown)
+	}
 	check("GET", "/v1/console/live?tenant=*", owner.Token, "", 403, nil)
 	check("GET", "/v1/console/live?tenant=Bad%20Slug", owner.Token, "", 400, nil)
+	// Setup without the code is refused for the missing field, not as a bare 403.
+	var problem struct {
+		Errors []struct{ Message, Location string }
+	}
+	check("POST", "/v1/setup", "", `{"name":"Shop","slug":"shop-setup","login":"admin","password":"long-enough-password"}`, 422, &problem)
+	if len(problem.Errors) != 1 || !strings.Contains(problem.Errors[0].Message, "property code") {
+		t.Fatalf("setup without a code: %+v", problem)
+	}
 	check("GET", "/v1/console/live", agent.Token, "", 403, nil)
 	check("GET", "/v1/console/live", customer.Token, "", 403, nil)
 	check("GET", "/v1/console/overview", owner.Token, "", 403, nil)
@@ -294,7 +310,8 @@ func TestConsoleMySQL(t *testing.T) {
 	}
 	check("GET", "/v1/console/trends?range=6h", owner.Token, "", 200, nil)
 	check("GET", "/v1/console/trends?range=2h", owner.Token, "", 422, nil)
-	check("GET", "/v1/console/trends?tenant="+operatorSlug, owner.Token, "", 403, nil)
+	check("GET", "/v1/console/trends?tenant="+operatorSlug, owner.Token, "", 404, nil)
+	check("GET", "/v1/console/trends?tenant=no-such-organization", owner.Token, "", 404, nil)
 	check("GET", "/v1/console/trends", agent.Token, "", 403, nil)
 	trend = support.Trends{}
 	check("GET", "/v1/console/trends?tenant=*", operator.Token, "", 200, &trend)

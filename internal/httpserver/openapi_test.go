@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,11 +46,13 @@ func TestPublishedOpenAPI(t *testing.T) {
 }
 
 type lintOperation struct {
-	OperationID string           `json:"operationId"`
-	Summary     string           `json:"summary"`
-	Tags        []string         `json:"tags"`
-	Parameters  []map[string]any `json:"parameters"`
-	Samples     []map[string]any `json:"x-codeSamples"`
+	OperationID string                     `json:"operationId"`
+	Summary     string                     `json:"summary"`
+	Tags        []string                   `json:"tags"`
+	Parameters  []map[string]any           `json:"parameters"`
+	Samples     []map[string]any           `json:"x-codeSamples"`
+	Security    []map[string]any           `json:"security"`
+	Responses   map[string]json.RawMessage `json:"responses"`
 }
 
 // TestOpenAPIConventions checks the rules the API reference relies on.
@@ -59,9 +62,14 @@ func TestOpenAPIConventions(t *testing.T) {
 		t.Fatal(err)
 	}
 	var document struct {
-		Info  struct{ Description string }
-		Tags  []struct{ Name, Description string }
-		Paths map[string]map[string]json.RawMessage
+		Info       struct{ Description string }
+		Tags       []struct{ Name, Description string }
+		Paths      map[string]map[string]json.RawMessage
+		Components struct {
+			Schemas map[string]struct {
+				Required []string `json:"required"`
+			} `json:"schemas"`
+		} `json:"components"`
 	}
 	if err := json.Unmarshal(body, &document); err != nil {
 		t.Fatal(err)
@@ -111,7 +119,17 @@ func TestOpenAPIConventions(t *testing.T) {
 			if operation.Tags[0] == "Integration" && (operation.Summary == "" || len(operation.Samples) == 0) {
 				t.Errorf("%s: integration operations need a summary and code samples", where)
 			}
+			// Guest sessions are held to quotas on every bearer operation.
+			for _, scheme := range operation.Security {
+				if _, bearer := scheme["bearer"]; bearer && operation.Responses["429"] == nil {
+					t.Errorf("%s: bearer operation does not document 429", where)
+				}
+			}
 		}
+	}
+	// The server refuses setup without the code, so the schema requires it.
+	if !slices.Contains(document.Components.Schemas["SetupRequest"].Required, "code") {
+		t.Errorf("SetupRequest.code is not required: %v", document.Components.Schemas["SetupRequest"].Required)
 	}
 	for _, id := range []string{"openRequesterSession", "revokeRequesterSessions", "openGuestSession"} {
 		if seen[id] == "" {

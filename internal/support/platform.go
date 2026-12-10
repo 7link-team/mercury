@@ -76,13 +76,6 @@ func (s *Service) registerPlatform(api huma.API) {
 		MaxBodyBytes: 20 << 10, Errors: []int{400, 401, 403, 404, 409, 503},
 	}, func(ctx context.Context, in *platformInput) (*response[Session], error) {
 		session, err := s.platformSession(ctx, in.Body.Assertion)
-		if err == nil {
-			// The browser gets the code, never the token; see handoff.go.
-			var handoff Handoff
-			if handoff, err = s.createHandoff(ctx, s.db, sha256.Sum256([]byte(session.Token))); err == nil {
-				session.Handoff = &handoff
-			}
-		}
 		return respond(session, err)
 	})
 	huma.Register(api, huma.Operation{
@@ -101,42 +94,56 @@ func (s *Service) registerPlatform(api huma.API) {
 	})
 }
 
-// accept verifies an assertion, consumes its ID and decodes the claims for act.
-func (s *Service) accept(ctx context.Context, token string, acts ...string) (platformClaims, error) {
+// accept verifies an assertion, records its ID as used and decodes the claims
+// for act. The caller defers settle(&err) on its result: when the work fails,
+// the ID is released again, so the platform can retry the same assertion after
+// a transient failure instead of getting 401. A successful use keeps the ID,
+// and concurrent uses conflict on its primary key, so only one of them runs.
+func (s *Service) accept(ctx context.Context, token string, acts ...string) (claims platformClaims, settle func(*error), err error) {
 	if s.platform == nil {
-		return platformClaims{}, ErrNotFound
+		return platformClaims{}, nil, ErrNotFound
 	}
 	assertion, err := s.platform.Verify(ctx, token)
 	switch {
 	case errors.Is(err, platformauth.ErrUnavailable):
-		return platformClaims{}, ErrPlatformUnavailable
+		return platformClaims{}, nil, ErrPlatformUnavailable
 	case err != nil:
-		return platformClaims{}, ErrUnauthorized
+		return platformClaims{}, nil, ErrUnauthorized
 	}
-	var claims platformClaims
 	decoder := json.NewDecoder(bytes.NewReader(assertion.Claims))
 	if err := decoder.Decode(&claims); err != nil {
-		return platformClaims{}, ErrInvalid
+		return platformClaims{}, nil, ErrInvalid
 	}
 	allowed := false
 	for _, act := range acts {
 		allowed = allowed || claims.Act == act
 	}
 	if !allowed || claims.Tenant == nil {
-		return platformClaims{}, ErrInvalid
+		return platformClaims{}, nil, ErrInvalid
 	}
 	digest := sha256.Sum256([]byte(assertion.ID))
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO platform_assertions (jti_hash, expires_at) VALUES (?, ?)`,
 		digest[:], assertion.Expires.Add(platformauth.Skew).UTC()); err != nil {
 		if errors.Is(dbConflict(err), ErrConflict) {
-			return platformClaims{}, ErrUnauthorized
+			return platformClaims{}, nil, ErrUnauthorized
 		}
-		return platformClaims{}, err
+		return platformClaims{}, nil, err
 	}
 	// Used IDs are kept until the assertion would be refused anyway: exp plus the tolerated skew.
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM platform_assertions WHERE expires_at < CURRENT_TIMESTAMP(6) LIMIT 100`)
 	slog.Info("platform assertion", "act", claims.Act, "tenant", claims.Tenant.ID, "subject", claims.Subject, "jti", assertion.ID)
-	return claims, nil
+	settle = func(failed *error) {
+		if *failed == nil {
+			return
+		}
+		// The caller may have hung up; the release must still happen.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if _, err := s.db.ExecContext(release, `DELETE FROM platform_assertions WHERE jti_hash = ?`, digest[:]); err != nil {
+			slog.Warn("platform assertion not released", "jti", assertion.ID, "err", err)
+		}
+	}
+	return claims, settle, nil
 }
 
 // chain validates an organization and its ancestors, root last.
@@ -314,11 +321,27 @@ func (s *Service) ensureQueue(ctx context.Context, query interface {
 	return id, err
 }
 
-func (s *Service) platformSession(ctx context.Context, token string) (Session, error) {
-	claims, err := s.accept(ctx, token, "requester", "staff")
+// platformSession signs a person in and returns their session with a hand-off
+// code; the browser gets the code, never the token (see handoff.go).
+func (s *Service) platformSession(ctx context.Context, token string) (session Session, err error) {
+	claims, settle, err := s.accept(ctx, token, "requester", "staff")
 	if err != nil {
 		return Session{}, err
 	}
+	defer settle(&err)
+	session, err = s.platformPerson(ctx, claims)
+	if err != nil {
+		return Session{}, err
+	}
+	handoff, err := s.createHandoff(ctx, s.db, sha256.Sum256([]byte(session.Token)))
+	if err != nil {
+		return Session{}, err
+	}
+	session.Handoff = &handoff
+	return session, nil
+}
+
+func (s *Service) platformPerson(ctx context.Context, claims platformClaims) (Session, error) {
 	tenant, err := s.ensureOrgs(ctx, claims.Tenant)
 	if err != nil {
 		return Session{}, err
@@ -541,11 +564,12 @@ func (s *Service) setPlatformQueues(ctx context.Context, tx *sql.Tx, tenant, age
 	return nil
 }
 
-func (s *Service) platformRevoke(ctx context.Context, token string) error {
-	claims, err := s.accept(ctx, token, "revoke")
+func (s *Service) platformRevoke(ctx context.Context, token string) (err error) {
+	claims, settle, err := s.accept(ctx, token, "revoke")
 	if err != nil {
 		return err
 	}
+	defer settle(&err)
 	if _, err := claims.Tenant.chain(); err != nil {
 		return err
 	}
@@ -590,11 +614,12 @@ func (s *Service) platformRevoke(ctx context.Context, token string) error {
 	return ErrInvalid
 }
 
-func (s *Service) platformTenantState(ctx context.Context, token string) error {
-	claims, err := s.accept(ctx, token, "tenant")
+func (s *Service) platformTenantState(ctx context.Context, token string) (err error) {
+	claims, settle, err := s.accept(ctx, token, "tenant")
 	if err != nil {
 		return err
 	}
+	defer settle(&err)
 	if claims.Disabled == nil {
 		return ErrInvalid
 	}

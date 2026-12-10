@@ -59,7 +59,7 @@ func (s *Service) createHandoff(ctx context.Context, q execQuery, session [32]by
 }
 
 // redeemHandoff consumes a code and opens a new session for the same person,
-// ending when the original session ends.
+// ending when the original session expires or signs out (see logout).
 func (s *Service) redeemHandoff(ctx context.Context, code string) (Session, error) {
 	digest := sha256.Sum256([]byte(code))
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -84,8 +84,10 @@ func (s *Service) redeemHandoff(ctx context.Context, code string) (Session, erro
 	var session Session
 	var tenant int64
 	var queue sql.NullInt64
+	// The shared lock makes a concurrent sign-out of the source wait for this
+	// session, or this redeem for the sign-out, so neither outlives the other.
 	err = tx.QueryRowContext(ctx, `SELECT tenant_id, actor_id, expires_at, requester_queue_id FROM chat_sessions
-		WHERE token_hash = ? AND expires_at > CURRENT_TIMESTAMP`, source[:]).Scan(&tenant, &session.ActorID, &session.ExpiresAt, &queue)
+		WHERE token_hash = ? AND expires_at > CURRENT_TIMESTAMP FOR SHARE`, source[:]).Scan(&tenant, &session.ActorID, &session.ExpiresAt, &queue)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrUnauthorized
 	}
@@ -94,8 +96,8 @@ func (s *Service) redeemHandoff(ctx context.Context, code string) (Session, erro
 	}
 	token, hash := newToken()
 	session.Token = token
-	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at, requester_queue_id)
-		VALUES (?, ?, ?, ?, ?)`, hash[:], tenant, session.ActorID, session.ExpiresAt, queue); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO chat_sessions (token_hash, tenant_id, actor_id, expires_at, requester_queue_id, parent_hash)
+		VALUES (?, ?, ?, ?, ?, ?)`, hash[:], tenant, session.ActorID, session.ExpiresAt, queue, source[:]); err != nil {
 		return Session{}, err
 	}
 	// Expired codes carry nothing worth keeping.

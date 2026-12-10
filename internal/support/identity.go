@@ -222,18 +222,17 @@ func (s *Service) authenticate(ctx context.Context, authorization string) (actor
 	return caller, err
 }
 
-// maxTenantDepth bounds the walk up the organization tree.
-const maxTenantDepth = 16
-
-// tenantBlocked reports whether a tenant or any organization above it is disabled.
+// tenantBlocked reports whether a tenant or any organization above it is
+// disabled. It walks the whole ancestry, however deep, because the platform
+// can nest organizations without limit; UNION (not UNION ALL) drops a row
+// already visited, so a cycle in the stored tree ends the walk.
 func tenantBlocked(ctx context.Context, q rowQuery, tenant guid.ID) (bool, error) {
 	var blocked bool
-	err := q.QueryRowContext(ctx, `WITH RECURSIVE up (id, parent_id, disabled, depth) AS (
-			SELECT id, parent_id, disabled_at IS NOT NULL, 1 FROM tenants WHERE id = ?
-			UNION ALL
-			SELECT t.id, t.parent_id, t.disabled_at IS NOT NULL, up.depth + 1
-			FROM up JOIN tenants AS t ON t.id = up.parent_id WHERE up.depth < ?)
-		SELECT COALESCE(MAX(disabled), FALSE) FROM up`, tenant, maxTenantDepth).Scan(&blocked)
+	err := q.QueryRowContext(ctx, `WITH RECURSIVE up (id, parent_id, disabled) AS (
+			SELECT id, parent_id, disabled_at IS NOT NULL FROM tenants WHERE id = ?
+			UNION
+			SELECT t.id, t.parent_id, t.disabled_at IS NOT NULL FROM up JOIN tenants AS t ON t.id = up.parent_id)
+		SELECT COALESCE(MAX(disabled), FALSE) FROM up`, tenant).Scan(&blocked)
 	return blocked, err
 }
 

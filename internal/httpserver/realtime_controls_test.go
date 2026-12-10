@@ -199,11 +199,32 @@ func TestRealtimeControlsMySQL(t *testing.T) {
 	}
 	check("GET", "/v1/realtime/users", first.Token, "", 403, nil)
 
-	// Logging out queues a disconnect for that token only.
+	// Sessions redeemed from a hand-off code, directly or through another
+	// redeemed session, end when the session that issued the code signs out.
+	redeem := func(token string) support.Session {
+		t.Helper()
+		var handoff support.Handoff
+		check("POST", "/v1/session/handoffs", token, "", 200, &handoff)
+		var session support.Session
+		check("POST", "/v1/session/handoffs/redeem", "", `{"code":"`+handoff.Code+`"}`, 200, &session)
+		return session
+	}
+	derived := redeem(first.Token)
+	grandchild := redeem(derived.Token)
+	check("GET", "/v1/session", derived.Token, "", 200, nil)
+
+	// Logging out queues a disconnect for that token and the ones derived from it only.
 	check("POST", "/v1/session/logout", first.Token, "", 200, nil)
 	hash := sha256.Sum256([]byte(first.Token))
 	if !queued(realtime.DisconnectEntry(user(first.ActorID.String()), hash[:])) {
 		t.Fatal("logout must queue a disconnect for its token")
+	}
+	for _, token := range []string{derived.Token, grandchild.Token} {
+		check("GET", "/v1/session", token, "", 401, nil)
+		derivedHash := sha256.Sum256([]byte(token))
+		if !queued(realtime.DisconnectEntry(user(first.ActorID.String()), derivedHash[:])) {
+			t.Fatal("logout must queue a disconnect for the sessions derived from its token")
+		}
 	}
 	if queued(realtime.DisconnectEntry(user(first.ActorID.String()), nil)) {
 		t.Fatal("logout must not disconnect the user's other sessions")

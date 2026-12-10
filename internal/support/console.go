@@ -254,7 +254,8 @@ func (s *Service) consoleScope(ctx context.Context, caller actor, slug string) (
 			return scope{}, ConsoleTenant{}, lookupError(err)
 		}
 		if guid.ID(parent.Int64) != caller.tenantID {
-			return scope{}, ConsoleTenant{}, ErrForbidden
+			// Answer like an unknown slug, so slugs cannot be enumerated.
+			return scope{}, ConsoleTenant{}, ErrNotFound
 		}
 	}
 	return scope{tenant: id}, tenant, nil

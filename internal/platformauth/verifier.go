@@ -70,6 +70,8 @@ type Verifier struct {
 	keys      map[string]crypto.PublicKey
 	fetchedAt time.Time
 	triedAt   time.Time
+	// failed is set while the last fetch could not load the keys.
+	failed bool
 	// fetching is closed when the fetch in progress ends.
 	fetching chan struct{}
 }
@@ -219,7 +221,9 @@ func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error
 			switch {
 			case known && now.Sub(v.fetchedAt) <= maxStale:
 				return key, nil // keep serving the cached key while the platform is unreachable
-			case v.keys == nil:
+			case v.keys == nil || v.failed:
+				// The key may well exist; the platform cannot be asked, so
+				// this is an outage, not a bad assertion.
 				return nil, ErrUnavailable
 			}
 			return nil, ErrInvalid
@@ -236,6 +240,7 @@ func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error
 		v.mu.Lock()
 		v.fetching = nil
 		close(done)
+		v.failed = err != nil
 		if err == nil {
 			v.keys, v.fetchedAt = keys, v.now()
 		} else if v.keys == nil {

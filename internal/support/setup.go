@@ -29,8 +29,9 @@ type SetupRequest struct {
 	Slug     string `json:"slug" maxLength:"63"`
 	Login    string `json:"login" maxLength:"64"`
 	Password string `json:"password" maxLength:"256"`
-	// Code is the setup code from the server log.
-	Code string `json:"code,omitempty" maxLength:"12"`
+	// Code is the setup code from the server log. It is required on every
+	// request, including one made on the server itself.
+	Code string `json:"code" required:"true" maxLength:"12"`
 }
 
 // PrepareSetup returns the setup code to print at start-up, or "" once an

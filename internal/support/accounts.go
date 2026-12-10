@@ -364,11 +364,32 @@ func (s *Service) logout(ctx context.Context, caller actor) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", caller.tokenHash[:]); err != nil {
-		return err
-	}
-	if err := s.disconnect(ctx, tx, caller.tenantID, caller.id, caller.tokenHash[:]); err != nil {
-		return err
+	// Sessions redeemed from this session's hand-off codes, and from theirs,
+	// end with it: a leaked token must not outlive its owner's sign-out.
+	ended := [][]byte{caller.tokenHash[:]}
+	for next := 0; next < len(ended); next++ {
+		hash := ended[next]
+		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", hash); err != nil {
+			return err
+		}
+		if err := s.disconnect(ctx, tx, caller.tenantID, caller.id, hash); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT token_hash FROM chat_sessions WHERE parent_hash = ? FOR UPDATE", hash)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var child []byte
+			if err := rows.Scan(&child); err != nil {
+				rows.Close()
+				return err
+			}
+			ended = append(ended, child)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

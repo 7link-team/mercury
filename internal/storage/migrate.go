@@ -168,9 +168,14 @@ func requireTLS(config *mysql.Config, mode string) error {
 		return errors.New("IM_MYSQL_TLS must be verify or off")
 	}
 	if config.TLSConfig != "" || config.TLS != nil || config.Net != "tcp" {
+		remote := config.Net == "tcp" && !loopback(config.Addr)
 		// "preferred" falls back to clear text, so an attacker on the path can force it.
-		if (config.TLSConfig == "false" || config.TLSConfig == "preferred") && config.Net == "tcp" && !loopback(config.Addr) {
+		if (config.TLSConfig == "false" || config.TLSConfig == "preferred") && remote {
 			return errors.New("IM_MYSQL_DSN allows clear text to a remote server; set IM_MYSQL_TLS=off to accept that")
+		}
+		// "skip-verify" encrypts to whoever answers, so the same attacker can read it.
+		if (config.TLSConfig == "skip-verify" || config.TLS != nil && config.TLS.InsecureSkipVerify) && remote {
+			return errors.New("IM_MYSQL_DSN skips verifying the remote server's certificate; set IM_MYSQL_TLS=off to accept that")
 		}
 		return nil
 	}

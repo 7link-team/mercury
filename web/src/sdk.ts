@@ -318,8 +318,8 @@ export class SupportClient {
 
   /** Whether this request may use the one-time setup form. */
   setupState() { return this.request<{ available: boolean; code_required?: boolean }>("GET", "/v1/setup"); }
-  /** Creates the first organization and administrator and signs in. `code` is needed away from the server. */
-  setupFirstAdmin(form: { name: string; slug: string; login: string; password: string; code?: string }) {
+  /** Creates the first organization and administrator and signs in. `code` is the setup code from the server log; every request needs it, including one made on the server itself. */
+  setupFirstAdmin(form: { name: string; slug: string; login: string; password: string; code: string }) {
     return this.request<Session>("POST", "/v1/setup", form);
   }
 

@@ -60,7 +60,7 @@ func registerAttachments(api huma.API, s *Service) {
 	})
 	huma.Register(api, huma.Operation{
 		Method: http.MethodGet, Path: path + "/{sequence}", OperationID: "downloadAttachment",
-		Security: security, Errors: []int{400, 401, 404, 500, 503},
+		Security: security, Errors: []int{400, 401, 404, 429, 500, 503},
 		Responses: map[string]*huma.Response{"200": {
 			Description: "Attachment bytes",
 			Content: map[string]*huma.MediaType{

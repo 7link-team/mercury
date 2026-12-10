@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
@@ -125,6 +126,87 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requester_identities WHERE tenant_id = ?`, race).Scan(&identities)
 		if queues != 1 || identities != 1 {
 			t.Fatalf("queues %d identities %d", queues, identities)
+		}
+	})
+
+	t.Run("one assertion used concurrently succeeds once", func(t *testing.T) {
+		token := signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "concurrent"})
+		var wait sync.WaitGroup
+		errs := make(chan error, 16)
+		for range 16 {
+			wait.Add(1)
+			go func() {
+				defer wait.Done()
+				_, err := service.platformSession(ctx, token)
+				errs <- err
+			}()
+		}
+		wait.Wait()
+		close(errs)
+		successes := 0
+		for err := range errs {
+			switch {
+			case err == nil:
+				successes++
+			case !errors.Is(err, ErrUnauthorized):
+				t.Errorf("concurrent use: %v", err)
+			}
+		}
+		if successes != 1 {
+			t.Fatalf("%d of 16 concurrent uses succeeded", successes)
+		}
+		if _, err := service.platformSession(ctx, token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("assertion reused after success: %v", err)
+		}
+	})
+
+	t.Run("a failed use leaves the assertion for the retry", func(t *testing.T) {
+		org := map[string]any{"id": id("retry")}
+		if _, err := signIn(signer.Sign(map[string]any{"act": "requester", "tenant": org, "sub": "r0"})); err != nil {
+			t.Fatal(err)
+		}
+		state := func(disabled bool) {
+			t.Helper()
+			if err := service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": org, "disabled": disabled})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The first attempt fails after the assertion was accepted.
+		state(true)
+		token := signer.Sign(map[string]any{"act": "requester", "tenant": org, "sub": "r1"})
+		if _, err := service.platformSession(ctx, token); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("session in a disabled organization: %v", err)
+		}
+		state(false)
+		// The platform's retry of the same assertion does the work once.
+		session, err := service.platformSession(ctx, token)
+		if err != nil {
+			t.Fatalf("retry after a failed attempt: %v", err)
+		}
+		if session.Handoff == nil {
+			t.Fatal("platform session without a hand-off code")
+		}
+		if _, err := service.platformSession(ctx, token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("assertion reused after the successful retry: %v", err)
+		}
+		// A canceled request releases the assertion too.
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		token = signer.Sign(map[string]any{"act": "revoke", "tenant": org, "target": "requester", "sub": "r1"})
+		claims, settle, err := service.accept(ctx, token, "revoke")
+		if err != nil || claims.Target != "requester" {
+			t.Fatalf("accept: %+v %v", claims, err)
+		}
+		_, failed := service.db.ExecContext(canceled, `SELECT 1`)
+		if failed == nil {
+			t.Fatal("canceled context did not fail")
+		}
+		settle(&failed)
+		if err := service.platformRevoke(ctx, token); err != nil {
+			t.Fatalf("revocation retried after a canceled attempt: %v", err)
+		}
+		if err := service.platformRevoke(ctx, token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("revocation replayed: %v", err)
 		}
 	})
 
@@ -268,12 +350,17 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		if _, tenant, err := service.consoleScope(ctx, mallAdmin, id("shop")); err != nil || tenant.Slug != id("shop") {
 			t.Fatalf("parent reading a child: %v", err)
 		}
+		if _, _, err := service.consoleScope(ctx, mallAdmin, "*"); !errors.Is(err, ErrForbidden) {
+			t.Errorf("all tenants: %v", err)
+		}
+		// Another organization answers like one that does not exist, so a
+		// tenant administrator cannot tell which slugs are taken.
 		for name, check := range map[string]struct {
 			caller actor
 			slug   string
 		}{"child reading its parent": {shopAdmin, id("mall")}, "unrelated organization": {mallAdmin, id("other")},
-			"all tenants": {mallAdmin, "*"}, "sibling root": {other, id("shop")}} {
-			if _, _, err := service.consoleScope(ctx, check.caller, check.slug); !errors.Is(err, ErrForbidden) {
+			"sibling root": {other, id("shop")}, "unknown organization": {shopAdmin, id("nobody")}} {
+			if _, _, err := service.consoleScope(ctx, check.caller, check.slug); !errors.Is(err, ErrNotFound) {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
@@ -375,6 +462,58 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		err = service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": root}))
 		if !errors.Is(err, ErrInvalid) {
 			t.Fatalf("state without disabled: %v", err)
+		}
+	})
+
+	t.Run("a disabled ancestor at any depth blocks the leaf", func(t *testing.T) {
+		// The platform may nest organizations deeper than any fixed bound.
+		const levels = 40
+		deepRoot := map[string]any{"id": id("deep0")}
+		org := deepRoot
+		for level := 1; level < levels; level++ {
+			org = map[string]any{"id": id(fmt.Sprintf("deep%d", level)), "parent": org}
+		}
+		leafSlug := org["id"].(string)
+		if _, err := signIn(signer.Sign(map[string]any{"act": "requester", "tenant": org, "sub": "deep"})); err != nil {
+			t.Fatal(err)
+		}
+		leaf := tenantID(leafSlug)
+		if _, err := db.ExecContext(ctx, `UPDATE tenants SET guests_open_at = CURRENT_TIMESTAMP(6), guests_open_by = 0 WHERE id = ?`, leaf); err != nil {
+			t.Fatal(err)
+		}
+		guest, err := service.OpenGuest(ctx, leafSlug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": deepRoot, "disabled": true})); err != nil {
+			t.Fatal(err)
+		}
+		if blocked, err := tenantBlocked(ctx, db, leaf); err != nil || !blocked {
+			t.Fatalf("leaf %d levels below a disabled root: blocked %v %v", levels, blocked, err)
+		}
+		if _, err := service.OpenGuest(ctx, leafSlug); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("new guest session %d levels below a disabled root: %v", levels, err)
+		}
+		if _, err := service.authenticate(ctx, "Bearer "+guest.Token); !errors.Is(err, ErrUnauthorized) {
+			t.Fatalf("guest session %d levels below a disabled root: %v", levels, err)
+		}
+		if err := service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": deepRoot, "disabled": false})); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.OpenGuest(ctx, leafSlug); err != nil {
+			t.Fatalf("guest session after the root was enabled again: %v", err)
+		}
+		// A cycle in stored data ends the walk instead of looping.
+		a, b := tenantID(id("deep1")), tenantID(id("deep2"))
+		if _, err := db.ExecContext(ctx, `UPDATE tenants SET parent_id = ? WHERE id = ?`, b, a); err != nil {
+			t.Fatal(err)
+		}
+		blocked, err := tenantBlocked(ctx, db, leaf)
+		if _, restoreErr := db.ExecContext(ctx, `UPDATE tenants SET parent_id = ? WHERE id = ?`, tenantID(id("deep0")), a); restoreErr != nil {
+			t.Fatal(restoreErr)
+		}
+		if err != nil || blocked {
+			t.Fatalf("cycle: blocked %v %v", blocked, err)
 		}
 	})
 }
