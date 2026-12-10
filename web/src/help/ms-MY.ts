@@ -44,7 +44,7 @@ const content: HelpContent = {
                 { type: "table", head: ["Peranan", "Siapa", "Tempat mereka bekerja"], rows: [
                   ["Pelawat (tetamu)", "Seseorang yang belum log masuk", ["Aplikasi sokongan (", c("/"), "), jika organisasi membenarkan sembang tanpa nama"]],
                   ["Pelanggan yang log masuk", "Pengguna platform anda, yang dihantar ke sokongan oleh backend anda", "Aplikasi sokongan, Web SDK, atau SDK Android dan iOS"],
-                  ["Ahli peniaga", "Ahli sesebuah kedai yang menghubungi platform bagi pihak kedai tersebut", "Aplikasi sokongan, atau \"Hubungi sokongan platform\" dalam meja kerja peniaga"],
+                  ["Ahli peniaga", "Pada platform berbilang kedai, ahli sesebuah kedai yang menghubungi platform bagi pihak kedai tersebut", "Aplikasi sokongan, atau \"Hubungi sokongan platform\" dalam meja kerja peniaga"],
                   ["Ejen", "Kakitangan sesebuah organisasi yang menjawab perbualan", "Meja kerja ejen (Web atau desktop)"],
                   ["Pentadbir organisasi", "Pentadbir sesebuah organisasi", "Meja kerja (staf, giliran, syif, kapasiti) dan konsol untuk organisasi mereka sendiri"],
                   ["Pengendali platform", "Pentadbir organisasi pengendali", "Konsol untuk setiap organisasi, gambaran keseluruhan platform dan tetapan masa jalan"],
@@ -56,6 +56,7 @@ const content: HelpContent = {
               title: "Organisasi (penyewa)",
               blocks: [
                 { type: "p", text: "Setiap perbualan, ejen, giliran dan tetapan dimiliki oleh sesebuah organisasi, juga dipanggil penyewa, yang dikenal pasti dengan ID pendek seperti shop-7. Organisasi membentuk pokok sebarang kedalaman: platform, peniaga, ejensi, pejabat pengurusan hartanah atau apa-apa jenis yang anda namakan." },
+                { type: "p", text: "Perniagaan tunggal hanya memerlukan satu organisasi. Pasaran dalam talian, sebagai contoh, biasanya dibahagikan begini:" },
                 { type: "list", items: [
                   [b("Organisasi platform"), ": dikendalikan oleh pasukan platform itu sendiri. Pelanggan dan peniaga bertanya kepada platform di sini."],
                   [b("Organisasi kedai"), ": satu bagi setiap peniaga. Pelanggan yang bertanya kepada kedai bercakap dengan ejen kedai itu sendiri."],

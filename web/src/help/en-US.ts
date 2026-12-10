@@ -44,7 +44,7 @@ const content: HelpContent = {
                 { type: "table", head: ["Role", "Who", "Where they work"], rows: [
                   ["Visitor (guest)", "Someone who is not signed in", ["The support app (", c("/"), "), where the organization allows anonymous chat"]],
                   ["Signed-in customer", "A user of your platform, sent to support by your backend", "The support app, the Web SDK, or the Android and iOS SDKs"],
-                  ["Merchant member", "A member of a shop who contacts the platform on behalf of the shop", "The support app, or Contact platform support in the merchant workbench"],
+                  ["Merchant member", "On a multi-shop platform, a member of a shop who contacts the platform on behalf of the shop", "The support app, or Contact platform support in the merchant workbench"],
                   ["Agent", "A staff member of an organization who answers conversations", "The agent workbench (web or desktop)"],
                   ["Organization admin", "An administrator of an organization", "The workbench (staff, queues, shifts, capacity) and the console for their own organization"],
                   ["Platform operator", "An administrator of the operator organization", "The console for every organization, the platform overview and runtime settings"],
@@ -56,6 +56,7 @@ const content: HelpContent = {
               title: "Organizations (tenants)",
               blocks: [
                 { type: "p", text: "Every conversation, agent, queue and setting belongs to an organization, also called a tenant, identified by a short ID such as shop-7. Organizations form a tree of any depth: the platform, merchants, agencies, property offices or any type you name." },
+                { type: "p", text: "A single business needs only one organization. A marketplace, for example, is usually split like this:" },
                 { type: "list", items: [
                   [b("Platform organization"), ": staffed by the platform's own team. Customers and merchants ask the platform here."],
                   [b("Shop organizations"), ": one per merchant. Customers asking a shop talk to the shop's own agents."],

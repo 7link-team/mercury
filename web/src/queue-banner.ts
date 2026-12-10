@@ -8,7 +8,7 @@ const copy = {
     leave: "改为留言", left: "已留言，客服会通过您留下的联系方式联系您", closedAbandoned: "您已离开，本次会话已自动结束",
     formTitle: "留言给客服", formHint: "请至少填写邮箱或电话，客服会尽快联系您。", name: "称呼", email: "邮箱", phone: "电话", note: "问题说明",
     submit: "提交留言", cancel: "取消", needContact: "请填写邮箱或电话。", failed: "提交失败，请检查后重试。",
-    bot: "机器人", read: "查看", close: "收起", messageTag: "留言", abandonedTag: "访客离开",
+    bot: "机器人", read: "查看", close: "收起", messageTag: "留言", abandonedTag: "客户离开",
   },
   "en-US": {
     queued: "Waiting for an agent", position: (n: number) => `You are number ${n}`, waiting: (n: number) => `${n} waiting`,
@@ -16,7 +16,7 @@ const copy = {
     leave: "Leave a message instead", left: "Message left. An agent will contact you using the details you gave.", closedAbandoned: "You left, so this conversation ended.",
     formTitle: "Leave a message", formHint: "Give an email or a phone number, and an agent will contact you.", name: "Name", email: "Email", phone: "Phone", note: "Your question",
     submit: "Leave message", cancel: "Cancel", needContact: "Enter an email or a phone number.", failed: "The message was not sent. Check the details and try again.",
-    bot: "Bot", read: "Read", close: "Hide", messageTag: "Message", abandonedTag: "Requester left",
+    bot: "Bot", read: "Read", close: "Hide", messageTag: "Message", abandonedTag: "Customer left",
   },
   "ms-MY": {
     queued: "Menunggu ejen", position: (n: number) => `Anda nombor ${n}`, waiting: (n: number) => `${n} sedang menunggu`,
