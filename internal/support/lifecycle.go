@@ -127,9 +127,16 @@ type TransferTarget struct {
 	Position string `json:"position,omitempty"`
 }
 
-func (s *Service) transferTargets(ctx context.Context, caller actor, after, room string) ([]TransferTarget, error) {
+// transferTargets lists up to 100 enabled agents after a login who can take
+// over the conversation: members of its queue, or anyone for the default
+// queue. Query matches logins and display names.
+func (s *Service) transferTargets(ctx context.Context, caller actor, after, query, room string) ([]TransferTarget, error) {
 	if caller.role != "agent" {
 		return nil, ErrForbidden
+	}
+	search, searchArgs, err := staffSearch(query)
+	if err != nil {
+		return nil, err
 	}
 	var queue guid.ID
 	if room != "" {
@@ -146,12 +153,12 @@ func (s *Service) transferTargets(ctx context.Context, caller actor, after, room
 		}
 		queue = c.QueueID
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '') FROM actors AS a
-		JOIN staff_accounts AS sa ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
-		WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND a.id <> ? AND sa.login_name > ?
+	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '') FROM staff_accounts AS sa
+		STRAIGHT_JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+		WHERE sa.tenant_id = ? AND a.role = 'agent' AND a.enabled AND a.id <> ? AND sa.login_name > ?
 		AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members AS m
-			WHERE m.tenant_id=a.tenant_id AND m.agent_id=a.id AND m.queue_id=?))
-		ORDER BY sa.login_name LIMIT 100`, caller.tenantID, caller.id, after, queue, queue)
+			WHERE m.tenant_id=a.tenant_id AND m.agent_id=a.id AND m.queue_id=?))`+search+`
+		ORDER BY sa.login_name LIMIT 100`, append([]any{caller.tenantID, caller.id, after, queue, queue}, searchArgs...)...)
 	if err != nil {
 		return nil, err
 	}

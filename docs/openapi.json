@@ -777,6 +777,27 @@
         ],
         "type": "object"
       },
+      "ChildTenantPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChildTenant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "ClientContext": {
         "additionalProperties": false,
         "properties": {
@@ -4642,8 +4663,31 @@
             "in": "query",
             "name": "q",
             "schema": {
-              "maxLength": 63,
+              "maxLength": 100,
               "type": "string"
+            }
+          },
+          {
+            "description": "next_cursor of the previous page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "next_cursor of the previous page",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
             }
           }
         ],
@@ -4652,13 +4696,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ChildTenant"
-                  },
-                  "type": [
-                    "array",
-                    "null"
-                  ]
+                  "$ref": "#/components/schemas/ChildTenantPage"
                 }
               }
             },
@@ -6747,6 +6785,17 @@
             }
           },
           {
+            "description": "Matches logins and display names that contain it, ignoring case",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Matches logins and display names that contain it, ignoring case",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
             "explode": false,
             "in": "query",
             "name": "conversation_id",
@@ -8691,10 +8740,24 @@
             }
           },
           {
+            "description": "Messages after this sequence, oldest first",
             "explode": false,
             "in": "query",
             "name": "after",
             "schema": {
+              "description": "Messages after this sequence, oldest first",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "When set, the latest messages before this sequence instead, still oldest first; last_sequence + 1 opens a conversation at its newest page",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "When set, the latest messages before this sequence instead, still oldest first; last_sequence + 1 opens a conversation at its newest page",
               "format": "int64",
               "minimum": 0,
               "type": "integer"
@@ -15482,6 +15545,17 @@
             "name": "after",
             "schema": {
               "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Matches logins and display names that contain it, ignoring case",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Matches logins and display names that contain it, ignoring case",
+              "maxLength": 100,
               "type": "string"
             }
           }

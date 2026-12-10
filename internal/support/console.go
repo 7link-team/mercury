@@ -3,6 +3,7 @@ package support
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -273,34 +274,79 @@ type ChildTenant struct {
 	Kind string `json:"kind,omitempty"`
 }
 
-// consoleChildren lists the direct children of the administrator's tenant,
-// by slug prefix, for the console picker.
-func (s *Service) consoleChildren(ctx context.Context, caller actor, query string) ([]ChildTenant, error) {
+// ChildTenantPage is one page of child organizations in slug order.
+type ChildTenantPage struct {
+	Items []ChildTenant `json:"items"`
+	// NextCursor fetches the next page; absent on the last page.
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
+// ChildTenantQuery searches and pages the child organizations. A platform may
+// put tens of thousands of shops under one mall, so the picker loads a page
+// at a time.
+type ChildTenantQuery struct {
+	// Query matches slugs that start with it and names that contain it, ignoring case.
+	Query  string `query:"q" maxLength:"100"`
+	Cursor string `query:"cursor" maxLength:"100" doc:"next_cursor of the previous page"`
+	Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"50"`
+}
+
+// consoleChildren lists the direct children of the administrator's tenant in
+// slug order for the console picker. A page is a range of the index on
+// (parent_id, slug) after the cursor; a search reads the same range and stops
+// as soon as the page is full.
+func (s *Service) consoleChildren(ctx context.Context, caller actor, in ChildTenantQuery) (ChildTenantPage, error) {
 	if !caller.admin || caller.role != "agent" {
-		return nil, ErrForbidden
+		return ChildTenantPage{}, ErrForbidden
 	}
-	if strings.ContainsAny(query, "%_\\") {
-		return nil, ErrInvalid
+	where, args := "", []any{caller.tenantID}
+	if query := strings.TrimSpace(in.Query); query != "" {
+		if !singleLine(query, 100) {
+			return ChildTenantPage{}, ErrInvalid
+		}
+		// Slugs are ASCII; MySQL refuses to compare other text with them (error 3988).
+		if _, ascii := slugPrefix(query); ascii {
+			where += ` AND (slug LIKE ? ESCAPE '!' OR display_name LIKE ? ESCAPE '!')`
+			args = append(args, strings.TrimPrefix(likePattern(strings.ToLower(query)), "%"), likePattern(query))
+		} else {
+			where += ` AND display_name LIKE ? ESCAPE '!'`
+			args = append(args, likePattern(query))
+		}
 	}
-	children := []ChildTenant{}
-	pattern, ok := slugPrefix(query)
-	if !ok {
-		return children, nil
+	if in.Cursor != "" {
+		decoded, err := base64.RawURLEncoding.DecodeString(in.Cursor)
+		if _, ascii := slugPrefix(string(decoded)); err != nil || !ascii || len(decoded) == 0 || len(decoded) > 63 {
+			return ChildTenantPage{}, ErrInvalid
+		}
+		where += ` AND slug > ?`
+		args = append(args, string(decoded))
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT slug, display_name, COALESCE(kind, '') FROM tenants
-		WHERE parent_id = ? AND slug LIKE ? ORDER BY slug LIMIT 100`, caller.tenantID, pattern)
+	limit := in.Limit
+	if limit < 1 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT slug, display_name, COALESCE(kind, '') FROM tenants FORCE INDEX (tenant_parent_slug)
+		WHERE parent_id = ?`+where+` ORDER BY slug LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
-		return nil, err
+		return ChildTenantPage{}, err
 	}
 	defer rows.Close()
+	page := ChildTenantPage{Items: []ChildTenant{}}
 	for rows.Next() {
 		var child ChildTenant
 		if err := rows.Scan(&child.Slug, &child.Name, &child.Kind); err != nil {
-			return nil, err
+			return ChildTenantPage{}, err
 		}
-		children = append(children, child)
+		page.Items = append(page.Items, child)
 	}
-	return children, rows.Err()
+	if err := rows.Err(); err != nil {
+		return ChildTenantPage{}, err
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		page.NextCursor = base64.RawURLEncoding.EncodeToString([]byte(page.Items[limit-1].Slug))
+	}
+	return page, nil
 }
 
 // slugPrefix returns the LIKE pattern for slugs that start with query. Slugs
@@ -325,18 +371,13 @@ func (s *Service) liveDashboard(ctx context.Context, caller actor, slug string) 
 	if err := s.liveConversations(ctx, target, &live.Conversations); err != nil {
 		return LiveDashboard{}, err
 	}
-	if err := s.liveAgents(ctx, target, &live.Agents); err != nil {
-		return LiveDashboard{}, err
-	}
 	var group sync.WaitGroup
+	var connected map[guid.ID]bool
 	group.Go(func() {
-		users, connected, ok := s.liveUsers(ctx, target)
+		users, agents, ok := s.liveUsers(ctx, target)
 		if ok {
 			live.Users = &users
-			live.Agents.Connected = int64(users.Agents)
-			for i := range live.Agents.List {
-				live.Agents.List[i].Connected = connected[live.Agents.List[i].ID]
-			}
+			connected = agents
 		}
 	})
 	if counter := s.console.config.Messages; counter != nil {
@@ -349,20 +390,11 @@ func (s *Service) liveDashboard(ctx context.Context, caller actor, slug string) 
 		})
 	}
 	group.Wait()
-	if live.Users != nil {
-		sort.SliceStable(live.Agents.List, func(i, j int) bool {
-			a, b := live.Agents.List[i], live.Agents.List[j]
-			if a.Active != b.Active {
-				return a.Active > b.Active
-			}
-			if a.Connected != b.Connected {
-				return a.Connected
-			}
-			return a.Login < b.Login
-		})
+	if err := s.liveAgents(ctx, target, connected, &live.Agents); err != nil {
+		return LiveDashboard{}, err
 	}
-	if len(live.Agents.List) > maxLiveAgents {
-		live.Agents.List, live.Agents.Truncated = live.Agents.List[:maxLiveAgents], true
+	if live.Users != nil {
+		live.Agents.Connected = int64(live.Users.Agents)
 	}
 	return live, nil
 }
@@ -434,51 +466,147 @@ func (s *Service) liveConversations(ctx context.Context, target scope, result *L
 	return nil
 }
 
-const acceptingSQL = `EXISTS(SELECT 1 FROM chat_sessions AS s JOIN agent_presence AS p ON p.token_hash = s.token_hash
-	WHERE s.tenant_id = a.tenant_id AND s.actor_id = a.id AND s.expires_at > CURRENT_TIMESTAMP AND p.valid_until > CURRENT_TIMESTAMP)`
-
-func (s *Service) liveAgents(ctx context.Context, target scope, result *LiveAgents) error {
+// liveAgents summarizes an organization's enabled agents and lists at most
+// maxLiveAgents of them: busiest first, then connected (when realtime status
+// is known), then by login. An organization may have tens of thousands of
+// agents, so no step reads them one by one:
+//   - the counts and capacity come from the actor_enabled_agents index alone;
+//   - accepting agents come from presence rows, one per signed-in agent;
+//   - open conversations per agent come from the organization's open
+//     conversations, grouped by agent;
+//   - the list is then decided among the busy and connected agents and the
+//     first logins, which hold every agent that can rank in the top
+//     maxLiveAgents, and only those rows are read.
+//
+// connected holds the agents with realtime connections; nil without realtime
+// status. Across all organizations only the counts are returned.
+func (s *Service) liveAgents(ctx context.Context, target scope, connected map[guid.ID]bool, result *LiveAgents) error {
 	result.List = []LiveAgent{}
 	where, args := target.where("a.tenant_id")
-	if target.all {
-		return s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(a.capacity), 0), COUNT(CASE WHEN `+acceptingSQL+` THEN 1 END),
-			(SELECT COUNT(*) FROM conversations WHERE closed_at IS NULL AND agent_id IS NOT NULL)
-			FROM actors AS a WHERE `+where+`a.role = 'agent' AND a.enabled`, args...).
-			Scan(&result.Enabled, &result.Capacity, &result.Accepting, &result.ActiveConversations)
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(a.capacity), 0) FROM actors AS a FORCE INDEX (actor_enabled_agents)
+		WHERE `+where+`a.role = 'agent' AND a.enabled = TRUE`, args...).Scan(&result.Enabled, &result.Capacity); err != nil {
+		return err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT a.id, COALESCE(sa.login_name, ''), COALESCE(sa.display_name, sa.login_name, ''),
-		COALESCE(a.position, ''), a.capacity,
-		(SELECT COUNT(*) FROM conversations AS c WHERE c.tenant_id = a.tenant_id AND c.agent_id = a.id AND c.closed_at IS NULL),
-		`+acceptingSQL+`
-		FROM actors AS a LEFT JOIN staff_accounts AS sa ON sa.tenant_id = a.tenant_id AND sa.actor_id = a.id
-		WHERE `+where+`a.role = 'agent' AND a.enabled`, args...)
+	presence, presenceArgs := target.where("s.tenant_id")
+	accepting := map[guid.ID]bool{}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT s.tenant_id, s.actor_id FROM agent_presence AS p
+		JOIN chat_sessions AS s ON s.token_hash = p.token_hash
+		JOIN actors AS a ON a.tenant_id = s.tenant_id AND a.id = s.actor_id
+		WHERE `+presence+`p.valid_until > CURRENT_TIMESTAMP AND s.expires_at > CURRENT_TIMESTAMP AND a.role = 'agent' AND a.enabled`, presenceArgs...)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	for rows.Next() {
-		var agent LiveAgent
-		if err := rows.Scan(&agent.ID, &agent.Login, &agent.Name, &agent.Position, &agent.Capacity, &agent.Active, &agent.Accepting); err != nil {
+		var tenant, id guid.ID
+		if err := rows.Scan(&tenant, &id); err != nil {
+			rows.Close()
 			return err
 		}
-		result.Enabled++
-		result.Capacity += agent.Capacity
-		result.ActiveConversations += agent.Active
-		if agent.Accepting {
-			result.Accepting++
-		}
-		result.List = append(result.List, agent)
+		result.Accepting++
+		accepting[id] = true
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	sort.SliceStable(result.List, func(i, j int) bool {
+	if target.all {
+		return s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversations WHERE closed_at IS NULL AND agent_id IS NOT NULL`).
+			Scan(&result.ActiveConversations)
+	}
+
+	// Open conversations per agent, including agents since disabled; only
+	// enabled agents count below.
+	busy := map[guid.ID]int64{}
+	rows, err = s.db.QueryContext(ctx, `SELECT agent_id, COUNT(*) FROM conversations
+		WHERE tenant_id = ? AND closed_at IS NULL AND agent_id IS NOT NULL GROUP BY agent_id`, target.tenant)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id guid.ID
+		var active int64
+		if err := rows.Scan(&id, &active); err != nil {
+			rows.Close()
+			return err
+		}
+		busy[id] = active
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	candidates := map[guid.ID]bool{}
+	for id := range busy {
+		candidates[id] = true
+	}
+	for id := range connected {
+		candidates[id] = true
+	}
+	// Idle agents rank by login; the first ones not already candidates fill
+	// the list, and there are at most len(candidates) such agents among them.
+	rows, err = s.db.QueryContext(ctx, `SELECT sa.actor_id FROM staff_accounts AS sa
+		STRAIGHT_JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+		WHERE sa.tenant_id = ? AND a.role = 'agent' AND a.enabled ORDER BY sa.login_name LIMIT ?`,
+		target.tenant, maxLiveAgents+len(candidates))
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id guid.ID
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		candidates[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	ids := make([]any, 0, len(candidates))
+	for id := range candidates {
+		ids = append(ids, id)
+	}
+	for start := 0; start < len(ids); start += 500 {
+		batch := ids[start:min(start+500, len(ids))]
+		rows, err := s.db.QueryContext(ctx, `SELECT a.id, COALESCE(sa.login_name, ''), COALESCE(sa.display_name, sa.login_name, ''),
+			COALESCE(a.position, ''), a.capacity
+			FROM actors AS a LEFT JOIN staff_accounts AS sa ON sa.tenant_id = a.tenant_id AND sa.actor_id = a.id
+			WHERE a.tenant_id = ? AND a.id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+`) AND a.role = 'agent' AND a.enabled`,
+			append([]any{target.tenant}, batch...)...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var agent LiveAgent
+			if err := rows.Scan(&agent.ID, &agent.Login, &agent.Name, &agent.Position, &agent.Capacity); err != nil {
+				rows.Close()
+				return err
+			}
+			agent.Active, agent.Accepting, agent.Connected = busy[agent.ID], accepting[agent.ID], connected[agent.ID]
+			result.ActiveConversations += agent.Active
+			result.List = append(result.List, agent)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	sort.Slice(result.List, func(i, j int) bool {
 		a, b := result.List[i], result.List[j]
 		if a.Active != b.Active {
 			return a.Active > b.Active
 		}
-		return a.Login < b.Login
+		if a.Connected != b.Connected {
+			return a.Connected
+		}
+		if a.Login != b.Login {
+			return a.Login < b.Login
+		}
+		return a.ID < b.ID
 	})
+	result.List = result.List[:min(len(result.List), maxLiveAgents)]
+	result.Truncated = int64(len(result.List)) < result.Enabled
 	return nil
 }
 
@@ -644,11 +772,14 @@ func (s *Service) platformOverview(ctx context.Context, caller actor, query stri
 	var ids []guid.ID
 	tenants := map[guid.ID]*OverviewTenant{}
 	if pattern, ok := slugPrefix(query); ok {
-		rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.slug, t.display_name,
-			COUNT(CASE WHEN c.id IS NOT NULL AND c.agent_id IS NULL THEN 1 END) AS waiting, COUNT(c.agent_id) AS active
-			FROM tenants AS t LEFT JOIN conversations AS c ON c.tenant_id = t.id AND c.closed_at IS NULL
-			WHERE t.slug LIKE ? GROUP BY t.id, t.slug, t.display_name
-			ORDER BY COUNT(c.id) DESC, t.slug LIMIT ?`, pattern, overviewCandidateRows)
+		// Busy tenants first, from the open conversations alone (the
+		// conversation_waiting index starts with closed_at), then idle tenants
+		// in slug order from the slug index: no step groups every tenant.
+		rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.slug, t.display_name, w.waiting, w.active FROM (
+				SELECT tenant_id, COUNT(CASE WHEN agent_id IS NULL THEN 1 END) AS waiting, COUNT(agent_id) AS active
+				FROM conversations WHERE closed_at IS NULL GROUP BY tenant_id
+			) AS w JOIN tenants AS t ON t.id = w.tenant_id
+			WHERE t.slug LIKE ? ORDER BY w.waiting + w.active DESC, t.slug LIMIT ?`, pattern, overviewCandidateRows)
 		if err != nil {
 			return PlatformOverview{}, err
 		}
@@ -665,6 +796,29 @@ func (s *Service) platformOverview(ctx context.Context, caller actor, query stri
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return PlatformOverview{}, err
+		}
+		if len(ids) < overviewCandidateRows {
+			rows, err := s.db.QueryContext(ctx, `SELECT id, slug, display_name FROM tenants FORCE INDEX (tenants_slug_uq) WHERE slug LIKE ? ORDER BY slug LIMIT ?`,
+				pattern, overviewCandidateRows+len(ids))
+			if err != nil {
+				return PlatformOverview{}, err
+			}
+			for rows.Next() && len(ids) < overviewCandidateRows {
+				var id guid.ID
+				var tenant OverviewTenant
+				if err := rows.Scan(&id, &tenant.Slug, &tenant.Name); err != nil {
+					rows.Close()
+					return PlatformOverview{}, err
+				}
+				if tenants[id] == nil {
+					ids = append(ids, id)
+					tenants[id] = &tenant
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return PlatformOverview{}, err
+			}
 		}
 	}
 

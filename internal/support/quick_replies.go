@@ -293,9 +293,6 @@ const quickReplyColumns = `id, owner_id, title, COALESCE(shortcut, ''), texts, q
 	(SELECT sq.name FROM support_queues AS sq WHERE sq.tenant_id = quick_replies.tenant_id AND sq.id = quick_replies.queue_id), COALESCE(item_id, ''), COALESCE(variant_id, ''),
 	COALESCE(external_key, ''), use_count, last_used_at, revision, created_at, updated_at`
 
-// quickReplyLevel ranks a reply by scope: variant, product, queue, organization.
-const quickReplyLevel = `(CASE WHEN variant_id IS NOT NULL THEN 0 WHEN item_id IS NOT NULL THEN 1 WHEN queue_id IS NOT NULL THEN 2 ELSE 3 END)`
-
 func scanQuickReply(row scanner, caller actor) (QuickReply, error) {
 	var reply QuickReply
 	var owner guid.ID
@@ -558,6 +555,15 @@ func (s *Service) conversationScope(ctx context.Context, caller actor, key strin
 // the whole organization are listed. The order is the scope (variant,
 // product, queue, organization), personal before shared, use count from the
 // highest, title, then ID.
+//
+// Each scope and owner is one part of that order and one range of an index
+// already sorted by use count, title and ID: quick_reply_rank by scope_level
+// without a conversation and for organization replies, quick_reply_item_rank
+// for the conversation's variant and product, quick_reply_queue_rank for its
+// queue. Every part reads at most a page from its range, starting after the
+// cursor, and only the at most eight short parts are merged and sorted, so a
+// page costs the same with ten replies or a hundred thousand. A search reads
+// the same ranges and stops as soon as a part has a page.
 func (s *Service) quickReplies(ctx context.Context, caller actor, in quickReplyQuery) (QuickReplyPage, error) {
 	if err := agentOnly(caller); err != nil {
 		return QuickReplyPage{}, err
@@ -566,54 +572,95 @@ func (s *Service) quickReplies(ctx context.Context, caller actor, in quickReplyQ
 	if query != "" && !validText(query, 100) {
 		return QuickReplyPage{}, ErrInvalid
 	}
-	where := " WHERE tenant_id = ? AND owner_id IN (0, ?)"
-	args := []any{caller.tenantID, caller.id}
-	switch in.owner {
-	case "personal":
-		where += " AND owner_id <> 0"
-	case "shared":
-		where += " AND owner_id = 0"
-	}
+	var queue guid.ID
+	var item, variant any
 	if in.conversation != "" {
-		queue, item, variant, err := s.conversationScope(ctx, caller, in.conversation)
-		if err != nil {
+		var err error
+		if queue, item, variant, err = s.conversationScope(ctx, caller, in.conversation); err != nil {
 			return QuickReplyPage{}, err
 		}
-		where += " AND (queue_id IS NULL OR queue_id = ?) AND (item_id IS NULL OR (item_id = ? AND (variant_id IS NULL OR variant_id = ?)))"
-		args = append(args, queue, item, variant)
 	}
+	var search string
+	var searchArgs []any
 	if query != "" {
 		pattern := likePattern(query)
-		where += ` AND (title LIKE ? ESCAPE '!' OR shortcut LIKE ? ESCAPE '!'`
-		args = append(args, pattern, pattern)
+		search = ` AND (title LIKE ? ESCAPE '!' OR shortcut LIKE ? ESCAPE '!'`
+		searchArgs = append(searchArgs, pattern, pattern)
 		for _, locale := range replyLocales {
-			where += ` OR (texts->>'$."` + locale + `"') COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!'`
-			args = append(args, pattern)
+			search += ` OR (texts->>'$."` + locale + `"') COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!'`
+			searchArgs = append(searchArgs, pattern)
 		}
-		where += ")"
+		search += ")"
 	}
+	var cursor *quickReplyCursor
 	if in.cursor != "" {
 		c, err := decodeQuickReplyCursor(in.cursor)
 		if err != nil {
 			return QuickReplyPage{}, err
 		}
-		where += " AND (" + quickReplyLevel + " > ? OR (" + quickReplyLevel + " = ? AND ((owner_id = 0) > ? OR ((owner_id = 0) = ?" +
-			" AND (use_count < ? OR (use_count = ? AND (title > ? OR (title = ? AND id > ?))))))))"
-		args = append(args, c.level, c.level, c.shared, c.shared, c.uses, c.uses, c.title, c.title, c.id)
+		cursor = &c
 	}
 	limit := in.limit
 	if limit < 1 || limit > 100 {
 		limit = 30
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT "+quickReplyColumns+" FROM quick_replies"+where+
-		" ORDER BY "+quickReplyLevel+", owner_id = 0, use_count DESC, title, id LIMIT ?", append(args, limit+1)...)
+	var parts []string
+	var args []any
+	for level := range 4 {
+		for shared := range 2 {
+			if (in.owner == "personal" && shared == 1) || (in.owner == "shared" && shared == 0) ||
+				(cursor != nil && (level < cursor.level || (level == cursor.level && shared < cursor.shared))) {
+				continue
+			}
+			owner := caller.id
+			if shared == 1 {
+				owner = 0
+			}
+			where := " WHERE tenant_id = ? AND owner_id = ?"
+			partArgs := []any{caller.tenantID, owner}
+			index := "quick_reply_rank"
+			switch {
+			case in.conversation == "":
+				where += " AND scope_level = ?"
+				partArgs = append(partArgs, level)
+			case level == 0 && variant != nil:
+				where += " AND item_id = ? AND variant_id = ?"
+				partArgs, index = append(partArgs, item, variant), "quick_reply_item_rank"
+			case level == 1 && item != nil:
+				where += " AND item_id = ? AND variant_id IS NULL"
+				partArgs, index = append(partArgs, item), "quick_reply_item_rank"
+			case level == 2 && !queue.Zero():
+				where += " AND queue_id = ?"
+				partArgs, index = append(partArgs, queue), "quick_reply_queue_rank"
+			case level == 3:
+				where += " AND scope_level = 3"
+			default:
+				continue
+			}
+			where += search
+			partArgs = append(partArgs, searchArgs...)
+			if cursor != nil && level == cursor.level && shared == cursor.shared {
+				where += " AND (use_count < ? OR (use_count = ? AND (title > ? OR (title = ? AND id > ?))))"
+				partArgs = append(partArgs, cursor.uses, cursor.uses, cursor.title, cursor.title, cursor.id)
+			}
+			parts = append(parts, "(SELECT scope_level, "+quickReplyColumns+" FROM quick_replies FORCE INDEX ("+index+")"+where+
+				" ORDER BY use_count DESC, title, id LIMIT ?)")
+			args = append(append(args, partArgs...), limit+1)
+		}
+	}
+	page := QuickReplyPage{Items: make([]QuickReply, 0)}
+	if len(parts) == 0 {
+		return page, nil
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT * FROM ("+strings.Join(parts, " UNION ALL ")+
+		") AS ranked ORDER BY scope_level, owner_id = 0, use_count DESC, title, id LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return QuickReplyPage{}, err
 	}
 	defer rows.Close()
-	page := QuickReplyPage{Items: make([]QuickReply, 0)}
+	var level int
 	for rows.Next() {
-		reply, err := scanQuickReply(rows, caller)
+		reply, err := scanQuickReply(prefixScanner{rows, &level}, caller)
 		if err != nil {
 			return QuickReplyPage{}, err
 		}

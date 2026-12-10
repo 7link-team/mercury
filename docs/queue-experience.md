@@ -83,7 +83,8 @@ Rejected transitions:
 
 ## Article search
 
-- The baseline schema (`00001_schema.sql`) has `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`, which handles Chinese, English and Malay text.
+- The baseline schema (`00001_schema.sql`) has `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`, which handles Chinese, English and Malay text. Migration 00004 rebuilds it without the stopword list (with it, ngram drops every two-character token that contains a stopword such as "a" or "i", so words like "main" or "email" were never found) and adds `knowledge_draft_search (draft_title, draft_body)`.
+- The knowledge list (`GET /v1/knowledge/articles?q=`) finds candidates with `MATCH … AGAINST (… IN BOOLEAN MODE)`, requiring each run of two or more letters or digits of the query as a phrase, then keeps articles whose title or body contains the whole query (ignoring case), 50 per page by ID. A query without such a run (one character, or only punctuation) reads the organization's articles in ID order until a page is full.
 - The query is `MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE)` on published articles of the tenant (`live_title IS NOT NULL`). It returns the 3 best scores above 0.
 - The message text is cut to 200 characters before the search. Messages shorter than 2 characters are not searched.
 - A suggestion carries the article ID and title. Requesters can read published articles through the new `GET /v1/conversations/{id}/articles/{article}`, which returns the live title and body only for an article that the bot suggested in that conversation.

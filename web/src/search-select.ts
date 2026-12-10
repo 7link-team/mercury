@@ -6,7 +6,7 @@
  * list loads one page at a time from the server, and "More" fetches the next.
  */
 
-import { type SupportClient, staffName } from "./sdk";
+import { type StaffRef, type SupportClient, staffName } from "./sdk";
 
 export interface Choice { value: string; label: string }
 export interface ChoicePage { items: Choice[]; next?: string }
@@ -46,13 +46,20 @@ export function queueChoices(client: () => SupportClient | undefined) {
 
 /** Pages of enabled staff whose login or name contains the search text. */
 export function staffChoices(client: () => SupportClient | undefined) {
+  return staffPages((q, after) => client()?.staffMembers({ q, after, enabled: true }));
+}
+
+/**
+ * Pages from a staff list that returns up to 100 people after a login, such
+ * as transfer targets or ticket assignees; undefined when there is no session.
+ */
+export function staffPages(page: (q: string, after: string) => Promise<StaffRef[]> | undefined) {
   return async (q: string, cursor: string): Promise<ChoicePage> => {
-    const active = client();
-    if (!active) return { items: [] };
-    const page = await active.staffMembers({ q, after: cursor, enabled: true });
+    const rows = await page(q, cursor);
+    if (!rows) return { items: [] };
     return {
-      items: page.map(member => ({ value: member.id, label: staffName(member) === member.login ? member.login : staffName(member) + " · " + member.login })),
-      next: page.length === 100 ? page[page.length - 1].login : undefined,
+      items: rows.map(member => ({ value: member.id, label: staffName(member) === member.login ? member.login : staffName(member) + " · " + member.login })),
+      next: rows.length === 100 ? rows[rows.length - 1].login : undefined,
     };
   };
 }
@@ -80,8 +87,10 @@ export function searchSelect(select: HTMLSelectElement, options: {
   input.setAttribute("aria-expanded", "false");
   input.setAttribute("aria-controls", id + "-list");
   // The labels keep pointing at the select, which other code may look up by
-  // them; they name the field and move focus to it.
-  const labels = Array.from(select.labels);
+  // them; they name the field and move focus to it. A select that is not in
+  // the document yet has no labels, so its siblings are searched instead.
+  const labels = select.labels.length || !select.id ? Array.from(select.labels)
+    : Array.from(select.parentElement?.querySelectorAll<HTMLLabelElement>(`label[for="${CSS.escape(select.id)}"]`) ?? []);
   labels.forEach((label, i) => {
     label.id ||= id + "-label-" + i;
     label.addEventListener("click", event => { event.preventDefault(); input.focus(); });
@@ -188,6 +197,8 @@ export function searchSelect(select: HTMLSelectElement, options: {
     input.setAttribute("aria-expanded", "true");
     query = "";
     active = -1;
+    // Typing replaces the chosen label rather than searching for it plus the new text.
+    input.select();
     void fetchPage(false);
   }
   function hide() {

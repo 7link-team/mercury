@@ -25,10 +25,8 @@ func registerConsole(api huma.API, s *Service) {
 	}) (Trends, error) {
 		return s.consoleTrends(ctx, a, in.Tenant, in.Range)
 	})
-	secured(api, "GET", "/v1/console/children", "listConsoleChildren", func(ctx context.Context, a actor, in *struct {
-		Query string `query:"q" maxLength:"63"`
-	}) ([]ChildTenant, error) {
-		return s.consoleChildren(ctx, a, in.Query)
+	secured(api, "GET", "/v1/console/children", "listConsoleChildren", func(ctx context.Context, a actor, in *ChildTenantQuery) (ChildTenantPage, error) {
+		return s.consoleChildren(ctx, a, *in)
 	})
 	secured(api, "GET", "/v1/console/overview", "getConsoleOverview", func(ctx context.Context, a actor, in *struct {
 		Query string `query:"q" maxLength:"64"`

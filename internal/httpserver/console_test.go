@@ -267,11 +267,11 @@ func TestConsoleMySQL(t *testing.T) {
 	check("GET", "/v1/console/live", customer.Token, "", 403, nil)
 	check("GET", "/v1/console/overview", owner.Token, "", 403, nil)
 	check("GET", "/v1/console/settings", owner.Token, "", 403, nil)
-	// Slugs are ASCII: other text finds no organization instead of failing.
+	// Slugs are ASCII: other text searches names only instead of failing.
 	for _, query := range []string{"%E4%B8%AD", "a%E4%B8%AD", "%C3%A9"} {
-		children := []support.ChildTenant{{Slug: "unset"}}
+		children := support.ChildTenantPage{Items: []support.ChildTenant{{Slug: "unset"}}}
 		check("GET", "/v1/console/children?q="+query, owner.Token, "", 200, &children)
-		if len(children) != 0 {
+		if len(children.Items) != 0 {
 			t.Fatalf("children for %s: %+v", query, children)
 		}
 	}

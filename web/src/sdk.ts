@@ -246,6 +246,8 @@ export interface ConsoleTrendPoint { at: string; sampled: boolean; waiting: numb
 export interface ConsoleTrends { range: ConsoleTrendRange; step_seconds: number; points: ConsoleTrendPoint[] }
 /** An organization directly under the caller's tenant. */
 export interface ConsoleChild { slug: string; name: string; kind?: string }
+/** Searches and pages child organizations: `q` matches slugs that start with it and names that contain it. */
+export interface ConsoleChildQuery { q?: string; cursor?: string; limit?: number }
 
 export interface ConsoleOverview {
   generated_at: string;
@@ -468,9 +470,10 @@ export class SupportClient {
       new URLSearchParams({ after: String(after), limit: String(limit) }));
   }
 
-  ticketAssignees(id: string, after = "") {
+  /** Up to 100 agents who can take the ticket, after a login; `q` matches logins and names. */
+  ticketAssignees(id: string, after = "", q = "") {
     return this.request<StaffRef[]>("GET", "/v1/tickets/" + encodeURIComponent(id) +
-      "/assignees?" + new URLSearchParams({ after }));
+      "/assignees" + search({ after, q }));
   }
 
   updateTicketWork(id: string, revision: number, action: TicketWorkAction, value: string) {
@@ -614,9 +617,9 @@ export class SupportClient {
     return this.request<ConsoleTrends>("GET", "/v1/console/trends?" + query);
   }
 
-  /** Organizations directly under the caller's tenant; `q` filters by slug prefix. Tenant admins only. */
-  consoleChildren(q = "") {
-    return this.request<ConsoleChild[]>("GET", "/v1/console/children" + (q ? "?q=" + encodeURIComponent(q) : ""));
+  /** A page of the organizations directly under the caller's tenant, in slug order. Tenant admins only. */
+  consoleChildren(query: ConsoleChildQuery = {}) {
+    return this.request<Page<ConsoleChild>>("GET", "/v1/console/children" + search(query));
   }
 
   /** Platform overview for operators; `q` filters tenants by slug prefix. */
@@ -653,8 +656,9 @@ export class SupportClient {
 
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }
 
-  transferTargets(after = "", roomID = "") {
-    return this.request<StaffRef[]>("GET", "/v1/conversations/transfer-targets?after=" + encodeURIComponent(after) + "&conversation_id=" + encodeURIComponent(roomID));
+  /** Up to 100 agents who can take over the conversation, after a login; `q` matches logins and names. */
+  transferTargets(after = "", roomID = "", q = "") {
+    return this.request<StaffRef[]>("GET", "/v1/conversations/transfer-targets" + search({ after, conversation_id: roomID, q }));
   }
 
   transfer(id: string, agentID: string) {
@@ -674,6 +678,14 @@ export class SupportClient {
 
   history(id: string, after = 0) {
     return this.request<Message[]>("GET", this.room(id) + "/messages?limit=100&after=" + after);
+  }
+
+  /**
+   * The latest messages before a sequence, oldest first: `last_sequence + 1`
+   * opens a conversation at its newest page, the oldest loaded sequence pages back.
+   */
+  earlierHistory(id: string, before: number, limit = 50) {
+    return this.request<Message[]>("GET", this.room(id) + "/messages?limit=" + limit + "&before=" + before);
   }
 
   capabilities() { return this.request<Capabilities>("GET", "/v1/capabilities"); }

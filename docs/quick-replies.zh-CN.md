@@ -120,7 +120,7 @@ POST   /v1/quick-replies/external/deletions                                     
 | 校验 | 标题：去除首尾空白后 1–80 个字符，单行，不含控制字符和文字方向字符。文本：每种语言去除首尾空白后最多 2,000 个字符，CR LF 存为 LF，允许换行，不含其他控制字符和文字方向字符（U+202A–U+202E、U+2066–U+2069、U+200E、U+200F、U+061C），至少一种语言非空，花括号只能是 `{customer_name}`、`{agent_name}`、`{product_title}` 或 `{organization_name}`。指令：可选，`^[a-z0-9][a-z0-9-]{0,31}$`，在同一组织同一所有者内唯一（共享回复共用一个命名空间）。`item_id`、`variant_id`：最多 128 个字符，单行，规则同 `ContextItem.id`。`external_key`：`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`，组织内唯一，区分大小写。搜索 `q`：最多 100 个字符，按字面子串匹配标题、指令和各语言文本。批量：1–100 条，同一批内键不重复。上下文规格：`variant_id` 最多 128、`variant` 最多 120 个字符，单行。违反结构约束（长度、条数、`limit`）返回 422；违反规则返回 400；指令重复返回 409。 |
 | 数据模型 | 见 [DDL](#ddl)。`owner_id` 为 0 表示共享，否则为坐席的 actor ID（无外键，因为 0 不是 actor）。`texts` 是键为 `zh-CN`、`en-US`、`ms-MY` 的 JSON 对象。`revision` 从 1 开始，`use_count` 从 0 开始。`conversation_contexts` 新增 `item_variant_id VARCHAR(128) NULL` 和 `item_variant VARCHAR(120) NULL`。 |
 | 时间审计 | `created_at`/`created_by`、`updated_at`/`updated_by`（`updated_at` 在首次修改前为 NULL，同 `tenants.updated_at`）、`last_used_at`/`last_used_by`；所有 `_by` 均为 `BIGINT NOT NULL DEFAULT 0`（0 表示系统）。上下文新列由已有的 `conversation_contexts.created_at`/`created_by` 覆盖。 |
-| 索引 | 主键 `(tenant_id, id)`。`quick_reply_shortcut (tenant_id, owner_id, shortcut)` 唯一；MySQL 唯一索引允许多个 NULL，因此无需条件索引即可实现“填写时唯一”（PostgreSQL 需要 `WHERE shortcut IS NOT NULL`，此处不用）。`quick_reply_external_key (tenant_id, external_key)` 唯一，未同步的回复同样为 NULL。`quick_reply_owner (tenant_id, owner_id, use_count)` 用于可见集合。`quick_reply_queue (tenant_id, queue_id)` 支撑指向 `support_queues` 的外键。`quick_reply_item (tenant_id, item_id, variant_id)` 用于按商品查找。排序在内存中对组织的可见回复进行；按预期规模（每个组织几百到几千条）开销很小。 |
+| 索引 | 主键 `(tenant_id, id)`。`quick_reply_shortcut (tenant_id, owner_id, shortcut)` 唯一；MySQL 唯一索引允许多个 NULL，因此无需条件索引即可实现“填写时唯一”（PostgreSQL 需要 `WHERE shortcut IS NOT NULL`，此处不用）。`quick_reply_external_key (tenant_id, external_key)` 唯一，未同步的回复同样为 NULL。自迁移 00004 起，排序直接读取已按排序规则排好的索引，组织有十条还是十万条回复，一页的开销相同：存储列 `scope_level`（0 变体、1 商品、2 队列、3 组织）与 `quick_reply_rank (tenant_id, owner_id, scope_level, use_count DESC, title)` 用于不带会话的列表和通用层级；`quick_reply_item_rank (tenant_id, item_id, variant_id, owner_id, use_count DESC, title)` 用于会话的变体和商品；`quick_reply_queue_rank (tenant_id, queue_id, owner_id, use_count DESC, title)` 用于会话的队列及指向 `support_queues` 的外键。每个层级与归属（个人、共享）是一段索引区间，从游标处最多读取一页；只合并这最多八段短区间。搜索读取相同区间，某段凑满一页即停止；几乎无匹配的搜索词会读完调用者的这些区间。 |
 | DDL | 见 [DDL](#ddl)。 |
 | 本地化 | 回复文本按语言保存（zh-CN、en-US、ms-MY）。接口错误详情与其他接口一样为英文 problem details。计划界面文案见[计划文案](#计划文案)，三种语言齐全；马来文最长，按钮和标记须能换行或截断并显示提示。没有缺失的源翻译。 |
 | 配置 | 无运行时配置。代码中的固定上限：每批 100 条，每个组织每分钟 60 次同步或按键删除，同步请求体 3 MiB，其他请求 32 KiB，每页 1–100（默认 30）。回复是由管理员、坐席和平台随时维护的内容。枚举：`scope` 为 `variant`、`product`、`queue`、`organization`；`owner` 为 `personal`、`shared`；同步 `outcome` 为 `created`、`updated`、`unchanged`。 |
@@ -176,6 +176,8 @@ CREATE TABLE `quick_replies` (
 ```
 
 回退删除该表和两列。
+
+迁移 00004 新增 `scope_level tinyint GENERATED ALWAYS AS (CASE WHEN variant_id IS NOT NULL THEN 0 WHEN item_id IS NOT NULL THEN 1 WHEN queue_id IS NOT NULL THEN 2 ELSE 3 END) STORED`，并以上述三个排序索引替换 `quick_reply_owner`、`quick_reply_queue` 和 `quick_reply_item`；其回退恢复原索引。
 
 ## 计划文案
 

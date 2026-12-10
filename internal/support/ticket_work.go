@@ -23,8 +23,9 @@ func registerTicketWork(api huma.API, s *Service) {
 	secured(api, "GET", "/v1/tickets/{id}/assignees", "listTicketAssignees", func(ctx context.Context, a actor, in *struct {
 		TicketPath
 		After string `query:"after" maxLength:"64"`
+		Query string `query:"q" maxLength:"100" doc:"Matches logins and display names that contain it, ignoring case"`
 	}) ([]TransferTarget, error) {
-		return s.ticketAssignees(ctx, a, in.ID, in.After)
+		return s.ticketAssignees(ctx, a, in.ID, in.After, in.Query)
 	})
 }
 
@@ -140,9 +141,16 @@ func (s *Service) updateTicketWork(ctx context.Context, a actor, key string, rev
 	return ticket, tx.Commit()
 }
 
-func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after string) ([]TransferTarget, error) {
+// ticketAssignees lists up to 100 enabled agents after a login who can take
+// the ticket: members of its queue, or anyone for the default queue. Query
+// matches logins and display names.
+func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after, query string) ([]TransferTarget, error) {
 	if a.role != "agent" {
 		return nil, ErrForbidden
+	}
+	search, searchArgs, err := staffSearch(query)
+	if err != nil {
+		return nil, err
 	}
 	id, err := s.resolveTicketID(ctx, a, key)
 	if err != nil {
@@ -159,11 +167,11 @@ func (s *Service) ticketAssignees(ctx context.Context, a actor, key, after strin
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, '') FROM staff_accounts sa
-        JOIN actors a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+        STRAIGHT_JOIN actors a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
         WHERE a.tenant_id = ? AND a.role = 'agent' AND a.enabled AND sa.login_name > ?
         AND (? = 0 OR EXISTS (SELECT 1 FROM support_queue_members m
-            WHERE m.tenant_id = a.tenant_id AND m.queue_id = ? AND m.agent_id = a.id))
-        ORDER BY sa.login_name LIMIT 100`, a.tenantID, after, ticket.QueueID, ticket.QueueID)
+            WHERE m.tenant_id = a.tenant_id AND m.queue_id = ? AND m.agent_id = a.id))`+search+`
+        ORDER BY sa.login_name LIMIT 100`, append([]any{a.tenantID, after, ticket.QueueID, ticket.QueueID}, searchArgs...)...)
 	if err != nil {
 		return nil, err
 	}

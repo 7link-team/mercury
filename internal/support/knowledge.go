@@ -4,6 +4,8 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"sevenlink.im/pkg/guid"
@@ -147,6 +149,10 @@ func (s *Service) knowledgeArticle(ctx context.Context, a actor, key string, dra
 	return article, lookupError(err)
 }
 
+// knowledgeArticles lists up to 50 articles after an ID whose title or body
+// contains the query, ignoring case. The full-text indexes (ngram, live and
+// draft) find the candidates, so a search reads only articles that hold every
+// word of the query, not every article; LOCATE then keeps exact matches.
 func (s *Service) knowledgeArticles(ctx context.Context, a actor, query, after string, drafts bool) ([]Article, error) {
 	title, body, visible, err := articleFields(a, drafts)
 	if err != nil {
@@ -159,11 +165,17 @@ func (s *Service) knowledgeArticles(ctx context.Context, a actor, query, after s
 			return nil, err
 		}
 	}
-	query = strings.TrimSpace(query)
+	where, args := "", []any{a.tenantID, cursor}
+	if query = strings.TrimSpace(query); query != "" {
+		if terms := fulltextTerms(query); terms != "" {
+			where += " AND MATCH(" + title + ", " + body + ") AGAINST (? IN BOOLEAN MODE)"
+			args = append(args, terms)
+		}
+		where += " AND (LOCATE(?, " + title + ") > 0 OR LOCATE(?, " + body + ") > 0)"
+		args = append(args, query, query)
+	}
 	rows, err := s.db.QueryContext(ctx, "SELECT id, "+title+", revision, live_title IS NOT NULL"+
-		" FROM knowledge_articles WHERE tenant_id = ? AND id > ?"+visible+
-		" AND (LOCATE(?, "+title+") > 0 OR LOCATE(?, "+body+") > 0) ORDER BY id LIMIT 50",
-		a.tenantID, cursor, query, query)
+		" FROM knowledge_articles WHERE tenant_id = ? AND id > ?"+visible+where+" ORDER BY id LIMIT 50", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -210,4 +222,20 @@ func (s *Service) changeArticle(ctx context.Context, a actor, id guid.ID, revisi
 		return Article{}, err
 	}
 	return article, tx.Commit()
+}
+
+// fulltextTerms turns a search into a boolean full-text query that requires
+// every run of two or more letters, marks or digits as a phrase, which the ngram
+// parser matches as consecutive two-character tokens. Shorter runs and
+// punctuation cannot be matched by the index and are left to LOCATE; a query
+// without any run returns "", and the search reads the organization's
+// articles in ID order until a page is full.
+func fulltextTerms(query string) string {
+	var terms []string
+	for _, run := range strings.FieldsFunc(query, func(r rune) bool { return !unicode.In(r, unicode.L, unicode.M, unicode.N) }) {
+		if utf8.RuneCountInString(run) >= 2 {
+			terms = append(terms, `+"`+run+`"`)
+		}
+	}
+	return strings.Join(terms, " ")
 }

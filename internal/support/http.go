@@ -124,14 +124,15 @@ func Register(api huma.API, s *Service) {
 	})
 	secured(api, "GET", "/v1/conversations/{id}/messages", "listMessages", func(ctx context.Context, a actor, in *struct {
 		ConversationPath
-		After int64 `query:"after" minimum:"0"`
-		Limit int   `query:"limit" minimum:"1" maximum:"100" default:"50"`
+		After  int64 `query:"after" minimum:"0" doc:"Messages after this sequence, oldest first"`
+		Before int64 `query:"before" minimum:"0" doc:"When set, the latest messages before this sequence instead, still oldest first; last_sequence + 1 opens a conversation at its newest page"`
+		Limit  int   `query:"limit" minimum:"1" maximum:"100" default:"50"`
 	}) ([]Message, error) {
 		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
 		if err != nil {
 			return nil, err
 		}
-		return s.history(ctx, a, id, in.After, in.Limit)
+		return s.history(ctx, a, id, in.After, in.Before, in.Limit)
 	})
 	registerAttachments(api, s)
 	registerTickets(api, s)
@@ -175,9 +176,10 @@ func Register(api huma.API, s *Service) {
 	})
 	secured(api, "GET", "/v1/conversations/transfer-targets", "listTransferTargets", func(ctx context.Context, a actor, in *struct {
 		After string `query:"after" maxLength:"64"`
+		Query string `query:"q" maxLength:"100" doc:"Matches logins and display names that contain it, ignoring case"`
 		Room  string `query:"conversation_id" maxLength:"36"`
 	}) ([]TransferTarget, error) {
-		return s.transferTargets(ctx, a, in.After, in.Room)
+		return s.transferTargets(ctx, a, in.After, in.Query, in.Room)
 	})
 	secured(api, "POST", "/v1/conversations/{id}/transfer", "transferConversation", func(ctx context.Context, a actor, in *struct {
 		ConversationPath

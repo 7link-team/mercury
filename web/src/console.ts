@@ -216,9 +216,10 @@ async function start(token: string) {
     if (client !== next) return;
     session = info;
     if (info.role !== "agent" || !info.admin) { screen = "denied"; chrome(); show(); signOutButton.hidden = false; return; }
-    const children = await next.consoleChildren().catch(() => []);
+    // One row is enough to know whether to offer the picker; it loads its own pages.
+    const hasChildren = await next.consoleChildren({ limit: 1 }).then(page => page.items.length > 0, () => false);
     if (client !== next) return;
-    views = { live: liveView(next, !!info.operator, info.tenant, deny, children), queues: queuesView(next, deny) };
+    views = { live: liveView(next, !!info.operator, info.tenant, deny, hasChildren), queues: queuesView(next, deny) };
     if (info.operator) {
       views.overview = overviewView(next, deny);
       views.settings = settingsView(next, deny);

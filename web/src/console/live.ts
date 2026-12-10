@@ -1,4 +1,5 @@
-import { type ConsoleChild, type ConsoleLive, type ConsoleTrendRange, type ConsoleTrends, type SupportClient, staffName } from "../sdk";
+import { type ConsoleLive, type ConsoleTrendRange, type ConsoleTrends, type SupportClient, staffName } from "../sdk";
+import { type Choice, searchSelect } from "../search-select";
 import { alarmPanel, liveAlarms } from "./alarms";
 import { barChart, lineChart, sparkline } from "./chart";
 import {
@@ -11,16 +12,22 @@ type Queue = ConsoleLive["conversations"]["queues"][number];
 /** The agent's display name or login; an account with neither shows "Agent" and the last digits of its ID. */
 const agentName = (agent: Agent) => agent.name || agent.login ? staffName(agent) : t("agent") + " …" + agent.id.slice(-4);
 
+/** Slugs an operator may type to show any organization. */
+const slugPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 /**
  * The live dashboard. Operators pick any tenant or "*"; administrators of a
- * parent organization pick their own tenant or a direct child.
+ * parent organization pick their own tenant or a direct child. Children are
+ * searched and loaded a page at a time, as a mall may hold tens of thousands.
  */
 export function liveView(client: SupportClient, operator: boolean, own: { slug: string; name: string }, deny: (cause: unknown) => boolean,
-  children: ConsoleChild[] = []): View {
+  hasChildren = false): View {
   const element = h("div", { class: "view" });
   const freshness = new Freshness();
   let data: ConsoleLive | undefined;
   let tenant = "";
+  /** The picker label of the tenant shown, kept across re-renders. */
+  let tenantLabel = "";
   let request = 0;
   let range: ConsoleTrendRange = "1h";
   let trends: ConsoleTrends | undefined;
@@ -29,21 +36,40 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
   let trendsFailed = false;
 
   function picker() {
-    const input = h("input", { id: "live-tenant", name: "tenant", list: "live-tenants", maxlength: 63, autocomplete: "off", value: tenant, placeholder: own.slug }) as HTMLInputElement;
-    const list = h("datalist", { id: "live-tenants" }, operator ? h("option", { value: "*" }, t("allTenants")) : null,
-      h("option", { value: own.slug }, t("ownTenant") + " · " + own.name),
-      ...children.map(child => h("option", { value: child.slug }, child.name)));
+    const select = h("select", { id: "live-tenant", name: "tenant" }) as HTMLSelectElement;
+    const ownChoice = (): Choice => ({ value: own.slug, label: t("ownTenant") + " · " + own.name });
+    const shown = !tenant ? ownChoice() : tenant === "*" ? { value: "*", label: t("allTenants") } : { value: tenant, label: tenantLabel || tenant };
+    select.add(new Option(shown.label, shown.value, true, true));
     const form = h("form", { class: "toolbar", role: "search" },
-      h("label", { for: "live-tenant" }, t("pickTenant")), input, list,
-      h("button", { type: "submit" }, t("show")),
+      h("label", { for: "live-tenant" }, t("pickTenant")), select,
       operator ? h("button", { type: "button", class: "outline", "data-all": "" }, t("allTenants")) : null);
-    form.addEventListener("submit", event => { event.preventDefault(); choose(input.value.trim()); });
-    form.querySelector("[data-all]")?.addEventListener("click", () => choose("*"));
+    const tenants = searchSelect(select, {
+      async load(q, cursor) {
+        if (!hasChildren) return { items: [] };
+        const page = await client.consoleChildren({ q, cursor, limit: 30 });
+        return { items: page.items.map(child => ({ value: child.slug, label: child.name + " · " + child.slug })), next: page.next_cursor };
+      },
+      // Operators may show any organization by its slug, not only children.
+      fixed() {
+        const typed = operator ? tenants?.input.value.trim().toLowerCase() ?? "" : "";
+        return [...(operator ? [{ value: "*", label: t("allTenants") }] : []), ownChoice(),
+          ...(slugPattern.test(typed) && typed !== own.slug ? [{ value: typed, label: t("tenantSlug", { slug: typed }) }] : [])];
+      },
+      text: () => ({ search: t("tenantSearch"), loading: t("loading"), empty: t("tenantNone"), failed: t("loadFailed"), more: t("tenantMore") }),
+    });
+    tenants.input.maxLength = 100;
+    select.addEventListener("change", () => choose(select.value, select.selectedOptions[0]?.text ?? ""));
+    form.addEventListener("submit", event => event.preventDefault());
+    form.querySelector("[data-all]")?.addEventListener("click", () => {
+      tenants.set({ value: "*", label: t("allTenants") });
+      choose("*", t("allTenants"));
+    });
     return form;
   }
 
-  function choose(next: string) {
+  function choose(next: string, label = "") {
     if (next === tenant) return;
+    tenantLabel = label;
     tenant = next === own.slug ? "" : next;
     data = undefined;
     trends = undefined;
@@ -57,7 +83,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
 
   /** Rebuilds the heading and picker; used on start and after a language change. */
   function render() {
-    element.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, t("navLive")), operator || children.length ? picker() : ""), body);
+    element.replaceChildren(h("div", { class: "page-head" }, h("h1", {}, t("navLive")), operator || hasChildren ? picker() : ""), body);
     update();
   }
 

@@ -1,11 +1,12 @@
 import { APIError, type SupportClient, type Ticket, type TicketEvent, type TicketPriority, type TicketStatus, staffName } from "./sdk";
+import { type SearchSelect, pickerText, searchSelect, staffPages } from "./search-select";
 
 const priorities: TicketPriority[] = ["low", "normal", "high", "urgent"];
 const statuses: TicketStatus[] = ["open", "pending", "resolved"];
 const messages = {
-  "zh-CN": { details: "工单详情", properties: "工单属性", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", agent: "坐席", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", noSla: "未设置时限", due: "截止", resolvedAt: "解决于", escalated: "已升级", assignment: "分派", priority: "优先级", note: "内部备注", notePlaceholder: "添加内部备注（仅坐席可见）", status: "状态", history: "动态", add: "添加备注", unassigned: "待分派", more: "加载更多坐席", loading: "加载中", failed: "无法完成工单操作", saveFailed: "保存失败，已恢复原值", stale: "工单已变化，已刷新为最新内容", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
-  "en-US": { details: "Ticket details", properties: "Ticket properties", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", agent: "Agent", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", noSla: "No target set", due: "Due", resolvedAt: "Resolved", escalated: "Escalated", assignment: "Assignee", priority: "Priority", note: "Internal note", notePlaceholder: "Add an internal note (agents only)", status: "Status", history: "Activity", add: "Add note", unassigned: "Unassigned", more: "Load more agents", loading: "Loading", failed: "Could not complete the ticket operation", saveFailed: "Not saved. The previous value is back", stale: "The ticket changed and has been refreshed", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
-  "ms-MY": { details: "Butiran tiket", properties: "Sifat tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", agent: "Ejen", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", noSla: "Tiada sasaran", due: "Tarikh akhir", resolvedAt: "Diselesaikan", escalated: "Dinaik taraf", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", notePlaceholder: "Tambah nota dalaman (ejen sahaja)", status: "Status", history: "Aktiviti", add: "Tambah nota", unassigned: "Belum diagih", more: "Muat lagi ejen", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", saveFailed: "Tidak disimpan. Nilai asal dipulihkan", stale: "Tiket berubah dan telah dimuat semula", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
+  "zh-CN": { details: "工单详情", properties: "工单属性", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", agent: "坐席", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", noSla: "未设置时限", due: "截止", resolvedAt: "解决于", escalated: "已升级", assignment: "分派", priority: "优先级", note: "内部备注", notePlaceholder: "添加内部备注（仅坐席可见）", status: "状态", history: "动态", add: "添加备注", unassigned: "待分派", loading: "加载中", failed: "无法完成工单操作", saveFailed: "保存失败，已恢复原值", stale: "工单已变化，已刷新为最新内容", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
+  "en-US": { details: "Ticket details", properties: "Ticket properties", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", agent: "Agent", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", noSla: "No target set", due: "Due", resolvedAt: "Resolved", escalated: "Escalated", assignment: "Assignee", priority: "Priority", note: "Internal note", notePlaceholder: "Add an internal note (agents only)", status: "Status", history: "Activity", add: "Add note", unassigned: "Unassigned", loading: "Loading", failed: "Could not complete the ticket operation", saveFailed: "Not saved. The previous value is back", stale: "The ticket changed and has been refreshed", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
+  "ms-MY": { details: "Butiran tiket", properties: "Sifat tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", agent: "Ejen", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", noSla: "Tiada sasaran", due: "Tarikh akhir", resolvedAt: "Diselesaikan", escalated: "Dinaik taraf", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", notePlaceholder: "Tambah nota dalaman (ejen sahaja)", status: "Status", history: "Aktiviti", add: "Tambah nota", unassigned: "Belum diagih", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", saveFailed: "Tidak disimpan. Nilai asal dipulihkan", stale: "Tiket berubah dan telah dimuat semula", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
 };
 const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
 
@@ -110,7 +111,8 @@ export function initTicketWork(
         else feedback.textContent = text.failed;
       }
 
-      function property(label: string, control: HTMLSelectElement, save: (value: string) => Promise<Ticket>, extra?: HTMLElement) {
+      /** A field that saves on change; a searchable picker replaces the select once the field is built. */
+      function property(label: string, control: HTMLSelectElement, save: (value: string) => Promise<Ticket>, picker?: () => SearchSelect) {
         const wrap = document.createElement("div");
         wrap.className = "property";
         const caption = document.createElement("label");
@@ -121,65 +123,43 @@ export function initTicketWork(
         error.className = "property-error";
         error.setAttribute("role", "alert");
         let committed = control.value;
+        let committedLabel = control.selectedOptions[0]?.text ?? "";
+        const disable = (disabled: boolean) => {
+          control.disabled = disabled;
+          const input = picker?.().input;
+          if (input) input.disabled = disabled;
+        };
         control.onchange = async () => {
           const value = control.value;
           error.textContent = "";
-          control.disabled = true;
+          disable(true);
           try {
             const changed = await save(value);
             if (!current()) return;
             ticket = changed;
             committed = value;
+            committedLabel = control.selectedOptions[0]?.text ?? "";
             onChange(changed);
             void loadEvents().catch(() => undefined);
           } catch (cause) {
-            await failed(cause, () => { control.value = committed; }, error);
+            await failed(cause, () => {
+              if (picker) picker().set({ value: committed, label: committedLabel });
+              else control.value = committed;
+            }, error);
           } finally {
-            if (current()) control.disabled = false;
+            if (current()) disable(false);
           }
         };
-        wrap.append(caption, control);
-        if (extra) wrap.append(extra);
-        wrap.append(error);
+        wrap.append(caption, control, error);
         return wrap;
       }
 
       const status = document.createElement("select");
       statuses.forEach(value => status.add(new Option(text[value], value)));
       status.value = ticket.status;
+      // The assignee is searched among the queue's agents a page at a time.
       const assignee = document.createElement("select");
-      const addTargets = (items: typeof targets) => {
-        for (const target of items) {
-          names.set(target.id, staffName(target));
-          const existing = Array.from(assignee.options).find(option => option.value === target.id);
-          if (existing) existing.textContent = staffName(target);
-          else assignee.add(new Option(staffName(target), target.id));
-        }
-      };
-      assignee.add(new Option(text.unassigned, ""));
-      if (ticket.assignee_id) assignee.add(new Option(who(ticket.assignee_id), ticket.assignee_id));
-      addTargets(targets);
-      assignee.value = ticket.assignee_id ?? "";
-      const moreAgents = document.createElement("button");
-      moreAgents.type = "button";
-      moreAgents.className = "link";
-      moreAgents.textContent = text.more;
-      moreAgents.hidden = targets.length < 100;
-      let agentCursor = targets.at(-1)?.login;
-      moreAgents.onclick = async () => {
-        moreAgents.disabled = true;
-        try {
-          const page = await client.ticketAssignees(id, agentCursor);
-          if (!current()) return;
-          addTargets(page);
-          agentCursor = page.at(-1)?.login;
-          moreAgents.hidden = page.length < 100;
-        } catch {
-          if (current()) feedback.textContent = text.failed;
-        } finally {
-          moreAgents.disabled = false;
-        }
-      };
+      assignee.add(new Option(ticket.assignee_id ? who(ticket.assignee_id) : text.unassigned, ticket.assignee_id ?? "", true, true));
       const priority = document.createElement("select");
       priorities.forEach(value => priority.add(new Option(text[value], value)));
       priority.value = ticket.priority;
@@ -208,10 +188,18 @@ export function initTicketWork(
       properties.setAttribute("aria-label", text.properties);
       properties.append(
         property(text.status, status, value => client.changeTicketStatus(id, ticket.revision, value as TicketStatus)),
-        property(text.assignment, assignee, value => client.updateTicketWork(id, ticket.revision, "assignment", value), moreAgents),
+        property(text.assignment, assignee, value => client.updateTicketWork(id, ticket.revision, "assignment", value), () => assigneePicker),
         property(text.priority, priority, value => client.updateTicketWork(id, ticket.revision, "priority", value)),
         sla,
       );
+      const assigneePicker = searchSelect(assignee, {
+        load: staffPages((q, after) => client.ticketAssignees(id, after, q).then(rows => {
+          for (const row of rows) names.set(row.id, staffName(row));
+          return rows;
+        })),
+        fixed: () => [{ value: "", label: text.unassigned }],
+        text: () => pickerText(language, "staff"),
+      });
 
       // The note composer: one row, Enter sends with a keyboard, as in the message composer.
       const composer = document.createElement("form");

@@ -83,7 +83,8 @@
 
 ## 文章搜索
 
-- 基线架构（`00001_schema.sql`）包含 `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`，支持中文、英文和马来文。
+- 基线架构（`00001_schema.sql`）包含 `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`，支持中文、英文和马来文。迁移 00004 在不使用停用词表的情况下重建该索引（使用停用词表时，ngram 会丢弃所有包含 “a”、“i” 等停用词的双字符词元，导致 “main”、“email” 之类的词永远搜不到），并新增 `knowledge_draft_search (draft_title, draft_body)`。
+- 知识库列表（`GET /v1/knowledge/articles?q=`）先用 `MATCH … AGAINST (… IN BOOLEAN MODE)` 找候选，要求查询中每段两个及以上字母或数字作为短语出现，再保留标题或正文包含完整查询（不区分大小写）的文章，按 ID 每页 50 篇。没有这样一段的查询（单个字符或只有标点）按 ID 顺序读取本组织的文章，直到凑满一页。
 - 查询为 `MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE)`，范围是该租户已发布的文章（`live_title IS NOT NULL`），返回得分大于 0 的前 3 篇。
 - 搜索前把消息截断到 200 个字符。短于 2 个字符的消息不搜索。
 - 推荐内容包含文章 ID 和标题。访客通过新增的 `GET /v1/conversations/{id}/articles/{article}` 阅读文章，该接口只对机器人在本会话中推荐过的文章返回已发布的标题和正文。

@@ -17,3 +17,20 @@ func TestSingleLineRefusesSpoofingCharacters(t *testing.T) {
 		}
 	}
 }
+
+// TestFulltextTerms requires each run of two or more letters or digits as a
+// phrase; operators and quotes never reach the full-text query.
+func TestFulltextTerms(t *testing.T) {
+	for query, want := range map[string]string{
+		"退货运费":          `+"退货运费"`,
+		"main gate":     `+"main" +"gate"`,
+		"SKU-1234":      `+"SKU" +"1234"`,
+		`a "b" c+d -e*`: ``,
+		"退":             ``,
+		`refund" OR "x`: `+"refund" +"OR"`,
+	} {
+		if got := fulltextTerms(query); got != want {
+			t.Errorf("fulltextTerms(%q) = %q, want %q", query, got, want)
+		}
+	}
+}

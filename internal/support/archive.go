@@ -537,7 +537,9 @@ func (s *Service) archived(ctx context.Context, tenant, id guid.ID) (*archiveObj
 }
 
 // archivedHistory pages an archived conversation like history does.
-func (object *archiveObject) history(after int64, limit int) []Message {
+// history returns up to limit archived messages after a sequence: the first
+// ones, or with before (non-zero) the last ones before it, oldest first.
+func (object *archiveObject) history(after, before int64, limit int) []Message {
 	attachments := make(map[int64]archivedAttachment, len(object.Attachments))
 	for _, item := range object.Attachments {
 		attachments[item.MessageSeq] = item
@@ -546,14 +548,21 @@ func (object *archiveObject) history(after int64, limit int) []Message {
 	for _, item := range object.Outbound {
 		delivery[item.MessageSeq] = item.State
 	}
-	messages := make([]Message, 0)
+	selected := make([]archivedMessage, 0, limit)
 	for _, m := range object.Messages {
-		if m.Seq <= after {
+		if m.Seq <= after || (before > 0 && m.Seq >= before) {
 			continue
 		}
-		if len(messages) == limit {
-			break
+		if len(selected) == limit {
+			if before == 0 {
+				break
+			}
+			selected = selected[1:]
 		}
+		selected = append(selected, m)
+	}
+	messages := make([]Message, 0, len(selected))
+	for _, m := range selected {
 		message := Message{ID: m.ID, Sequence: m.Seq, AuthorID: m.AuthorID, Body: m.Body, CreatedAt: m.CreatedAt.UTC(),
 			EmailDelivery: delivery[m.Seq], Kind: m.Kind}
 		if item, ok := attachments[m.Seq]; ok {

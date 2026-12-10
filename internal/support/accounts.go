@@ -273,25 +273,39 @@ type StaffQuery struct {
 	Enabled bool   `query:"enabled"`
 }
 
+// staffSearch returns the condition on staff_accounts AS sa for logins and
+// display names that contain query, ignoring case; none for an empty query.
+// Pages walk the staff_accounts primary key in login order and stop as soon as
+// a page is full.
+func staffSearch(query string) (string, []any, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return "", nil, nil
+	}
+	if !singleLine(query, 100) {
+		return "", nil, ErrInvalid
+	}
+	pattern := likePattern(query)
+	return ` AND (CONVERT(sa.login_name USING utf8mb4) COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!' OR sa.display_name LIKE ? ESCAPE '!')`,
+		[]any{pattern, pattern}, nil
+}
+
 // staffMembers lists up to 100 staff accounts after a login, walking the
 // staff_accounts primary key (tenant_id, login_name).
 func (s *Service) staffMembers(ctx context.Context, caller actor, in StaffQuery) ([]StaffMember, error) {
 	if !caller.admin {
 		return nil, ErrForbidden
 	}
-	where, args := "", []any{caller.tenantID, in.After}
-	if query := strings.TrimSpace(in.Query); query != "" {
-		if !singleLine(query, 100) {
-			return nil, ErrInvalid
-		}
-		where += ` AND (CONVERT(sa.login_name USING utf8mb4) COLLATE utf8mb4_0900_ai_ci LIKE ? ESCAPE '!' OR sa.display_name LIKE ? ESCAPE '!')`
-		args = append(args, likePattern(query), likePattern(query))
+	where, search, err := staffSearch(in.Query)
+	if err != nil {
+		return nil, err
 	}
+	args := append([]any{caller.tenantID, in.After}, search...)
 	if in.Enabled {
 		where += ` AND a.enabled`
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT a.id, sa.login_name, COALESCE(sa.display_name, sa.login_name), COALESCE(a.position, ''), a.is_admin, a.enabled
-		FROM staff_accounts AS sa JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
+		FROM staff_accounts AS sa STRAIGHT_JOIN actors AS a ON a.tenant_id = sa.tenant_id AND a.id = sa.actor_id
 		WHERE sa.tenant_id = ? AND sa.login_name > ?`+where+` ORDER BY sa.login_name LIMIT 100`, args...)
 	if err != nil {
 		return nil, err

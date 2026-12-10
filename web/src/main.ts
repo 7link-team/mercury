@@ -31,7 +31,12 @@ let stopWatching: (() => void) | undefined;
 let current: (Conversation & Partial<InboxItem>) | undefined;
 let query = "";
 let pages = 1;
+/** The loaded window of the open conversation: its newest page and the older pages read since. */
 let messages: Message[] = [];
+/** Whether messages before the loaded window exist, and loading them. */
+let earlier: "none" | "more" | "loading" | "failed" = "none";
+/** Messages per page when opening a conversation or loading earlier ones. */
+const historyPage = 50;
 let actorID = "";
 let agent = false;
 let syncClient: SupportClient | undefined;
@@ -185,6 +190,10 @@ function renderInboxLabels() {
   inboxMore.textContent = more;
 }
 const log = element("messages");
+const earlierButton = document.createElement("button");
+earlierButton.type = "button";
+earlierButton.className = "outline log-earlier";
+earlierButton.onclick = () => void loadEarlier();
 const queueBanner = createQueueBanner(element("queue-banner"), () => language.value);
 const composer = element<HTMLFormElement>("composer");
 const claim = element<HTMLButtonElement>("claim");
@@ -505,7 +514,9 @@ function renderRoom() {
   renderCardOffer(canWrite && current?.channel !== "email");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
   queueBanner.render(client, current, agent);
-  log.replaceChildren(...messages.map((message) => {
+  earlierButton.textContent = labelFor(earlier === "loading" ? "earlierLoading" : earlier === "failed" ? "earlierFailed" : "earlier");
+  earlierButton.disabled = earlier === "loading";
+  log.replaceChildren(...(messages.length && earlier !== "none" ? [earlierButton] : []), ...messages.map((message) => {
     const bubble = document.createElement("article");
     const bot = message.kind === "bot";
     bubble.className = bot ? "bubble bot" : message.author_id === actorID ? "bubble own" : "bubble";
@@ -663,16 +674,27 @@ async function sync() {
       renderRoom();
       const selected = current;
       if (selected && (!agent || selected.agent_id === actorID)) {
-        const queuedIndex = messages.findIndex(message => message.email_delivery === "queued");
-        let offset = queuedIndex < 0 ? messages.length : queuedIndex;
-        let after = messages[offset - 1]?.sequence ?? 0;
-        while (true) {
+        // A conversation opens at its newest page; older pages load on request.
+        if (!messages.length) {
+          const newest = await source.earlierHistory(selected.id, selected.last_sequence + 1, historyPage);
+          if (client !== source) return;
+          if (selected.id === current?.id && !messages.length) {
+            messages = newest;
+            earlier = newest.length === historyPage && newest[0].sequence > 1 ? "more" : "none";
+          }
+        }
+        // Then it reads forward from the newest message it has, or from the
+        // first one still queued for email, whose delivery state may change.
+        const queued = messages.find(message => message.email_delivery === "queued");
+        let after = queued ? queued.sequence - 1 : messages.at(-1)?.sequence ?? 0;
+        while (selected.id === current?.id) {
           const page = await source.history(selected.id, after);
-          if (client !== source || selected.id !== current?.id) break;
-          messages.splice(offset, page.length, ...page);
-          offset += page.length;
+          if (client !== source || selected.id !== current?.id || !page.length) break;
+          const last = page[page.length - 1].sequence;
+          const from = after;
+          messages = [...messages.filter(message => message.sequence <= from), ...page, ...messages.filter(message => message.sequence > last)];
           if (page.length < 100) break;
-          after = page[page.length - 1].sequence;
+          after = last;
         }
         if (client !== source) return;
         renderRoom();
@@ -840,7 +862,38 @@ language.addEventListener("change", event => {
   renderRoom();
   void sync();
 });
+/** Prepends the page before the oldest loaded message and keeps the reader's place. */
+async function loadEarlier() {
+  const source = client;
+  const room = current;
+  const first = messages[0];
+  if (!source || !room || !first || earlier === "none" || earlier === "loading") return;
+  earlier = "loading";
+  renderRoom();
+  try {
+    const page = await source.earlierHistory(room.id, first.sequence, historyPage);
+    if (client !== source || current?.id !== room.id) return;
+    if (messages[0]?.sequence !== first.sequence) {
+      // The conversation was reloaded meanwhile; its new window decides.
+      if (earlier === "loading") earlier = messages.length ? "more" : "none";
+      renderRoom();
+      return;
+    }
+    const height = log.scrollHeight;
+    const top = log.scrollTop;
+    messages = [...page, ...messages];
+    earlier = page.length === historyPage && page[0].sequence > 1 ? "more" : "none";
+    renderRoom();
+    log.scrollTop = log.scrollHeight - height + top;
+  } catch {
+    if (client !== source || current?.id !== room.id) return;
+    earlier = "failed";
+    renderRoom();
+  }
+}
+
 log.addEventListener("scroll", () => {
+  if (earlier === "more" && log.scrollTop < 80) void loadEarlier();
   const tail = messages.at(-1)?.sequence;
   if (tail && tail > (current?.read_sequence ?? 0) && log.scrollHeight - log.scrollTop - log.clientHeight < 48) {
     void sync();

@@ -61,15 +61,17 @@
 | 创建会话 | `POST /v1/conversations`（`request_key`、`subject`） |
 | 搜索或分页查询有权查看的会话 | `GET /v1/conversations/page`（`q`、未读和已读进度） |
 | 列出自己的会话 | `GET /v1/conversations` |
-| 可转接的坐席 | `GET /v1/conversations/transfer-targets` |
+| 可转接的坐席 | `GET /v1/conversations/transfer-targets`（`after` 登录名之后每页 100 个；`q` 匹配登录名和显示名） |
 | 领取、转接、结束 | `POST /v1/conversations/{id}/{claim,transfer,close}` |
 | 发送文本 | `POST /v1/conversations/{id}/messages`（`request_key`、`body`） |
 | 按序号补拉消息 | `GET /v1/conversations/{id}/messages?after=0` |
+| 读取某序号之前的最新消息 | `GET /v1/conversations/{id}/messages?before=`（传 `last_sequence + 1` 得到最新一页） |
 | 更新已读位置 | `PUT /v1/conversations/{id}/read` |
 
 - 重试时沿用原来的 request key。会话变更和对应通知在同一个 MySQL 事务里提交。
 - WebSocket 客户端用会话令牌连接 `/connection/websocket`。Redis 事件只提示客户端刷新，消息正文始终从有权限校验的 HTTP 历史接口读取。
 - 结束会话会保留历史。
+- 网页端打开会话时只加载最新 50 条消息；读者滚动到顶部或点击 **加载更早的消息** 时再加载之前的 50 条，并保持阅读位置；新消息从已加载的最新一条之后继续读取。
 
 ## 已登录请求方
 
@@ -221,7 +223,7 @@
 | 列表 | `GET /v1/tickets`（`after`、`limit`、`status`） |
 | 修改状态 | `PUT /v1/tickets/{id}/status`（`revision`、`status`） |
 | 分派、优先级、备注 | `PATCH /v1/tickets/{id}`（`revision`，`action` 为 `assignment`/`priority`/`note`，`value`） |
-| 候选坐席 | `GET /v1/tickets/{id}/assignees` |
+| 候选坐席 | `GET /v1/tickets/{id}/assignees`（`after` 之后每页 100 个；`q` 匹配登录名和显示名） |
 | 操作历史 | `GET /v1/tickets/{id}/events` |
 
 ## SLA 时限

@@ -61,15 +61,17 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 | Create a conversation | `POST /v1/conversations` (`request_key`, `subject`) |
 | Search or page authorized conversations | `GET /v1/conversations/page` (`q`, unread and read progress) |
 | List own conversations | `GET /v1/conversations` |
-| Transfer targets | `GET /v1/conversations/transfer-targets` |
+| Transfer targets | `GET /v1/conversations/transfer-targets` (100 per page after `after`, a login; `q` matches logins and display names) |
 | Claim, transfer, or close | `POST /v1/conversations/{id}/{claim,transfer,close}` |
 | Send text | `POST /v1/conversations/{id}/messages` (`request_key`, `body`) |
 | Read messages after a sequence | `GET /v1/conversations/{id}/messages?after=0` |
+| Read the latest messages before a sequence | `GET /v1/conversations/{id}/messages?before=` (`last_sequence + 1` for the newest page) |
 | Update the read cursor | `PUT /v1/conversations/{id}/read` |
 
 - Reuse the original request key when retrying. MySQL commits a change and its notification together.
 - WebSocket clients connect at `/connection/websocket` with their session token. Redis events only tell clients to refresh; message bodies always come from the authorized HTTP history.
 - Closing keeps the history.
+- The web clients open a conversation at its newest 50 messages and load 50 earlier ones when the reader scrolls to the top or chooses **Load earlier messages**, keeping the reading position; new messages are read forward from the newest one loaded.
 
 ## Signed-in requesters
 
@@ -220,7 +222,7 @@ Design: [product-catalog.md](product-catalog.md). Platform contract and Spring B
 | List | `GET /v1/tickets` (`after`, `limit`, `status`) |
 | Change status | `PUT /v1/tickets/{id}/status` (`revision`, `status`) |
 | Assign, prioritize, note | `PATCH /v1/tickets/{id}` (`revision`, `action`: `assignment`/`priority`/`note`, `value`) |
-| Candidates | `GET /v1/tickets/{id}/assignees` |
+| Candidates | `GET /v1/tickets/{id}/assignees` (100 per page after `after`; `q` matches logins and display names) |
 | History | `GET /v1/tickets/{id}/events` |
 
 ## SLA

@@ -89,6 +89,8 @@ All endpoints need a staff bearer token. Times are UTC RFC 3339. Durations are s
 - Conversations without a queue are counted in a queue row with an empty `id` (the page shows "Default queue").
 - `users` comes from the cross-replica survey and is absent without Redis. It also has `replicas` (replicas that answered) and `truncated` (more than 10,000 online users; roles were counted for the 10,000 with the most connections).
 - In `messages`, the series run oldest first and minutes without messages count 0.
+- `agents.list` holds at most 200 agents: most open conversations first, then connected, then by login; `agents.truncated` is true when the organization has more enabled agents. The counts come from an index alone, open conversations are grouped per agent, and only the listed agents' rows are read, so an organization with tens of thousands of agents costs about the same as one with ten. An idle agent without a login (created by the `provision` command) is listed only while busy or connected.
+- Administrators of a parent organization may pass a direct child's slug. The page's organization field searches the children a page at a time with `GET /v1/console/children` (`q` matches slugs that start with it and names that contain it; `cursor`, `limit` 1–100, default 50; answers `{items, next_cursor}` in slug order). Operators can also show any organization by typing its slug.
 
 ### `GET /v1/console/overview` (operators)
 
@@ -107,7 +109,7 @@ All endpoints need a staff bearer token. Times are UTC RFC 3339. Durations are s
 - `realtime` is false when the survey failed; connection figures are then 0.
 - A dependency that is down has `error` set to `timeout` or `unavailable`. MySQL is always probed.
 - `?q=` filters tenants by a slug prefix.
-- The tenant list is sorted by waiting + active, then by messages in the last hour, and has at most 100 rows.
+- The tenant list is sorted by waiting + active, then by messages in the last hour, and has at most 100 rows. Candidates are the 500 busiest tenants, grouped from open conversations only, then idle tenants in slug order from the slug index; no step reads every tenant.
 
 ### `GET /v1/console/trends?tenant=<slug>&range=1h|6h|24h`
 

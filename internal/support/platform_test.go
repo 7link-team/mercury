@@ -364,12 +364,15 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 				t.Errorf("%s: %v", name, err)
 			}
 		}
-		children, err := service.consoleChildren(ctx, mallAdmin, "")
-		if err != nil || len(children) != 2 || children[0].Slug != id("race") || children[1].Kind != "merchant" {
+		children, err := service.consoleChildren(ctx, mallAdmin, ChildTenantQuery{})
+		if err != nil || len(children.Items) != 2 || children.Items[0].Slug != id("race") || children.Items[1].Kind != "merchant" {
 			t.Fatalf("children %+v %v", children, err)
 		}
-		if _, err := service.consoleChildren(ctx, mallAdmin, "%"); !errors.Is(err, ErrInvalid) {
-			t.Fatalf("wildcard query: %v", err)
+		if page, err := service.consoleChildren(ctx, mallAdmin, ChildTenantQuery{Query: "%"}); err != nil || len(page.Items) != 0 {
+			t.Fatalf("a wildcard is matched literally: %+v %v", page, err)
+		}
+		if _, err := service.consoleChildren(ctx, mallAdmin, ChildTenantQuery{Cursor: "%%"}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("broken cursor: %v", err)
 		}
 	})
 

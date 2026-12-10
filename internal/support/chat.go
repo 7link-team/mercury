@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"sevenlink.im/pkg/guid"
@@ -254,7 +255,9 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 
 const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, ''), m.kind, m.bot, m.card`
 
-const messagesWithAttachments = ` FROM messages m LEFT JOIN conversation_attachments a
+const messagesWithAttachments = ` FROM messages m` + messageAttachments
+
+const messageAttachments = ` LEFT JOIN conversation_attachments a
     ON a.tenant_id = m.tenant_id AND a.conversation_id = m.conversation_id AND a.message_seq = m.seq
 	LEFT JOIN outbound_email_messages o ON o.tenant_id = m.tenant_id AND o.conversation_id = m.conversation_id AND o.message_seq = m.seq`
 
@@ -389,7 +392,11 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	return message, nil
 }
 
-func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after int64, limit int) ([]Message, error) {
+// history lists up to limit messages after a sequence, oldest first. With
+// before (non-zero) they are the latest ones before it instead: a client opens
+// a conversation at its newest page and walks back from the oldest message it
+// has. Both read a range of the messages primary key.
+func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after, before int64, limit int) ([]Message, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, err
@@ -403,8 +410,17 @@ func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after i
 	if !conversation.readableBy(caller) {
 		return nil, ErrNotFound
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT "+messageColumns+messagesWithAttachments+`
-        WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.seq > ? ORDER BY m.seq LIMIT ?`, caller.tenantID, id, after, limit)
+	order, bound := "", ""
+	args := []any{caller.tenantID, id, after}
+	if before > 0 {
+		order, bound = " DESC", " AND m.seq < ?"
+		args = append(args, before)
+	}
+	// The page is a range of the primary key read in order. Left to itself,
+	// MySQL may prefer the shorter message_request index on the same
+	// conversation and sort the whole conversation for every page.
+	rows, err := tx.QueryContext(ctx, "SELECT "+messageColumns+" FROM messages m FORCE INDEX (PRIMARY)"+messageAttachments+`
+        WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.seq > ?`+bound+` ORDER BY m.seq`+order+` LIMIT ?`, append(args, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -420,14 +436,17 @@ func (s *Service) history(ctx context.Context, caller actor, id guid.ID, after i
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if before > 0 {
+		slices.Reverse(messages)
+	}
 	// A closed conversation without rows past the cursor may be archived;
 	// hot conversations never pay for this lookup.
-	if len(messages) == 0 && conversation.ClosedAt != nil && after < conversation.LastSequence {
+	if len(messages) == 0 && conversation.ClosedAt != nil && after < conversation.LastSequence && (before == 0 || before > after+1) {
 		object, err := s.archived(ctx, caller.tenantID, id)
 		if err != nil || object == nil {
 			return messages, err
 		}
-		return object.history(after, limit), nil
+		return object.history(after, before, limit), nil
 	}
 	return messages, nil
 }
