@@ -72,8 +72,9 @@ test("language switching preserves an active browser call", { timeout: 60000 }, 
   await guest.locator("#tenant").fill(tenant);
   await guest.locator("#guest button").click();
   for (const page of [guest, staff]) await page.locator("#status").getByText("实时在线").waitFor();
+  await guest.locator("#create-open").click();
   await guest.locator("#subject").fill("Voice verification");
-  await guest.locator("#create button").click();
+  await guest.locator("#create-submit").click();
   await staff.locator("#rooms").getByText("Voice verification").click();
   await staff.locator("#claim").click();
   await guest.locator("#call-start").click();

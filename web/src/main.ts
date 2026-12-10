@@ -88,7 +88,11 @@ function organizationLine(name: string, slug: string) {
 function renderConversationLabels() {
   appearance.relabel(language.value);
   const tenantLabel = document.getElementById("tenant-name");
-  if (tenantLabel?.dataset.name) tenantLabel.textContent = organizationLine(tenantLabel.dataset.name, tenantLabel.dataset.slug ?? "");
+  if (tenantLabel?.dataset.name) {
+    tenantLabel.title = organizationLine(tenantLabel.dataset.name, tenantLabel.dataset.slug ?? "");
+    const prefix = tenantLabel.querySelector(".sr-only");
+    if (prefix) prefix.textContent = labelFor("tenant") + labelFor("colon");
+  }
   document.documentElement.lang = language.value;
   document.title = "7link " + labelFor("brand");
   element<HTMLAnchorElement>("help-link").href = "help.html?lang=" + encodeURIComponent(language.value);
@@ -106,10 +110,12 @@ function renderConversationLabels() {
     "label[for=token]": "agentToken",
     "#agent button": "agentLogin",
     "label[for=subject]": "subject",
-    "#create button": "create",
+    "#create-title": "create",
+    "#create-submit": "startChat",
+    "#create-cancel": "cancel",
     "#claim": "claim",
     "label[for=text]": "message",
-    "#composer button:not([type])": "send",
+    "#composer-send .sr-only": "send",
     "#composer-hint": "composerHint",
   };
   for (const [selector, key] of Object.entries(labels)) {
@@ -118,6 +124,9 @@ function renderConversationLabels() {
   const parentName = element("platform-contact").dataset.name;
   if (parentName) element("platform-contact").textContent = labelFor("contactParent").replace("{name}", parentName);
   roomList.setAttribute("aria-label", labelFor("conversations"));
+  element("composer-send").title = labelFor("send");
+  createOpen.setAttribute("aria-label", labelFor("create"));
+  createOpen.title = labelFor("create");
   element("messages").setAttribute("aria-label", labelFor("log"));
   element<HTMLInputElement>("text").placeholder = labelFor("input");
   status.textContent = labelFor(connectionLabel);
@@ -136,9 +145,9 @@ const firstResponseCopy = {
 };
 
 function renderInboxLabels() {
-  const [label, search, more] = inboxCopy();
+  const [label, , more] = inboxCopy();
   searchForm.querySelector("label")!.textContent = label;
-  searchForm.querySelector("button")!.textContent = search;
+  searchQuery.placeholder = label;
   inboxMore.textContent = more;
 }
 const log = element("messages");
@@ -146,6 +155,35 @@ const queueBanner = createQueueBanner(element("queue-banner"), () => language.va
 const composer = element<HTMLFormElement>("composer");
 const claim = element<HTMLButtonElement>("claim");
 const createForm = element<HTMLFormElement>("create");
+const createDialog = element<HTMLDialogElement>("create-dialog");
+const createOpen = element<HTMLButtonElement>("create-open");
+const searchQuery = element<HTMLInputElement>("inbox-query");
+/** The empty list: what is missing and, for a customer, how to start. */
+function emptyInbox() {
+  const item = document.createElement("li");
+  item.className = "inbox-empty";
+  const title = document.createElement("strong");
+  title.textContent = labelFor("noConversations");
+  item.append(title);
+  if (!agent) {
+    const hint = document.createElement("p");
+    hint.textContent = labelFor("noConversationsHint");
+    const start = document.createElement("button");
+    start.type = "button";
+    start.textContent = labelFor("startChat");
+    start.onclick = openCreate;
+    item.append(hint, start);
+  }
+  return item;
+}
+function openCreate() {
+  createDialog.showModal();
+  element<HTMLInputElement>("subject").focus();
+}
+createOpen.onclick = openCreate;
+element("create-cancel").onclick = () => { createDialog.close(); createForm.reset(); createDraft = undefined; };
+// Clearing the search box shows every conversation again.
+searchQuery.addEventListener("input", () => { if (!searchQuery.value && query) searchForm.requestSubmit(); });
 const attachments = new AttachmentPanel(element, () => language.value, () => void sync(), showError);
 const callPanel = new CallPanel({
   panel: element("call-panel"), text: element("call-status"), error: element("call-error"),
@@ -305,6 +343,7 @@ function renderRoom() {
   lifecycle.render();
   tickets.render();
   element("title").textContent = current?.subject || labelFor("select");
+  element("title").closest(".chat")?.toggleAttribute("data-empty", !current);
   visitorPanel.render(agent && current?.channel === "chat" ? current.id : undefined);
   element("detail").textContent = current ? [current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting"), requesterLabel(current)].filter(Boolean).join(" · ") : labelFor("selectHint");
   const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
@@ -412,7 +451,7 @@ async function sync() {
         const subject = document.createElement("strong");
         subject.textContent = room.subject;
         const progress = document.createElement("small");
-        progress.textContent = room.closed_at ? lifecycle.closed() : labelFor(room.agent_id ? "assigned" : "unassigned");
+        progress.textContent = room.closed_at ? lifecycle.closed() : labelFor(room.agent_id ? "assigned" : agent ? "unassigned" : "waiting");
         if (room.channel === "email") {
           const email = { "zh-CN": "邮件", "ms-MY": "E-mel", "en-US": "Email" };
           progress.textContent += " · " + (email[language.value as keyof typeof email] ?? email["zh-CN"]);
@@ -463,6 +502,7 @@ async function sync() {
         item.append(button);
         return item;
       }));
+      if (rooms.length === 0 && !query) roomList.replaceChildren(emptyInbox());
       renderRoom();
       const selected = current;
       if (selected && (!agent || selected.agent_id === actorID)) {
@@ -546,7 +586,8 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   tenantName.hidden = true;
   void selectedClient.identity().then((info) => {
     if (client !== selectedClient) return;
-    tenantName.textContent = organizationLine(info.tenant.name, info.tenant.slug);
+    tenantName.replaceChildren(Object.assign(document.createElement("span"), { className: "sr-only", textContent: labelFor("tenant") + labelFor("colon") }), info.tenant.name);
+    tenantName.title = organizationLine(info.tenant.name, info.tenant.slug);
     tenantName.dataset.name = info.tenant.name;
     tenantName.dataset.slug = info.tenant.slug;
     tenantName.hidden = false;
@@ -565,7 +606,7 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   void attachments.connect(selectedClient);
   element("login").hidden = true;
   element("logout").hidden = false;
-  createForm.hidden = agent;
+  createOpen.hidden = agent;
   searchForm.hidden = false;
   renderInboxLabels();
   tickets.render();
@@ -581,7 +622,7 @@ function onSubmit(id: string, handler: (data: FormData) => Promise<void>) {
   const form = element<HTMLFormElement>(id);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = form.querySelector("button");
+    const button = form.querySelector<HTMLButtonElement>("button:not([type=button])");
     if (button?.disabled) return;
     if (button) button.disabled = true;
     clearError();
@@ -690,6 +731,7 @@ onSubmit("create", async (data) => {
   if (query) { query = ""; pages = 1; searchForm.reset(); }
   createDraft = undefined;
   createForm.reset();
+  createDialog.close();
   messages = [];
   await sync();
   revealConversation();
@@ -714,7 +756,6 @@ const finePointer = window.matchMedia("(pointer: fine)");
 const messageBox = element<HTMLTextAreaElement>("text");
 const composerHint = element("composer-hint");
 function renderComposerHint() {
-  composerHint.hidden = !finePointer.matches;
   if (finePointer.matches) messageBox.setAttribute("aria-describedby", composerHint.id);
   else messageBox.removeAttribute("aria-describedby");
 }
@@ -767,7 +808,8 @@ element("logout").onclick = () => {
   roomList.replaceChildren();
   element("login").hidden = false;
   element("logout").hidden = true;
-  createForm.hidden = true;
+  createOpen.hidden = true;
+  if (createDialog.open) createDialog.close();
   clearError();
   connectionLabel = "signedOut";
   status.textContent = labelFor(connectionLabel);

@@ -199,12 +199,20 @@ export class AttachmentPanel {
   private audio() { return this.element<HTMLAudioElement>("voice-message-audio"); }
   private previewDownload() { return this.element<HTMLButtonElement>("attachment-preview-download"); }
 
+  /** Icon buttons carry their name as a tooltip and as hidden text for screen readers. */
+  private label(id: string, text: string) {
+    const button = this.button(id);
+    button.title = text;
+    button.querySelector(".sr-only")!.textContent = text;
+  }
+
   private refresh() {
     const copy = this.copy();
     this.element("attachment-tools").hidden = !this.enabled || !this.writable;
-    this.button("choose").textContent = copy.choose;
+    this.label("choose", copy.choose);
     this.button("choose").disabled = this.opening || this.sending || !!this.recording;
-    this.button("record").textContent = this.recording ? copy.stop : copy.record;
+    this.label("record", this.recording ? copy.stop : copy.record);
+    this.button("record").classList.toggle("recording", !!this.recording);
     this.button("record").disabled = this.opening || this.sending || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined";
     this.button("send").textContent = copy.send;
     this.button("cancel").textContent = copy.cancel;

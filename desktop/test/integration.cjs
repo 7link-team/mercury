@@ -79,10 +79,11 @@ test("desktop exchanges messages with Go and catches up after its socket reconne
   await page.locator("#tenant").fill(tenant);
   await page.locator("#guest button").click();
   await page.locator("#status").getByText("实时在线").waitFor({ timeout: 7000 });
+  await page.locator("#create-open").click();
   await page.locator("#subject").fill("Desktop integration");
   const created = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/conversations" &&
     response.request().method() === "POST", { timeout: 6000 });
-  await page.locator("#create button").click();
+  await page.locator("#create-submit").click();
   const creation = await created;
   assert.ok(creation.ok(), `Create conversation: ${creation.status()} ${await creation.text()}`);
   await page.locator("#rooms").getByText("Desktop integration").waitFor({ timeout: 6000 });
@@ -94,7 +95,7 @@ test("desktop exchanges messages with Go and catches up after its socket reconne
   await agentRequest(path + "/messages", { request_key: randomUUID(), body: "Online from agent" });
   await page.locator("#messages").getByText("Online from agent").waitFor({ timeout: 6000 });
   await page.locator("#text").fill("Desktop visitor reply");
-  await page.locator("#composer button[type='submit'], #composer button:not([type])").first().click();
+  await page.locator("#composer-send").click();
   await page.locator("#messages").getByText("Desktop visitor reply").waitFor({ timeout: 6000 });
   assert.ok((await agentRequest(path + "/messages")).some((message) => message.body === "Desktop visitor reply"));
 

@@ -139,11 +139,12 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     return page;
   };
   const ask = async (page, subject, text) => {
+    await page.locator("#create-open").click();
     await page.locator("#subject").fill(subject);
-    await page.locator("#create button").click();
+    await page.locator("#create-submit").click();
     await page.locator("#title").getByText(subject).waitFor();
     await page.locator("#text").fill(text);
-    await page.locator("#composer > button").click();
+    await page.locator("#composer-send").click();
     await page.locator("#messages").getByText(text).waitFor();
   };
   const answer = async (agent, subject, label, reply) => {
@@ -154,7 +155,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     assert.match(await agent.locator("#detail").innerText(), label, "header must identify the requester");
     await agent.locator("#claim").click();
     await agent.locator("#text").fill(reply);
-    await agent.locator("#composer > button").click();
+    await agent.locator("#composer-send").click();
   };
 
   const platformAgent = await staff(platform);
