@@ -102,7 +102,7 @@ Configuration fields:
 |---|---|
 | Evidence | `OpenGuest` had no per-tenant switch, so merchant tenants accepted anonymous visitors. The user decided: operators open the channel per tenant; the platform tenant stays open by default; controls for websites, queue, limits, hours with an offline reply and leave-a-message, and protection against abuse. |
 | Scope | See Scope. |
-| Rollout | Migration 45 adds the tables and `conversations.route_after`. Merchant tenants do not accept anonymous visitors until an operator opens their channel. |
+| Rollout | The baseline schema (`00001_schema.sql`) has the tables and `conversations.route_after`. Organizations under a platform do not accept anonymous visitors until an operator opens their channel. |
 | Workflow | Visitor: widget reads channel status → opens session → creates conversation (live, or after hours with an offline reply and optional contact) → sends messages. Operator: list → edit → save with reason → history. |
 | Exceptions | Closed channel 403; blocked address 403; wrong website 403; limits 429 with `Retry-After`; too many open conversations 409; attachments off 403; limit storage unavailable 503 (fail closed). |
 | Audit | `guest_channel_changes` rows in the same transaction as the change: old and new configuration, reason, operator ID and login, time. Never edited. |
@@ -116,7 +116,7 @@ Configuration fields:
 | Data model | `guest_channels (tenant_id PK → tenants, config JSON, updated_at, updated_by)`; `guest_channel_changes (id PK, tenant_id, old_config JSON NULL, new_config JSON, reason, changed_at, changed_by, changed_by_login)`; `guest_channel_usage (tenant_id, day DATE, sessions, PK (tenant_id, day))`; `conversations.route_after DATETIME(6) NULL` with `route_after_by BIGINT NOT NULL DEFAULT 0`. |
 | Time audit | `updated_at`/`updated_by`, `changed_at`/`changed_by`, `route_after`/`route_after_by`. |
 | Indexes | `guest_channel_changes (tenant_id, changed_at, id)` for revisions and history. Routing reads `route_after` on rows it already selects. |
-| DDL | Migration 45 creates the three tables and adds the column; the down migration removes them. |
+| DDL | The baseline schema (`00001_schema.sql`) has the three tables and the column. |
 | Localization | Console and widget copy in zh-CN, en-US and ms-MY. The offline reply is written by the operator in the language they choose. |
 | Configuration | `IM_OPERATOR_TENANT` decides the default. No new environment variables. |
 | States | Widget: loading, live, leave a message, closed, rate limited. Console: loading, empty, saved, stale, invalid. |

@@ -37,7 +37,7 @@
 
 ## 上线
 
-- 迁移 45 新增列和表。在定时任务运行前，现有未结束的会话不受影响。
+- 基线架构（`00001_schema.sql`）包含列和表。在定时任务运行前，现有未结束的会话不受影响。
 - 平台默认值：离线 10 分钟后结束排队，排队 15 分钟后提示留言，机器人开启。运营人员可在运行时设置中修改。放弃时长或留言时长设为 0 即关闭该功能。
 - `support` 包的默认值是全部关闭（`QueueDefaults{}`）。服务启动时总会用运行时设置，或 `IM_QUEUE_ABANDON_MINUTES`、`IM_QUEUE_MESSAGE_MINUTES`、`IM_QUEUE_BOT` 环境变量，以及系统自动回复 `IM_QUEUE_WELCOME_ZH_CN`、`IM_QUEUE_WELCOME_EN_US`、`IM_QUEUE_WELCOME_MS_MY`、`IM_QUEUE_OFFLINE_ZH_CN`、`IM_QUEUE_OFFLINE_EN_US`、`IM_QUEUE_OFFLINE_MS_MY`（留空使用内置文案）调用 `ConfigureQueueDefaults`。嵌入该包但不调用它的代码行为不变。
 - 放弃排队依赖实时在线状态（Redis）。没有 Redis 时任务不运行，控制台也没有放弃数据。
@@ -83,7 +83,7 @@
 
 ## 文章搜索
 
-- 迁移 45 新增 `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`，支持中文、英文和马来文。
+- 基线架构（`00001_schema.sql`）包含 `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`，支持中文、英文和马来文。
 - 查询为 `MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE)`，范围是该租户已发布的文章（`live_title IS NOT NULL`），返回得分大于 0 的前 3 篇。
 - 搜索前把消息截断到 200 个字符。短于 2 个字符的消息不搜索。
 - 推荐内容包含文章 ID 和标题。访客通过新增的 `GET /v1/conversations/{id}/articles/{article}` 阅读文章，该接口只对机器人在本会话中推荐过的文章返回已发布的标题和正文。
@@ -135,7 +135,7 @@ PUT  /v1/console/queue-policies/{queue}      （租户管理员；queue 为 "def
 | 数据模型 | `conversations`：新增 `close_reason ENUM('closed','abandoned') NULL`、`left_message_at DATETIME(6) NULL`、`left_message_by BIGINT NOT NULL DEFAULT 0`、`offered_message_at DATETIME(6) NULL`、`offered_message_by BIGINT NOT NULL DEFAULT 0`。`messages`：新增 `kind ENUM('chat','bot') NOT NULL DEFAULT 'chat'` 和 `bot JSON NULL`。`actors.role` 新增 `'bot'`。新表 `conversation_contacts(tenant_id BIGINT, conversation_id BIGINT, name VARCHAR(80) NOT NULL DEFAULT '', email VARCHAR(254) NULL, phone VARCHAR(32) NULL, note VARCHAR(500) NOT NULL DEFAULT '', created_at DATETIME(6) NOT NULL, created_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, conversation_id))`。新表 `queue_policies(tenant_id BIGINT, queue_id BIGINT NOT NULL DEFAULT 0 — 0 为默认队列, abandon_minutes SMALLINT UNSIGNED NULL, message_minutes SMALLINT UNSIGNED NULL, bot BOOLEAN NULL, welcome VARCHAR(500) NULL, updated_at DATETIME(6) NOT NULL, updated_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, queue_id))`。 |
 | 时间审计 | `left_message_at`/`left_message_by`、`offered_message_at`/`offered_message_by`（0 表示系统）、`created_at`/`created_by` 和 `updated_at`/`updated_by`。`closed_at`/`closed_by` 已存在；放弃结束时 `closed_by` 为机器人账号。 |
 | 索引 | 放弃任务：`conversation_waiting (closed_at, agent_id, left_message_at, created_at)`，用于跨租户查找排队会话。位置和人数：现有的 `conversation_named_queue (tenant_id, queue_id, agent_id, closed_at, created_at)`。文章搜索：ngram FULLTEXT 索引。机器人账号查找：`actor_role (tenant_id, role)`。 |
-| DDL | 迁移 45（`00045_queue_experience.sql`），包含上述列、表和索引。回滚时先删除机器人消息和机器人账号，再删除新增结构，使 `actors.role` 能回到两个值。 |
+| DDL | 基线架构（`00001_schema.sql`）包含上述列、表和索引。 |
 | 本地化 | 机器人文本、横幅、表单和控制台页面支持 zh-CN、en-US 和 ms-MY。机器人按 `conversation_contexts.locale` 使用访客语言（zh*、ms*，其余为 en）。 |
 | 配置 | 运行时设置（运营人员）：`queue.abandon_minutes`（默认 10，0–1440）、`queue.message_minutes`（默认 15，0–1440）和 `queue.bot`（默认开启）。按队列（租户管理员）：同样三项加欢迎语。修改在下一次任务运行时生效（30 秒内）。 |
 | 状态 | 横幅：排队中（位置、人数、预计时长）、暂无坐席、已留言、人工已接入（隐藏横幅）、已结束。策略页：加载中、为空（只有默认队列）、保存中、出错。 |

@@ -105,7 +105,7 @@ Implementation note (2026-12-09): the design first allowed the form from loopbac
 
 Included:
 
-1. Migration 47: organization type, parent and audit columns on `tenants`; `position` on `actors`; `display_name` on `staff_accounts`; `kind_label` on `requester_identities`; `staff_identities`; `platform_assertions`; `setup_codes`. Queue names were already unique per tenant (`queue_name`).
+1. Baseline schema: organization type, parent and audit columns on `tenants`; `position` on `actors`; `display_name` on `staff_accounts`; `kind_label` on `requester_identities`; `staff_identities`; `platform_assertions`; `setup_codes`. Queue names were already unique per tenant (`queue_name`).
 2. JWKS fetching and JWT verification (RS256, ES256, EdDSA) with the standard library; cache of 10 minutes, refresh on an unknown key ID at most once per 30 seconds.
 3. `POST /v1/platform/sessions`, `POST /v1/platform/revocations`, `POST /v1/platform/tenant-states`, each taking `{"assertion": "<JWT>"}`.
 4. Automatic organizations, ancestors, queues, requester and staff identities; staff disable and restore.
@@ -145,7 +145,7 @@ Invalid transitions:
 |---|---|
 | Evidence | See Evidence. |
 | Scope | See Scope. |
-| Rollout | One release. Setting `IM_PLATFORM_JWKS_URL` turns on the platform path. Migration 47 is online. |
+| Rollout | One release. Setting `IM_PLATFORM_JWKS_URL` turns on the platform path. Part of the baseline schema. |
 | Workflow | See Workflow. |
 | Exceptions | JWKS unreachable: cached keys keep working; with no cached key, 503. Bad signature, audience, expiry or replay: 401. Invalid claims or a parent cycle: 400. Disabled organization: 403. Concurrent first assertions: unique keys on slug, queue name and subject make one insert win and the rest read it. |
 | Audit | `tenants.created_by`, `updated_at/by`, `disabled_at/by` (0 = platform). `staff_identities` with `created_at/by`, `updated_at/by`. Every assertion is logged with `act`, tenant, subject and `jti`, never the token. |

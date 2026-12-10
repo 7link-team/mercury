@@ -6,7 +6,7 @@
 
 ## Decision
 
-**Fail for `1d42d13` as committed; Pending for main after the fixes.** The S1, all six S2s and 28 of 29 S3s are fixed in later commits (3475956 to 0b87fb4 and the terminology change) and retested: Go suite with MySQL and Redis, vet, format, web types and build, SDK tests 80/80. DEF-022 stays partial (published migration 00049). Release still needs the CI-only checks green (race detector, compose deployment, MySQL TLS script, Redis Cluster, iOS build) and the styling acceptance.
+**Fail for `1d42d13` as committed; Pending for main after the fixes.** The S1, all six S2s and all 29 S3s are fixed in later commits (3475956 to 0b87fb4 and the terminology change) and retested: Go suite with MySQL and Redis, vet, format, web types and build, SDK tests 80/80. DEF-022 closed when the migrations were squashed into one baseline before the first release. Release still needs the CI-only checks green (race detector, compose deployment, MySQL TLS script, Redis Cluster, iOS build) and the styling acceptance.
 
 ## Findings
 
@@ -15,7 +15,7 @@
 | S0 | 0 | — | 0 |
 | S1 | 1 | DEF-002 | 0 |
 | S2 | 6 | DEF-001, DEF-003 to DEF-007 | 0 |
-| S3 | 29 | 28 | DEF-022 partial |
+| S3 | 29 | 29 | 0 |
 
 ## Readiness
 

@@ -57,7 +57,7 @@
 | 范围 | 见上文。 |
 | 上线 | 默认关闭，静态文件照常可用。同时设置 `IM_GEOIP_DIR` 和 `IM_GEOIP_SOURCES` 后开始下载。未设 `IM_GEOIP_SOURCES` 时，只加载目录中已保存的副本。 |
 | 流程 | 每个库：缺失 → 下载 → 已安装；已安装 → 检查 → 未变或替换。下载或试查失败时保留现有库。 |
-| 异常 | 以下情况记日志并重试：无法连接、HTTP 错误、响应超过 1 GiB、压缩包损坏、返回 `NO PERMISSION` 文本而不是 zip、试查失败、磁盘错误。没有可用的库时不显示位置。迁移 42 之前记录的位置没有来源信息。 |
+| 异常 | 以下情况记日志并重试：无法连接、HTTP 错误、响应超过 1 GiB、压缩包损坏、返回 `NO PERMISSION` 文本而不是 zip、试查失败、磁盘错误。没有可用的库时不显示位置。基线迁移 之前记录的位置没有来源信息。 |
 | 审计 | 每次更新记一条 Info 日志（库名、去掉参数的 URL），每次失败记一条警告。`<feed>.json` 记录时间。 |
 | 删除与保留 | 替换成功后删除旧文件。GeoLite EULA 要求新版发布后 30 天内停用旧数据，只有更新持续成功才满足，请关注警告日志。已保存的位置随会话上下文一起保留。 |
 | 权限 | 只有服务进程读取库文件。坐席可见范围见[访客信息](visitor-context.zh-CN.md)。 |
@@ -69,12 +69,12 @@
 | 数据模型 | `conversation_contexts` 新增 `geo_sources VARCHAR(64) ascii NULL` 和 `geo_checked TINYINT UNSIGNED NOT NULL DEFAULT 0`。没有新的时间字段。 |
 | 时间审计 | 没有新的 `xx_at` 字段。 |
 | 索引 | 无。 |
-| DDL | 迁移 42（`00042_geoip_sources.sql`）新增上述两列，回滚时删除。 |
+| DDL | 基线架构（`00001_schema.sql`）包含上述两列。 |
 | 多语言 | 一致性文案：zh-CN "{agree}/{checked} 个定位库一致"，en-US "{agree} of {checked} databases agree"，ms-MY "{agree} daripada {checked} pangkalan data sepadan"。署名保留各家要求的英文原文。ip2region 对中国地址返回中文地名，其他库返回英文。 |
 | 配置 | 通过环境变量配置，由运维管理，很少变动。取值见"校验"。 |
 | 状态 | 未知类型的库权重为 2。所有库都查不到时不显示位置行。各库不一致时取加权胜出者，并用一致数量提示不确定性。 |
 | 核心流程影响 | 创建会话时照常做内存查询。 |
-| 存量数据影响 | 迁移 42 只新增可空列，旧数据不显示一致性文案。 |
+| 存量数据影响 | 基线架构（`00001_schema.sql`）包含可空列，旧数据不显示一致性文案。 |
 | 外部依赖 | MaxMind（需账号，受 EULA 约束）、IP2Location（需账号，DB11 LITE 为 CC BY-SA 4.0）、DB-IP（CC BY 4.0）、ip2region（代码为 Apache-2.0，数据无单独许可）、GitHub、jsDelivr。显示位置的地方都附有要求的署名。 |
 | 兼容性 | 兼容。`IM_GEOIP_DB` 照常可用，现在也接受 `.bin` 和 `.xdb`。 |
 | 冲突 | 多个副本不能共用同一个 `IM_GEOIP_DIR`，Compose 为每个副本单独挂卷。 |

@@ -105,7 +105,7 @@ sequenceDiagram
 
 包含：
 
-1. 迁移 47：`tenants` 增加组织类型、上级和审计列；`actors` 增加 `position`；`staff_accounts` 增加 `display_name`；`requester_identities` 增加 `kind_label`；新表 `staff_identities`、`platform_assertions`、`setup_codes`。队列名称本来就按租户唯一（`queue_name`）。
+1. 基线架构：`tenants` 增加组织类型、上级和审计列；`actors` 增加 `position`；`staff_accounts` 增加 `display_name`；`requester_identities` 增加 `kind_label`；新表 `staff_identities`、`platform_assertions`、`setup_codes`。队列名称本来就按租户唯一（`queue_name`）。
 2. 用标准库获取 JWKS 并验证 JWT（RS256、ES256、EdDSA）；缓存 10 分钟，遇到未知密钥 ID 时刷新，最多每 30 秒一次。
 3. `POST /v1/platform/sessions`、`POST /v1/platform/revocations`、`POST /v1/platform/tenant-states`，请求体都是 `{"assertion": "<JWT>"}`。
 4. 自动创建组织、上级、队列、请求方和员工身份；员工停用和恢复。
@@ -145,7 +145,7 @@ sequenceDiagram
 |---|---|
 | 依据 | 见“依据”。 |
 | 范围 | 见“范围”。 |
-| 上线 | 一次发布。设置 `IM_PLATFORM_JWKS_URL` 后启用平台路径。迁移 47 在线执行。 |
+| 上线 | 一次发布。设置 `IM_PLATFORM_JWKS_URL` 后启用平台路径。属于基线架构。 |
 | 流程 | 见“状态流转”。 |
 | 异常 | JWKS 不可达：已缓存的公钥继续可用；没有缓存时返回 503。签名、受众、有效期错误或重放：401。声明无效或上级成环：400。组织停用：403。并发的首次断言：租户标识、队列名称和身份的唯一键保证只有一次插入成功，其余读取它。 |
 | 审计 | `tenants.created_by`、`updated_at/by`、`disabled_at/by`（0 表示平台）。`staff_identities` 有 `created_at/by`、`updated_at/by`。每个断言都记录 `act`、租户、身份和 `jti`，从不记录令牌。 |

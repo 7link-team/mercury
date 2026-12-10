@@ -1,6 +1,6 @@
 # S3 — Low
 
-All fixed after the review except where noted: DEF-010 to DEF-019 in 66d916a (DEF-018 Retry-After also in 8284ef6); DEF-021 to DEF-025 in 9aaa787; DEF-026 to DEF-028 and DEF-031 to DEF-033 in e54e1cf; DEF-020, DEF-029, DEF-030, DEF-037 and DEF-038 in 0b87fb4; DEF-034 to DEF-036 by the terminology change that follows them (interface says organization and customer; merchant appears only as one example or as the requester kind). DEF-022 is partial: 00049 is published and is not edited, so its INSTANT requirement stays open. Details in the audit files named in the Source column.
+All fixed after the review except where noted: DEF-010 to DEF-019 in 66d916a (DEF-018 Retry-After also in 8284ef6); DEF-021 to DEF-025 in 9aaa787; DEF-026 to DEF-028 and DEF-031 to DEF-033 in e54e1cf; DEF-020, DEF-029, DEF-030, DEF-037 and DEF-038 in 0b87fb4; DEF-034 to DEF-036 by the terminology change that follows them (interface says organization and customer; merchant appears only as one example or as the requester kind). DEF-022 is closed by the pre-release squash: production was never released, so all migrations became one baseline schema (00001_schema.sql) and 00049 no longer exists. Details in the audit files named in the Source column.
 
 | ID | Finding | Source |
 |---|---|---|

@@ -85,7 +85,7 @@ Nothing needs an operator:
 
 Included:
 
-1. **Migration 46, online only.**
+1. **Baseline schema.**
    - Every statement either creates a new table or uses `ALGORITHM=INPLACE, LOCK=NONE`, so MySQL refuses the statement rather than blocking writes. No table copy.
    - On `messages`: drop `message_id`, and drop the `author_id` foreign key and its index.
    - New tables: `conversation_archives`, `retention_runs` and `object_deletions`.
@@ -177,7 +177,7 @@ Reasons:
 |---|---|
 | Evidence | See Evidence. |
 | Scope | See Scope. |
-| Rollout | Migration 46 is online and needs no window. The archive job starts in the first minute after deployment and clears the backlog at 100 conversations a minute. Purging uses the 24-month default unless an operator changes it; set `IM_ARCHIVE_RETENTION_MONTHS=0` before upgrading to keep everything, because deletion cannot be undone. |
+| Rollout | Part of the baseline schema; no maintenance window. The archive job starts in the first minute after deployment and clears the backlog at 100 conversations a minute. Purging uses the 24-month default unless an operator changes it; set `IM_ARCHIVE_RETENTION_MONTHS=0` before upgrading to keep everything, because deletion cannot be undone. |
 | Workflow | See Workflow. |
 | Exceptions | Bucket down: archiving pauses and is counted as failed; hot reads work; archived reads return 503; it resumes on its own. MySQL lock lost (connection drop): the round ends, and another replica takes over the next minute. Search budget exceeded: subject-only results with `partial`. Very large conversations: one object; objects over 8 MB are not cached. |
 | Audit | `archived_at`/`archived_by` (0 = system) per conversation. `retention_runs` with `started_at`/`started_by`, `finished_at`/`finished_by` and counts. Setting changes are audited with reasons, as today. |

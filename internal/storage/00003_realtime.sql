@@ -1,6 +1,0 @@
--- +goose NO TRANSACTION
--- +goose Up
-CREATE TABLE IF NOT EXISTS realtime_outbox (
-    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    channel_name VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL
-) ENGINE=InnoDB;

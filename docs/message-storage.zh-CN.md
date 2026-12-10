@@ -85,7 +85,7 @@ flowchart LR
 
 包含：
 
-1. **迁移 46，只做在线变更。**
+1. **基线架构。**
    - 每条语句要么新建表，要么使用 `ALGORITHM=INPLACE, LOCK=NONE`；MySQL 宁可拒绝该语句也不会阻塞写入。不复制表。
    - `messages` 上：删除 `message_id`，删除 `author_id` 外键及其索引。
    - 新表：`conversation_archives`、`retention_runs` 和 `object_deletions`。
@@ -177,7 +177,7 @@ flowchart LR
 |---|---|
 | 实测依据 | 见“实测依据”。 |
 | 范围 | 见“范围”。 |
-| 上线 | 迁移 46 为在线变更，无需维护窗口。归档任务在部署后第一分钟启动，以每分钟 100 个会话消化积压。除非运营人员修改，清除按默认的 24 个月执行；删除无法恢复，如需全部保留，请在升级前设置 `IM_ARCHIVE_RETENTION_MONTHS=0`。 |
+| 上线 | 属于基线架构，无需维护窗口。归档任务在部署后第一分钟启动，以每分钟 100 个会话消化积压。除非运营人员修改，清除按默认的 24 个月执行；删除无法恢复，如需全部保留，请在升级前设置 `IM_ARCHIVE_RETENTION_MONTHS=0`。 |
 | 流程 | 见“流程”。 |
 | 异常 | 存储桶不可用：归档暂停并计为失败；热数据读取正常；归档读取返回 503；恢复后自动继续。MySQL 锁丢失（连接断开）：本轮结束，下一分钟由其他副本接手。搜索超出预算：返回只匹配标题的结果并带 `partial`。超大会话：一个对象；超过 8 MB 不缓存。 |
 | 审计 | 每个会话的 `archived_at`/`archived_by`（0 = 系统）。`retention_runs` 记录 `started_at`/`started_by`、`finished_at`/`finished_by` 和数量。设置变更照常带原因审计。 |

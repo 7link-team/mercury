@@ -47,12 +47,12 @@ These controls build on the MIT-licensed centrifuge library that Mercury embeds.
 | Data model | `actors.last_seen_at DATETIME(6) NULL` and `actors.last_seen_by BIGINT NOT NULL DEFAULT 0` (always 0: written by the system). |
 | Time audit | `last_seen_at` has `last_seen_by`. |
 | Indexes | None. Reads join by primary key. |
-| DDL | Migration 43 (`00043_actor_last_seen.sql`) adds the two columns. The down migration drops them. |
+| DDL | The baseline schema (`00001_schema.sql`) has the two columns. |
 | Localization | Status labels: zh-CN 在线状态/在线/离线/最后在线; en-US Status/Online/Offline/last seen; ms-MY Status/Dalam talian/Luar talian/kali terakhir dilihat. Admin online users copy is in all three languages. Relative times use `Intl.RelativeTimeFormat`. |
 | Configuration | Environment variables listed in Scope, managed by operators. |
 | States | Online unknown (no Redis): the field is omitted. Never connected: no last seen. Offline with last seen: shown as relative time, with the exact time on hover. |
 | Core workflow impact | Logout, staff disable, and requester revoke now also write an outbox row. |
-| Existing data impact | Migration 43 adds nullable or defaulted columns. Existing users have no last seen until they connect. |
+| Existing data impact | The baseline schema (`00001_schema.sql`) has nullable or defaulted columns. Existing users have no last seen until they connect. |
 | Provider dependencies | Redis (already required for realtime). |
 | Compatibility | Compatible. Clients already reconnect on codes below 3500 and stop on 3503 and 3504. |
 | Conflicts | A user with more than 20 open tabs or devices is refused beyond the limit; raise `IM_REALTIME_MAX_USER_CONNECTIONS` if needed. |

@@ -37,7 +37,7 @@ Excluded:
 
 ## Rollout
 
-- Migration 45 adds the columns and tables. Nothing changes for existing open conversations until the jobs run.
+- The baseline schema (`00001_schema.sql`) has the columns and tables. Nothing changes for existing open conversations until the jobs run.
 - Platform defaults: abandon after 10 minutes offline, offer a leave-message after 15 minutes waiting, bot on. An operator can change them in runtime settings. Setting the abandon time or the leave-message time to 0 turns that feature off.
 - The `support` package defaults to all features off (`QueueDefaults{}`). The server always calls `ConfigureQueueDefaults` at start with the runtime settings, or the `IM_QUEUE_ABANDON_MINUTES`, `IM_QUEUE_MESSAGE_MINUTES` and `IM_QUEUE_BOT` environment values, and the system replies from `IM_QUEUE_WELCOME_ZH_CN`, `IM_QUEUE_WELCOME_EN_US`, `IM_QUEUE_WELCOME_MS_MY`, `IM_QUEUE_OFFLINE_ZH_CN`, `IM_QUEUE_OFFLINE_EN_US` and `IM_QUEUE_OFFLINE_MS_MY` (empty uses the built-in text). Code that embeds the package without that call behaves as before.
 - Abandonment needs realtime presence (Redis). Without it, the job does not run and the console shows no abandon figures.
@@ -83,7 +83,7 @@ Rejected transitions:
 
 ## Article search
 
-- Migration 45 adds `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`, which handles Chinese, English and Malay text.
+- The baseline schema (`00001_schema.sql`) has `FULLTEXT INDEX knowledge_search (live_title, live_body) WITH PARSER ngram`, which handles Chinese, English and Malay text.
 - The query is `MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE)` on published articles of the tenant (`live_title IS NOT NULL`). It returns the 3 best scores above 0.
 - The message text is cut to 200 characters before the search. Messages shorter than 2 characters are not searched.
 - A suggestion carries the article ID and title. Requesters can read published articles through the new `GET /v1/conversations/{id}/articles/{article}`, which returns the live title and body only for an article that the bot suggested in that conversation.
@@ -135,7 +135,7 @@ The `body` always carries readable text with a localized prefix ([Auto-reply], �
 | Data model | `conversations`: add `close_reason ENUM('closed','abandoned') NULL`, `left_message_at DATETIME(6) NULL`, `left_message_by BIGINT NOT NULL DEFAULT 0`, `offered_message_at DATETIME(6) NULL`, `offered_message_by BIGINT NOT NULL DEFAULT 0`. `messages`: add `kind ENUM('chat','bot') NOT NULL DEFAULT 'chat'` and `bot JSON NULL`. `actors.role`: add `'bot'`. New `conversation_contacts(tenant_id BIGINT, conversation_id BIGINT, name VARCHAR(80) NOT NULL DEFAULT '', email VARCHAR(254) NULL, phone VARCHAR(32) NULL, note VARCHAR(500) NOT NULL DEFAULT '', created_at DATETIME(6) NOT NULL, created_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, conversation_id))`. New `queue_policies(tenant_id BIGINT, queue_id BIGINT NOT NULL DEFAULT 0 — 0 is the default queue, abandon_minutes SMALLINT UNSIGNED NULL, message_minutes SMALLINT UNSIGNED NULL, bot BOOLEAN NULL, welcome VARCHAR(500) NULL, updated_at DATETIME(6) NOT NULL, updated_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, queue_id))`. |
 | Time audit | `left_message_at`/`left_message_by`, `offered_message_at`/`offered_message_by` (0 = system), `created_at`/`created_by` and `updated_at`/`updated_by`. `closed_at`/`closed_by` already exist; abandon closes set `closed_by` to the bot actor. |
 | Indexes | Abandon job: `conversation_waiting (closed_at, agent_id, left_message_at, created_at)` to find waiting conversations across tenants. Position and length: the existing `conversation_named_queue (tenant_id, queue_id, agent_id, closed_at, created_at)`. Article search: the ngram FULLTEXT index. Bot actor lookup: `actor_role (tenant_id, role)`. |
-| DDL | Migration 45 (`00045_queue_experience.sql`) with the columns, tables and indexes above. The down migration drops them and deletes bot messages and bot actors first, so `actors.role` can return to two values. |
+| DDL | The baseline schema (`00001_schema.sql`) has the columns, tables and indexes above. |
 | Localization | Bot texts, banner, form and console page in zh-CN, en-US and ms-MY. The bot writes in the requester's language from `conversation_contexts.locale` (zh*, ms*, otherwise en). |
 | Configuration | Runtime settings (operators): `queue.abandon_minutes` (default 10, 0–1440), `queue.message_minutes` (default 15, 0–1440) and `queue.bot` (default true). Per queue (tenant admins): the same three plus the welcome. Changes take effect on the next job run (within 30 seconds). |
 | States | Banner: waiting (position, estimate), no agent available, message left, agent joined (banner hidden), closed. Policy page: loading, empty (only the default queue), saving, error. |

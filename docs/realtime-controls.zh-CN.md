@@ -47,12 +47,12 @@
 | 数据模型 | `actors.last_seen_at DATETIME(6) NULL`，`actors.last_seen_by BIGINT NOT NULL DEFAULT 0`（始终为 0，表示由系统写入）。 |
 | 时间审计 | `last_seen_at` 配有 `last_seen_by`。 |
 | 索引 | 无，按主键关联。 |
-| DDL | 迁移 43（`00043_actor_last_seen.sql`）新增两列，回滚时删除。 |
+| DDL | 基线架构（`00001_schema.sql`）包含这两列。 |
 | 多语言 | 状态文案：zh-CN 在线状态/在线/离线/最后在线；en-US Status/Online/Offline/last seen；ms-MY Status/Dalam talian/Luar talian/kali terakhir dilihat。管理员在线用户文案三种语言齐全。相对时间使用 `Intl.RelativeTimeFormat`。 |
 | 配置 | 环境变量见"范围"，由运维管理。 |
 | 状态 | 在线状态未知（无 Redis）：不返回该字段。从未连接：没有最后在线时间。离线且有最后在线：显示相对时间，悬停显示具体时间。 |
 | 核心流程影响 | 退出登录、停用坐席、吊销请求方时多写一条 outbox 记录。 |
-| 存量数据影响 | 迁移 43 只新增可空或有默认值的列。现有用户在下次连接前没有最后在线时间。 |
+| 存量数据影响 | 基线架构（`00001_schema.sql`）包含可空或有默认值的列。现有用户在下次连接前没有最后在线时间。 |
 | 外部依赖 | Redis（实时功能原本就需要）。 |
 | 兼容性 | 兼容。客户端本来就会在 3500 以下的代码时重连，在 3503、3504 时停止。 |
 | 冲突 | 超过 20 个标签页或设备的用户，超出部分会被拒绝；需要时调高 `IM_REALTIME_MAX_USER_CONNECTIONS`。 |

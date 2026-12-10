@@ -43,7 +43,7 @@ Each download is written to a new file `<feed>-<time><ext>`, opened, and probed 
 | Scope | See Scope. |
 | Rollout | Off by default. Static files keep working. Downloads start when `IM_GEOIP_DIR` and `IM_GEOIP_SOURCES` are set. Without `IM_GEOIP_SOURCES`, copies already stored in the directory still load. |
 | Workflow | Per feed: missing → downloading → installed. Installed → checking → unchanged or replaced. A failed download or probe leaves the installed copy. |
-| Exceptions | Unreachable provider, HTTP errors, a body over 1 GiB, a corrupt archive, `NO PERMISSION` text in place of a zip, a failed probe, or disk errors are logged and retried. No database: no location. Locations recorded before migration 42 have no sources. |
+| Exceptions | Unreachable provider, HTTP errors, a body over 1 GiB, a corrupt archive, `NO PERMISSION` text in place of a zip, a failed probe, or disk errors are logged and retried. No database: no location. Locations recorded before the schema have no sources. |
 | Audit | Info log per update (feed, URL without query). Warning per failure. `<feed>.json` records the times. |
 | Deletion and retention | Old downloads are deleted after a successful swap. This meets the GeoLite EULA requirement to stop using old data within 30 days only while updates keep succeeding, so watch the warnings. Stored locations follow the conversation context retention. |
 | Access control | Only the server process reads the files. Agents see locations as described in [visitor context](visitor-context.md). |
@@ -55,12 +55,12 @@ Each download is written to a new file `<feed>-<time><ext>`, opened, and probed 
 | Data model | `conversation_contexts.geo_sources VARCHAR(64) ascii NULL` and `geo_checked TINYINT UNSIGNED NOT NULL DEFAULT 0`. No new time columns. |
 | Time audit | No new `xx_at` columns. |
 | Indexes | None. |
-| DDL | Migration 42 (`00042_geoip_sources.sql`) adds the two columns. The down migration drops them. |
+| DDL | The baseline schema (`00001_schema.sql`) has the two columns. |
 | Localization | Agreement text: zh-CN "{agree}/{checked} 个定位库一致", en-US "{agree} of {checked} databases agree", ms-MY "{agree} daripada {checked} pangkalan data sepadan". Attributions keep the providers' English wording. ip2region returns Chinese names for China, and the other databases return English names. |
 | Configuration | Environment, managed by operators, changed rarely. Enum values as in Validation. |
 | States | Unknown family: weight 2. No answer: no location row. Disagreement: the weighted winner, with the agreement count showing the uncertainty. |
 | Core workflow impact | Conversation creation performs the in-memory lookups it already did. |
-| Existing data impact | Migration 42 adds nullable columns, and existing rows show no agreement text. |
+| Existing data impact | The baseline schema (`00001_schema.sql`) has nullable columns, and existing rows show no agreement text. |
 | Provider dependencies | MaxMind (account, EULA), IP2Location (account, CC BY-SA 4.0 for DB11 LITE), DB-IP (CC BY 4.0), ip2region (Apache-2.0 code; no separate data license), GitHub, and jsDelivr. Required attributions appear wherever a location is shown. |
 | Compatibility | Compatible. `IM_GEOIP_DB` keeps working and now also accepts `.bin` and `.xdb` files. |
 | Conflicts | Two replicas must not share one `IM_GEOIP_DIR`. Compose gives each replica its own volume. |

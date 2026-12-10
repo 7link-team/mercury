@@ -36,7 +36,7 @@ Excluded:
 | Privacy | IP addresses and locations are personal data. Only agents of the tenant can read them, and the API sends `Cache-Control: no-store`. Operators who must not store IP addresses set `IM_VISITOR_IP=off`, which also disables location. |
 | Localization | Labels in zh-CN, en-US, and ms-MY. Country names come from `Intl.DisplayNames` in the viewer's language. Region and city names are stored in English. |
 | Layout | The panel sits below the conversation header and collapses. Labels and values wrap on phones; long URLs break anywhere. |
-| Existing data | Migration 41 adds the table and the attributes column. Existing conversations have no context and show "Not recorded". Down migration drops both. |
+| Existing data | The baseline schema (`00001_schema.sql`) has the table and the attributes column. Existing conversations have no context and show "Not recorded". |
 | Compatibility | Compatible. All new request fields are optional and new response fields are additive. |
 | Provider dependencies | Optional MaxMind DB format file supplied by the operator. |
 | Testability | Go integration tests for capture, validation, access, attributes, and the session tenant. SDK tests for page context and User-Agent summaries. The browser test checks the panel and the tenant label. |

@@ -191,12 +191,12 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 | Data model | `runtime_settings`: `name VARCHAR(64) ascii PK`, `value JSON NOT NULL` (a sealed secret is `{"sealed": "<base64>"}`), `updated_at DATETIME(6) NOT NULL`, `updated_by BIGINT NOT NULL DEFAULT 0`. `runtime_setting_changes`: `id BIGINT PK`, `name VARCHAR(64) ascii NOT NULL`, `old_value JSON NULL`, `new_value JSON NULL`, `reason VARCHAR(200) NOT NULL`, `changed_at DATETIME(6) NOT NULL`, `changed_by BIGINT NOT NULL DEFAULT 0`, `changed_by_login VARCHAR(64) NOT NULL DEFAULT ''`. |
 | Time audit | `updated_at`/`updated_by` and `changed_at`/`changed_by`. |
 | Indexes | `runtime_setting_changes (name, changed_at, id)` for the revision check and per-setting history. The primary key serves the paged list. Open conversations and the 24-hour closed figures use the new index `conversations (tenant_id, closed_at)`; the 24-hour opened figures use the existing `conversation_report (tenant_id, created_at, queue_id)`. |
-| DDL | Migration 44 creates both tables and the `closed_at` index. The down migration drops them. |
+| DDL | The baseline schema (`00001_schema.sql`) has both tables and the `closed_at` index. |
 | Localization | All console copy is in zh-CN, en-US and ms-MY. Numbers and times use `Intl` in the viewer's language. Times show the browser time zone, with the zone named in the page header. |
 | Configuration | `IM_OPERATOR_TENANT` (slug), `IM_SETTINGS_KEY` (base64 32 bytes), plus the catalog above. |
 | States | Loading skeleton, empty tenant ("No conversations yet"), no access, realtime unavailable, partial survey, stale data, and settings without a key. |
 | Core workflow impact | Message creation also increments Redis counters after commit, in the background with a 2-second timeout; a failure there is logged at debug level and never fails the message. Replayed requests (same request key) are not counted. Realtime limits and GeoIP become reconfigurable at runtime. |
-| Existing data impact | Migration 44 only adds tables and an index. Message rates start at zero after deployment. |
+| Existing data impact | The baseline schema (`00001_schema.sql`) has tables and an index. Message rates start at zero after deployment. |
 | Provider dependencies | MySQL and Redis (existing). |
 | Compatibility | Compatible. Environment variables keep working as the fallback. |
 | Conflicts | Two operators editing one setting: the revision check rejects the later save. Environment values are overridden by console values, and the page shows the source so this is visible. |

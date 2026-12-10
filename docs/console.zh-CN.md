@@ -191,12 +191,12 @@
 | 数据模型 | `runtime_settings`：`name VARCHAR(64) ascii PK`、`value JSON NOT NULL`（已封装的密钥为 `{"sealed": "<base64>"}`）、`updated_at DATETIME(6) NOT NULL`、`updated_by BIGINT NOT NULL DEFAULT 0`。`runtime_setting_changes`：`id BIGINT PK`、`name VARCHAR(64) ascii NOT NULL`、`old_value JSON NULL`、`new_value JSON NULL`、`reason VARCHAR(200) NOT NULL`、`changed_at DATETIME(6) NOT NULL`、`changed_by BIGINT NOT NULL DEFAULT 0`、`changed_by_login VARCHAR(64) NOT NULL DEFAULT ''`。 |
 | 时间审计 | `updated_at`/`updated_by` 和 `changed_at`/`changed_by`。 |
 | 索引 | `runtime_setting_changes (name, changed_at, id)` 用于修订版本检查和单个设置的历史。主键服务于分页列表。未关闭会话和 24 小时关闭数据使用新索引 `conversations (tenant_id, closed_at)`；24 小时开启数据使用现有的 `conversation_report (tenant_id, created_at, queue_id)`。 |
-| DDL | 迁移 44 创建这两张表和 `closed_at` 索引。回滚迁移会删除它们。 |
+| DDL | 基线架构（`00001_schema.sql`）包含这两张表和 `closed_at` 索引。 |
 | 本地化 | 控制台的所有文案提供 zh-CN、en-US 和 ms-MY。数字和时间按查看者的语言使用 `Intl` 格式化。时间显示浏览器时区，并在页头标明时区名称。 |
 | 配置 | `IM_OPERATOR_TENANT`（slug）、`IM_SETTINGS_KEY`（base64 编码的 32 字节），以及上方目录中的设置。 |
 | 状态 | 加载骨架屏、租户为空（“暂无会话”）、无权访问、实时功能不可用、survey 部分数据、数据已过期，以及未配置密钥的设置。 |
 | 对核心流程的影响 | 创建消息时，还会在提交后于后台以 2 秒超时递增 Redis 计数器；失败仅记录 debug 级别日志，绝不导致消息失败。重放的请求（相同请求键）不计数。实时连接限额和 GeoIP 可在运行时重新配置。 |
-| 对现有数据的影响 | 迁移 44 只新增表和索引。部署后消息速率从零开始。 |
+| 对现有数据的影响 | 基线架构（`00001_schema.sql`）包含表和索引。部署后消息速率从零开始。 |
 | 外部依赖 | MySQL 和 Redis（已有）。 |
 | 兼容性 | 兼容。环境变量仍可作为回退值使用。 |
 | 冲突 | 两名运营方同时编辑同一设置：修订版本检查会拒绝后一次保存。控制台值会覆盖环境变量值，页面显示来源，使这一点可见。 |
