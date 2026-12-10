@@ -117,8 +117,8 @@ Each release publishes two public images for Linux amd64 and arm64:
 | `ghcr.io/7link-team/mercury-gateway` | Nginx with the web pages; forwards `/v1` and `/connection` to the replicas. |
 
 ~~~sh
-export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v0.2.6
-export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v0.2.6
+export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
+export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz
 ~~~

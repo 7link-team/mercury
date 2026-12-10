@@ -424,7 +424,7 @@ jobs:
       - name: Validate the version tag
         run: |
           if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Use a vMAJOR.MINOR.PATCH tag such as v0.1.0"
+            echo "::error::Use a vMAJOR.MINOR.PATCH tag such as v1.0.0"
             exit 1
           fi
 
