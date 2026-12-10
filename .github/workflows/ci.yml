@@ -301,6 +301,12 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Let the test user create setup databases
+        env:
+          MYSQL_PWD: im_test_root_password
+        run: >-
+          mysql -h 127.0.0.1 -P ${{ job.services.mysql.ports['3306'] }} -u root
+          -e "GRANT ALL ON \`im\\_setup\\_%\`.* TO 'im_test'@'%'"
       - name: Verify all Go integration workflows
         env:
           IM_TEST_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test

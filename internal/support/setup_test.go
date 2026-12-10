@@ -64,7 +64,7 @@ func setupDatabase(t *testing.T) (*Service, context.Context) {
 	_, _ = rand.Read(name)
 	config.DBName = "im_setup_" + hex.EncodeToString(name)
 	if _, err := server.ExecContext(ctx, "CREATE DATABASE "+config.DBName); err != nil {
-		t.Fatal(err)
+		t.Fatalf("create %s (the test user needs GRANT ALL ON `im\\_setup\\_%%`.*): %v", config.DBName, err)
 	}
 	t.Cleanup(func() { _, _ = server.ExecContext(context.Background(), "DROP DATABASE "+config.DBName) })
 	fresh := config.FormatDSN()
