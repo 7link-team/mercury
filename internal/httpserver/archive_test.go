@@ -121,10 +121,36 @@ func TestArchiveMySQL(t *testing.T) {
 	if uploaded.Code != 200 {
 		t.Fatalf("upload: HTTP %d %s", uploaded.Code, uploaded.Body.String())
 	}
+	// A product card is message 4; replaying it is idempotent, changing it under the same key is not.
+	card := `{"request_key":"card","card":{"template":"product","id":"sku-1","title":"Desk lamp","price":"RM 59.00",` +
+		`"image":"https://cdn.example.com/lamp.jpg","url":"https://shop.example.com/p/1","fields":[{"label":"Colour","value":"Black"}]}}`
+	var sent support.Message
+	if err := json.Unmarshal(request(api, "POST", base+"/cards", guest.Token, card, 200), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.Kind != "card" || sent.Card == nil || sent.Card.Title != "Desk lamp" || len(sent.Card.Fields) != 1 ||
+		sent.Body != "Desk lamp\nRM 59.00\nColour: Black\nhttps://shop.example.com/p/1" {
+		t.Fatalf("card message: %+v", sent)
+	}
+	request(api, "POST", base+"/cards", guest.Token, card, 200)
+	request(api, "POST", base+"/cards", guest.Token, strings.Replace(card, "Desk lamp", "Floor lamp", 1), 409)
+	for _, bad := range []string{
+		strings.Replace(card, "https://cdn", "http://cdn", 1),
+		strings.Replace(card, "https://shop", "javascript://shop", 1),
+		strings.Replace(card, `"title":"Desk lamp"`, `"title":"Desk\u202elamp"`, 1),
+		strings.Replace(card, `"template":"product"`, `"template":"order"`, 1),
+	} {
+		if code := chatRequest(api, "POST", base+"/cards", guest.Token, strings.Replace(bad, `"card","card"`, `"card-bad","card"`, 1)).Code; code < 400 || code >= 500 {
+			t.Fatalf("invalid card accepted: %d %s", code, bad)
+		}
+	}
 	request(api, "POST", base+"/close", agent.Token, "", 200)
 
 	before := map[string][]byte{}
 	pages := []string{base + "/messages", base + "/messages?after=1&limit=1", base + "/messages?after=3"}
+	if page := request(api, "GET", base+"/messages?after=3", agent.Token, "", 200); !bytes.Contains(page, []byte(`"kind":"card"`)) {
+		t.Fatalf("history without the card: %s", page)
+	}
 	for _, page := range pages {
 		before[page+guest.Token] = request(api, "GET", page, guest.Token, "", 200)
 		before[page+agent.Token] = request(api, "GET", page, agent.Token, "", 200)

@@ -110,7 +110,7 @@ Agents see a visitor panel above the messages (`GET /v1/conversations/{id}/conte
 |---|---|
 | Server, at creation | client IP, User-Agent, Accept-Language |
 | Web SDK | channel (web, H5, desktop, mini program), page URL and title, referrer, locale, time zone, item |
-| Web client URL | `?tenant=<slug>`, `?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…` |
+| Web client URL | `?tenant=<slug>`, `?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…`, `&item_image=…&item_field=Label:Value` (product cards) |
 | Integrating backend | verified `attributes` |
 
 Location votes across every configured GeoIP database (MaxMind GeoLite2, IP2Location LITE, DB-IP Lite, ip2region): country by per-country trust, region and city by agreement. The panel shows how many agree and the required attributions.
@@ -125,6 +125,10 @@ Location votes across every configured GeoIP database (MaxMind GeoLite2, IP2Loca
 | `IM_VISITOR_IP=off` | Stop recording IPs (also turns off location) |
 
 Design: [visitor-context.md](visitor-context.md), [geoip.md](geoip.md).
+
+### Product cards
+
+A product page can open support with `item_image=` (https) and up to four `item_field=Label:Value` besides `item_title`, `item_price` and `item_url`. The requester is asked "Send the item you are viewing?" once per conversation; only after they select Send does a message of kind `card` go out (`POST /v1/conversations/{id}/cards`). Both sides see the image, title, price, fields and link; agents see it marked as provided by the customer and not verified. Title up to 120 characters, price up to 32, at most 4 fields, https images and links only. The server never fetches the image or the page; the gateway's CSP allows https images for this. SDKs: `sendCard` on Web, Android and iOS.
 
 ## Realtime controls
 

@@ -635,6 +635,22 @@ const content: HelpContent = {
                 { type: "code", sample: s.itemLink },
               ],
             },
+            {
+              id: "product-cards",
+              title: "商品卡片",
+              blocks: [
+                { type: "p", text: "顾客从商品页打开客服时，会话会带预览询问“要发送你正在浏览的商品吗？”。顾客选择“发送”之前不会发送任何内容，每个会话只询问一次。发送后，双方都会看到带图片、标题、价格、规格和商品链接的卡片。" },
+                { type: "list", items: [
+                  ["在客服链接中加上 ", c("item_image"), "（https）和最多四个 ", c("item_field=名称:值"), "。卡片需要 ", c("item_title"), "；只有 ", c("item_type=product"), "（或不填类型）会作为卡片询问。"],
+                  "标题最多 120 个字符，价格最多 32 个，规格名称最多 32 个、值最多 120 个。图片和链接必须是 https。",
+                  "卡片由顾客的浏览器提供，坐席会看到“顾客提供，未经核实”。价格和库存请以你自己的系统为准。",
+                  "服务端从不下载图片或页面：浏览器直接从你的 CDN 加载图片，且不发送来源页（Referer）。网关为此允许 https 图片。",
+                ] },
+                { type: "code", sample: s.cardLink },
+                { type: "p", text: ["在自建界面或应用中，调用 ", c("sendCard"), "（Web SDK）、", c("sendCard"), "（Android）或 ", c("sendCard(conversationId:card:requestKey:)"), "（iOS）。"] },
+                { type: "code", sample: s.sendCard },
+              ],
+            },
           ],
         },
         {

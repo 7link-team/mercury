@@ -134,6 +134,7 @@ type archivedMessage struct {
 	Kind       string          `json:"kind"`
 	Body       string          `json:"body"`
 	Bot        json.RawMessage `json:"bot,omitempty"`
+	Card       json.RawMessage `json:"card,omitempty"`
 	CreatedAt  time.Time       `json:"created_at"`
 }
 
@@ -383,12 +384,15 @@ func (s *Service) readArchiveObject(ctx context.Context, tenant, id guid.ID) (ar
 	if blocked, err := archiveBlocked(ctx, tx, tenant, id); err != nil || blocked {
 		return object, false, err
 	}
-	err = eachRow(ctx, tx, `SELECT seq, id, author_id, request_key, kind, body, bot, created_at FROM messages
+	err = eachRow(ctx, tx, `SELECT seq, id, author_id, request_key, kind, body, bot, card, created_at FROM messages
 		WHERE tenant_id = ? AND conversation_id = ? ORDER BY seq`, []any{tenant, id}, func(rows *sql.Rows) error {
 		var m archivedMessage
-		var bot []byte
-		if err := rows.Scan(&m.Seq, &m.ID, &m.AuthorID, &m.RequestKey, &m.Kind, &m.Body, &bot, &m.CreatedAt); err != nil {
+		var bot, card []byte
+		if err := rows.Scan(&m.Seq, &m.ID, &m.AuthorID, &m.RequestKey, &m.Kind, &m.Body, &bot, &card, &m.CreatedAt); err != nil {
 			return err
+		}
+		if len(card) > 0 {
+			m.Card = json.RawMessage(card)
 		}
 		if len(bot) > 0 {
 			m.Bot = json.RawMessage(bot)
@@ -560,6 +564,12 @@ func (object *archiveObject) history(after int64, limit int) []Message {
 			message.Bot = &BotContent{}
 			if json.Unmarshal(m.Bot, message.Bot) != nil {
 				message.Bot = nil
+			}
+		}
+		if len(m.Card) > 0 {
+			message.Card = &Card{}
+			if json.Unmarshal(m.Card, message.Card) != nil {
+				message.Card = nil
 			}
 		}
 		messages = append(messages, message)

@@ -36,6 +36,18 @@ let preview = sent.attachment?.preview // nil 表示仅提供下载
 - 坐席调用 `conversationContext(conversationId:)` 查看服务端记录与客户端上报的信息，调用 `inbox(query:cursor:limit:)` 获取带发起人身份（`kind`、`shop`、`name`）的收件箱。
 - 商家坐席检查 `capabilities().platformSupport`，调用 `openPlatformSupport()` 获得平台访客会话，再传给 `authenticated(_:)`。`identity()` 返回租户名称和访客会话绑定的队列。
 
+### 商品卡片
+
+```swift
+let card = Card(title: "Rain jacket", id: "sku-77", price: "RM 199", image: "https://shop.example/77.jpg",
+                url: "https://shop.example/p/77", fields: [CardField(label: "Size", value: "M")])
+let message = try await client.sendCard(conversationId: room.id, card: card, requestKey: cardKey)
+// 收到消息时：模板为 Card.product 时显示 message.card，否则显示 message.body
+```
+
+- `sendCard(conversationId:card:requestKey:)` 调用 `/v1/conversations/{id}/cards`，重试时复用请求键。标题必填（不超过 120 字符）；`price` 为展示文本（不超过 32 字符），`image` 与 `url` 须为完整 HTTPS 地址，`fields` 最多 4 组标签/值。空的可选字段不会发送。
+- 卡片消息的 `kind` 为 `"card"`，内容在 `Message.card`；`body` 是纯文本形式，`card` 为 nil 或模板未知时显示 `body`。
+
 `IncomingCall` 可读取 PushKit 事件，使用服务端呼叫 ID 生成稳定的 CallKit UUID。`ringingCall` 查询服务端状态，校验会话、接听者及有效期。
 
 在 macOS 运行测试与 iOS Simulator 构建。

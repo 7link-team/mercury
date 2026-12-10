@@ -131,6 +131,7 @@ func Register(api huma.API, s *Service) {
 	registerCalls(api, s)
 	registerAccounts(api, s)
 	s.registerHandoffs(api)
+	s.registerCards(api)
 	s.registerGuestAccess(api)
 	registerDevices(api, s)
 	registerQueues(api, s)

@@ -74,8 +74,17 @@ export interface BotContent {
 export interface Message {
   id?: string; sequence: number; author_id: string; body: string; created_at: string; attachment?: Attachment; email_delivery?: "queued" | "accepted" | "failed";
   /** "bot" for messages written by the tenant's bot; older servers omit it. */
-  kind?: "chat" | "bot"; bot?: BotContent;
+  kind?: "chat" | "bot" | "card"; bot?: BotContent;
+  /** The structured content of a card message; `body` holds its plain-text form. */
+  card?: Card;
 }
+/** One short labelled detail of a card, such as a colour or size. */
+export interface CardField { label: string; value: string }
+/**
+ * A product card: title up to 120 characters, price text up to 32, HTTPS image
+ * and link, up to 4 fields. The sender supplies it, so agents see it as unverified.
+ */
+export interface Card { template: "product"; id?: string; title: string; price?: string; image?: string; url?: string; fields?: CardField[] }
 /** Where a waiting requester stands. `estimated_wait_seconds` is absent when no agent is available. */
 export interface QueueStatus {
   state: "waiting" | "message" | "assigned" | "closed"; position: number; waiting: number; agents_available: boolean;
@@ -511,6 +520,11 @@ export class SupportClient {
 
   send(id: string, body: string, key: string) {
     return this.request<Message>("POST", this.room(id) + "/messages", { request_key: key, body });
+  }
+
+  /** Sends a card such as the product the requester was viewing. Retries must reuse the key. */
+  sendCard(id: string, card: Card, key: string) {
+    return this.request<Message>("POST", this.room(id) + "/cards", { request_key: key, card });
   }
 
   history(id: string, after = 0) {

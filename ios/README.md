@@ -36,6 +36,18 @@ let preview = sent.attachment?.preview // nil: offer a download
 - Agents call `conversationContext(conversationId:)` for what the server observed and the client reported, and `inbox(query:cursor:limit:)` for inbox items with the requester profile (`kind`, `shop`, `name`).
 - Merchant staff check `capabilities().platformSupport` and call `openPlatformSupport()` to get a platform requester session; pass it to `authenticated(_:)`. `identity()` returns the tenant name and the queue a requester session is bound to.
 
+### Product cards
+
+~~~swift
+let card = Card(title: "Rain jacket", id: "sku-77", price: "RM 199", image: "https://shop.example/77.jpg",
+                url: "https://shop.example/p/77", fields: [CardField(label: "Size", value: "M")])
+let message = try await client.sendCard(conversationId: room.id, card: card, requestKey: cardKey)
+// For received messages: show `message.card` when its template is Card.product, otherwise `message.body`.
+~~~
+
+- `sendCard(conversationId:card:requestKey:)` posts to `/v1/conversations/{id}/cards`; reuse the key when retrying. The title is required (up to 120 characters); `price` is display text (up to 32), `image` and `url` must be absolute HTTPS, and `fields` holds up to 4 label/value pairs. Empty optional values are not sent.
+- Card messages have `kind == "card"` and `Message.card`; `body` holds the plain-text form, so show it when `card` is nil or its template is unknown.
+
 `IncomingCall` maps each PushKit call ID to a stable CallKit UUID. Use `ringingCall` to verify the conversation, recipient, and expiry before presenting actions.
 
 ## Build and run

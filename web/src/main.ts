@@ -11,6 +11,7 @@ import { initKnowledge } from "./knowledge";
 import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
 import { APIError, SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
+import { cardOffer, cardView, launchCard } from "./cards";
 import { VisitorPanel, visitorCopy } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
@@ -140,7 +141,10 @@ const tenantName = element("tenant-name");
 const launch = new URLSearchParams(location.search);
 if (launch.get("tenant")) element<HTMLInputElement>("tenant").value = launch.get("tenant")!.trim().slice(0, 63);
 
-/** The Web demo reads the discussed item from ?item_type=, ?item_id=, ?item_title=, ?item_url= and ?item_price=. */
+/**
+ * The Web demo reads the discussed item from ?item_type=, ?item_id=, ?item_title=, ?item_url= and ?item_price=.
+ * A product with a title is also offered as a card (?item_image= and ?item_field=Label:Value add to it).
+ */
 function launchItem(): ContextItem | undefined {
   const type = launch.get("item_type");
   const item: ContextItem = {
@@ -149,6 +153,51 @@ function launchItem(): ContextItem | undefined {
     url: launch.get("item_url") ?? undefined, price: launch.get("item_price") ?? undefined,
   };
   return Object.values(item).some(Boolean) ? item : undefined;
+}
+
+const launchedCard = launchCard(launch);
+const cardOfferBox = element("card-offer");
+/** Conversations whose card offer was sent or dismissed; remembered for the tab. */
+const cardHandled = new Set<string>();
+const cardKeys = new Map<string, string>();
+const handledKey = (id: string) => "card-offer:" + id;
+function cardDone(id: string) {
+  cardHandled.add(id);
+  try { sessionStorage.setItem(handledKey(id), "1"); } catch { /* the set still holds it */ }
+}
+function cardWasHandled(id: string) {
+  if (cardHandled.has(id)) return true;
+  try { return sessionStorage.getItem(handledKey(id)) === "1"; } catch { return false; }
+}
+
+/** Offers the launched product once per conversation, to the requester only, never automatically. */
+function renderCardOffer(canWrite: boolean) {
+  const room = current;
+  const offering = !agent && canWrite && !!room && !!launchedCard && !cardWasHandled(room.id) &&
+    !messages.some((message) => message.kind === "card" && message.author_id === actorID);
+  if (!offering || !room || !launchedCard) {
+    cardOfferBox.hidden = true;
+    cardOfferBox.replaceChildren();
+    delete cardOfferBox.dataset.for;
+    return;
+  }
+  const key = room.id + "|" + language.value;
+  if (cardOfferBox.dataset.for === key) return;
+  cardOfferBox.dataset.for = key;
+  cardOfferBox.hidden = false;
+  cardOfferBox.replaceChildren(cardOffer(launchedCard, language.value, async () => {
+    if (!client) return;
+    const requestKey = cardKeys.get(room.id) ?? crypto.randomUUID();
+    cardKeys.set(room.id, requestKey);
+    try {
+      await client.sendCard(room.id, launchedCard, requestKey);
+      cardDone(room.id);
+      await sync();
+    } catch (error) { showError(error); }
+  }, () => {
+    cardDone(room.id);
+    renderRoom();
+  }));
 }
 
 function requesterLabel(room?: Pick<InboxItem, "requester">) {
@@ -169,6 +218,7 @@ function renderRoom() {
   claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
+  renderCardOffer(canWrite && current?.channel !== "email");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
   queueBanner.render(client, current, agent);
   log.replaceChildren(...messages.map((message) => {
@@ -186,7 +236,10 @@ function renderRoom() {
     const text = document.createElement("p");
     text.textContent = message.body;
     bubble.append(label);
-    if (message.body) bubble.append(text);
+    if (message.kind === "card" && message.card) {
+      bubble.classList.add("has-card");
+      bubble.append(cardView(message.card, language.value, agent && message.author_id !== actorID));
+    } else if (message.body) bubble.append(text);
     if (bot && message.bot && current && !agent) {
       const room = current.id;
       bubble.append(...botExtras(message.bot, language.value, (article, target) => {

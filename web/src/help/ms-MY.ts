@@ -635,6 +635,22 @@ const content: HelpContent = {
                 { type: "code", sample: s.itemLink },
               ],
             },
+            {
+              id: "product-cards",
+              title: "Kad produk",
+              blocks: [
+                { type: "p", text: "Apabila pelanggan membuka sokongan dari halaman produk, perbualan bertanya \"Hantar item yang sedang anda lihat?\" bersama pratonton. Tiada apa-apa dihantar sehingga mereka memilih Hantar, dan ia ditawarkan sekali bagi setiap perbualan. Kad itu kemudian dipaparkan kepada kedua-dua pihak dengan imej, tajuk, harga, butiran dan pautan ke item." },
+                { type: "list", items: [
+                  ["Tambah ", c("item_image"), " (https) dan sehingga empat ", c("item_field=Label:Nilai"), " pada pautan sokongan. Kad memerlukan ", c("item_title"), "; hanya ", c("item_type=product"), " (atau tanpa jenis) ditawarkan sebagai kad."],
+                  "Tajuk sehingga 120 aksara, harga sehingga 32, label butiran sehingga 32 dan nilai sehingga 120. Imej dan pautan mesti https.",
+                  "Pelayar pelanggan yang membekalkan kad, jadi ejen melihat \"Diberikan oleh pelanggan, belum disahkan\". Semak harga dan stok dalam sistem anda sendiri.",
+                  "Pelayan tidak pernah memuat turun imej atau halaman: pelayar memuatkan imej dari CDN anda tanpa perujuk. Gerbang membenarkan imej https untuk tujuan ini.",
+                ] },
+                { type: "code", sample: s.cardLink },
+                { type: "p", text: ["Dalam antara muka atau aplikasi anda sendiri, panggil ", c("sendCard"), " (Web SDK), ", c("sendCard"), " (Android) atau ", c("sendCard(conversationId:card:requestKey:)"), " (iOS)."] },
+                { type: "code", sample: s.sendCard },
+              ],
+            },
           ],
         },
         {

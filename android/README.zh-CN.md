@@ -31,6 +31,18 @@ when (sent.attachment?.preview?.kind) { AttachmentPreviewKind.PDF -> showPdf(byt
 - 坐席调用 `conversationContext(conversationId)` 查看服务端记录与客户端上报的信息，调用 `inbox(query, cursor, limit)` 获取带发起人身份（`kind`、`shop`、`name`）的收件箱。
 - 商家坐席检查 `capabilities().platformSupport`，调用 `openPlatformSupport()` 获得平台访客会话，再传给 `authenticated`。`identity()` 返回租户名称和访客会话绑定的队列。
 
+### 商品卡片
+
+```kotlin
+val card = Card("Rain jacket", id = "sku-77", price = "RM 199", image = "https://shop.example/77.jpg",
+    url = "https://shop.example/p/77", fields = listOf(CardField("Size", "M")))
+val message = client.sendCard(room.id, card, cardKey)
+history.forEach { if (it.card?.template == PRODUCT_CARD) showCard(it.card) else showText(it.body) }
+```
+
+- `sendCard(conversationId, card, requestKey)` 调用 `/v1/conversations/{id}/cards`，重试时复用请求键。标题必填（不超过 120 字符）；`price` 为展示文本（不超过 32 字符），`image` 与 `url` 须为完整 HTTPS 地址，`fields` 最多 4 组标签/值。空的可选字段不会发送。
+- 卡片消息的 `kind` 为 `"card"`，内容在 `Message.card`；`body` 是纯文本形式，`card` 为空或模板未知时显示 `body`。
+
 启用服务端 Agora 提供方后，通话接通时可在示例点击 **Join audio** 并授权麦克风。加入后可以静音，挂断或退到后台时释放音频。Agora 依赖在示例应用内。Android 与 Web 的双向音频仍待集成验收。
 
 ## SDK 测试

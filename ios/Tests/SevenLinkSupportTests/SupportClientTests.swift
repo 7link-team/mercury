@@ -74,6 +74,23 @@ final class SupportClientTests: XCTestCase {
         XCTAssertNil(history.last?.attachment)
     }
 
+    func testProductCardsSendOnlySetFieldsAndDecodeLeniently() async throws {
+        let client = try client(token: "merchant-token")
+        let card = Card(title: "Rain Jacket 雨衣", id: "sku-77", price: "RM 199", image: "",
+                        url: "https://shop.example/p/77", fields: [CardField(label: "Size", value: "M")])
+        let sent = try await client.sendCard(conversationId: "room/1", card: card, requestKey: "card-id")
+        XCTAssertEqual(sent.kind, "card")
+        XCTAssertEqual(sent.card, Card(title: "Rain Jacket 雨衣", id: "sku-77", price: "RM 199",
+                                       url: "https://shop.example/p/77", fields: [CardField(label: "Size", value: "M")]))
+        let history = try await client.history(conversationId: "card-room")
+        XCTAssertEqual(history.count, 3)
+        XCTAssertNil(history[0].card)
+        XCTAssertNil(history[0].kind)
+        XCTAssertEqual(history[1].card, Card(title: "Gift", template: "bundle"))
+        XCTAssertNil(history[2].card)
+        XCTAssertEqual(history[2].body, "?")
+    }
+
     func testAttachmentPreviewsFollowVerifiedVoiceTypesAndExtensions() {
         XCTAssertEqual(attachmentPreview(name: "voice-1.webm", kind: .voice, mediaType: "audio/webm"),
                        AttachmentPreview(kind: .audio, mediaType: "audio/webm"))
@@ -214,6 +231,19 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
         case ("GET", "/v1/conversations/voice-room/messages", "Bearer merchant-token"):
             status = 200
             json = #"[{"sequence":3,"author_id":"agent","body":"","attachment":{"name":"voice-1.m4a","kind":"voice","media_type":"audio/mp4","size":9}},{"sequence":4,"author_id":"agent","body":"Hi"}]"#
+        case ("POST", _, "Bearer merchant-token") where rawPath == "/v1/conversations/room%2F1/cards" && Self.sendsCard(body):
+            status = 200
+            json = #"""
+            {"sequence":7,"author_id":"merchant","kind":"card","body":"Rain Jacket 雨衣\nRM 199\nSize: M\nhttps://shop.example/p/77",
+             "card":{"template":"product","id":"sku-77","title":"Rain Jacket 雨衣","price":"RM 199","url":"https://shop.example/p/77","fields":[{"label":"Size","value":"M"}]}}
+            """#
+        case ("GET", "/v1/conversations/card-room/messages", "Bearer merchant-token"):
+            status = 200
+            json = #"""
+            [{"sequence":1,"author_id":"agent","body":"Hi"},
+             {"sequence":2,"author_id":"merchant","kind":"card","body":"Gift","card":{"template":"bundle","title":"Gift"}},
+             {"sequence":3,"author_id":"merchant","kind":"card","body":"?","card":{"template":"product","fields":"bad"}}]
+            """#
         case ("POST", "/v1/conversations", "Bearer merchant-token") where Self.reportsContext(body):
             status = 200
             json = #"{"id":"room","subject":"Jacket","agent_id":""}"#
@@ -248,6 +278,17 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
             data.append(buffer, count: count)
         }
         return data
+    }
+
+    private static func sendsCard(_ body: Data) -> Bool {
+        guard let request = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              request["request_key"] as? String == "card-id",
+              let card = request["card"] as? [String: Any],
+              let fields = card["fields"] as? [[String: String]]
+        else { return false }
+        return Set(card.keys) == ["template", "id", "title", "price", "url", "fields"]
+            && card["template"] as? String == "product" && card["title"] as? String == "Rain Jacket 雨衣"
+            && fields == [["label": "Size", "value": "M"]]
     }
 
     private static func reportsContext(_ body: Data) -> Bool {

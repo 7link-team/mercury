@@ -137,7 +137,7 @@ func (s *Service) uploadAttachment(ctx context.Context, caller actor, id guid.ID
 	if err := s.attachments.Put(ctx, objectID.String(), data); err != nil {
 		return Message{}, errors.Join(ErrAttachmentsUnavailable, err)
 	}
-	message, err = s.appendMessage(ctx, tx, caller, id, key, "", &attachment)
+	message, err = s.appendMessage(ctx, tx, caller, id, key, "", &attachment, nil)
 	if err != nil {
 		return Message{}, err
 	}
@@ -162,7 +162,7 @@ func (s *Service) checkAttachmentRequest(ctx context.Context, caller actor, id g
 	if !conversation.readableBy(caller) {
 		return Message{}, ErrNotFound
 	}
-	message, err := findMessageRequest(ctx, tx, caller, id, key, "", attachment)
+	message, err := findMessageRequest(ctx, tx, caller, id, key, "", attachment, nil)
 	if errors.Is(err, sql.ErrNoRows) && conversation.ClosedAt != nil {
 		return Message{}, ErrConflict
 	}

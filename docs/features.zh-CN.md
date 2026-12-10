@@ -110,7 +110,7 @@
 |---|---|
 | 服务端，创建会话时 | 客户端 IP、User-Agent、Accept-Language |
 | Web SDK | 渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区、咨询对象 |
-| Web 客户端地址参数 | `?tenant=<slug>`、`?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…` |
+| Web 客户端地址参数 | `?tenant=<slug>`、`?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…`、`&item_image=…&item_field=名称:值`（商品卡片） |
 | 集成后端 | 已核实的 `attributes` |
 
 定位综合所有已配置的 GeoIP 库（MaxMind GeoLite2、IP2Location LITE、DB-IP Lite、ip2region）：国家按各库对该国的可信度投票，省份和城市取多数库一致的结果。面板显示几个库一致，并附各库要求的署名。
@@ -125,6 +125,10 @@
 | `IM_VISITOR_IP=off` | 不记录 IP（同时停用定位） |
 
 设计见 [visitor-context.zh-CN.md](visitor-context.zh-CN.md)、[geoip.zh-CN.md](geoip.zh-CN.md)。
+
+### 商品卡片
+
+商品页打开客服时，除 `item_title`、`item_price`、`item_url` 外还可以带上 `item_image=`（https）和最多四个 `item_field=名称:值`。每个会话只询问一次“要发送你正在浏览的商品吗？”，顾客选择“发送”后才会发出一条 `card` 类型的消息（`POST /v1/conversations/{id}/cards`）。双方都能看到图片、标题、价格、规格和链接；坐席会看到“顾客提供，未经核实”。标题最多 120 个字符，价格最多 32 个，最多 4 个规格，图片和链接只能是 https。服务端从不抓取图片或页面；网关的 CSP 为此允许 https 图片。SDK：Web、Android、iOS 均提供 `sendCard`。
 
 ## 实时连接管控
 

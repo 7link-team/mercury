@@ -31,6 +31,18 @@ when (sent.attachment?.preview?.kind) { AttachmentPreviewKind.PDF -> showPdf(byt
 - Agents call `conversationContext(conversationId)` for what the server observed and the client reported, and `inbox(query, cursor, limit)` for inbox items with the requester profile (`kind`, `shop`, `name`).
 - Merchant staff check `capabilities().platformSupport` and call `openPlatformSupport()` to get a platform requester session; pass it to `authenticated`. `identity()` returns the tenant name and the queue a requester session is bound to.
 
+### Product cards
+
+~~~kotlin
+val card = Card("Rain jacket", id = "sku-77", price = "RM 199", image = "https://shop.example/77.jpg",
+    url = "https://shop.example/p/77", fields = listOf(CardField("Size", "M")))
+val message = client.sendCard(room.id, card, cardKey)
+history.forEach { if (it.card?.template == PRODUCT_CARD) showCard(it.card) else showText(it.body) }
+~~~
+
+- `sendCard(conversationId, card, requestKey)` posts to `/v1/conversations/{id}/cards`; reuse the key when retrying. The title is required (up to 120 characters); `price` is display text (up to 32), `image` and `url` must be absolute HTTPS, and `fields` holds up to 4 label/value pairs. Empty optional values are not sent.
+- Card messages have `kind == "card"` and `Message.card`; `body` holds the plain-text form, so show it when `card` is null or its template is unknown.
+
 With Agora enabled, choose **Join audio** in an accepted call and grant microphone access. The demo supports muting and releases audio on hangup or backgrounding.
 
 ## Test and verify notifications

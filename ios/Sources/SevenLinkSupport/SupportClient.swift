@@ -19,6 +19,24 @@ public struct Message: Decodable, Sendable {
     public let authorId: String
     public let body: String
     public let attachment: Attachment?
+    /// "chat", "bot" or "card"; older servers omit it.
+    public let kind: String?
+    /// The structured content of a card message; `body` holds its plain-text form.
+    public let card: Card?
+
+    private enum CodingKeys: String, CodingKey { case id, sequence, authorId, body, attachment, kind, card }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id)
+        sequence = try container.decode(Int64.self, forKey: .sequence)
+        authorId = try container.decode(String.self, forKey: .authorId)
+        body = try container.decode(String.self, forKey: .body)
+        attachment = try container.decodeIfPresent(Attachment.self, forKey: .attachment)
+        kind = try container.decodeIfPresent(String.self, forKey: .kind)
+        // A malformed card leaves the message readable through its plain-text body.
+        card = try? container.decodeIfPresent(Card.self, forKey: .card)
+    }
 }
 
 public struct Capabilities: Decodable, Sendable {
@@ -215,6 +233,11 @@ public struct SupportClient: Sendable {
 
     public func send(conversationId: String, text: String, requestKey: String) async throws -> Message {
         try await decode("POST", room(conversationId) + ["messages"], body: ["body": text, "request_key": requestKey])
+    }
+
+    /// Sends a card such as the product the requester was viewing. Reuse `requestKey` when retrying.
+    public func sendCard(conversationId: String, card: Card, requestKey: String) async throws -> Message {
+        try await decode("POST", room(conversationId) + ["cards"], body: ["card": card.json, "request_key": requestKey])
     }
 
     public func history(conversationId: String, after: Int64 = 0, limit: Int = 100) async throws -> [Message] {

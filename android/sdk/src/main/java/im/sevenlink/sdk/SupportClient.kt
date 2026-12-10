@@ -13,6 +13,10 @@ data class Conversation(val id: String, val subject: String, val agentId: String
 data class Message(
     val sequence: Long, val authorId: String, val body: String, val id: String? = null,
     val attachment: Attachment? = null,
+    /** "chat", "bot" or "card"; older servers omit it. */
+    val kind: String? = null,
+    /** The structured content of a card message; [body] holds its plain-text form. */
+    val card: Card? = null,
 )
 data class Capabilities(val voice: Boolean, val attachments: Boolean, val platformSupport: Boolean)
 data class SessionTenant(val slug: String, val name: String)
@@ -111,6 +115,11 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
         message(objectRequest("POST", room(conversationId) + "/messages",
             body("body" to text, "request_key" to requestKey)))
 
+    /** Sends a card such as the product the requester was viewing. Reuse [requestKey] when retrying. */
+    fun sendCard(conversationId: String, card: Card, requestKey: String): Message =
+        message(objectRequest("POST", room(conversationId) + "/cards",
+            body("request_key" to requestKey, "card" to card.toJson())))
+
     fun history(conversationId: String, after: Long = 0, limit: Int = 100): List<Message> {
         require(after >= 0 && limit in 1..100)
         return arrayRequest(room(conversationId) + "/messages?after=$after&limit=$limit").map(::message)
@@ -169,7 +178,8 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
     private fun session(value: JSONObject) =
         Session(value.getString("token"), value.getString("actor_id"), value.getString("expires_at"))
     private fun message(value: JSONObject) = Message(value.getLong("sequence"), value.getString("author_id"), value.getString("body"),
-        value.optString("id").takeUnless { value.isNull("id") }, value.optJSONObject("attachment")?.let(::attachment))
+        value.optString("id").takeUnless { value.isNull("id") }, value.optJSONObject("attachment")?.let(::attachment),
+        value.text("kind"), value.optJSONObject("card")?.let { Card.from(it) })
     private fun attachment(value: JSONObject) = Attachment(value.getString("name"),
         if (value.getString("kind") == AttachmentKind.VOICE.wire) AttachmentKind.VOICE else AttachmentKind.FILE,
         value.getString("media_type"), value.getLong("size"))

@@ -600,3 +600,17 @@ mercury-api × 2 or more ── MySQL 8.4 (TLS)
 export const webInstall: Sample = { lang: "sh", code: `# From this repository until the package is published
 cd web && npm ci && npm run build:sdk
 npm install ../path/to/web/sdk        # @sevenlink/support-sdk` };
+
+export const cardLink: Sample = { lang: "text", code:
+`https://support.example.com/?tenant=shop-7&item_type=product&item_id=sku-1001&item_title=Desk%20lamp&item_price=RM%2059.00&item_image=https%3A%2F%2Fcdn.shop.example.com%2F1001.jpg&item_url=https%3A%2F%2Fshop.example.com%2Fp%2F1001&item_field=Colour%3ABlack&item_field=Size%3AM` };
+
+export const sendCard: Sample = { lang: "ts", code: `// Your own interface: offer the item, then send it when the customer agrees.
+await client.sendCard(conversation.id, {
+  template: "product",
+  id: "sku-1001",
+  title: "Desk lamp",                                  // required, up to 120 characters
+  price: "RM 59.00",                                   // display text
+  image: "https://cdn.shop.example.com/1001.jpg",      // https only
+  url: "https://shop.example.com/p/1001",              // https only
+  fields: [{ label: "Colour", value: "Black" }],       // up to 4
+}, requestKey);                                        // reuse the key on retry` };

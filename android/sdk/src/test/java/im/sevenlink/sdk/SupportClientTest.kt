@@ -111,6 +111,39 @@ class SupportClientTest {
     }
 
     @Test
+    fun productCardsSendOnlySetFieldsAndParseLeniently() = withServer {
+        val signedIn = SupportClient(origin, "test-token")
+        val card = Card("Rain Jacket 雨衣", id = "sku-77", price = "RM 199", url = "https://shop.example/p/77",
+            fields = listOf(CardField("Size", "M")))
+        replies.add(200 to """{"sequence":7,"author_id":"visitor","kind":"card","body":"Rain Jacket 雨衣\nRM 199\nSize: M\nhttps://shop.example/p/77",
+            "card":{"template":"product","id":"sku-77","title":"Rain Jacket 雨衣","price":"RM 199","url":"https://shop.example/p/77","fields":[{"label":"Size","value":"M"}]}}""")
+        val sent = signedIn.sendCard("room/1", card, "card-id")
+        assertEquals("card", sent.kind)
+        assertEquals(card, sent.card)
+        val posted = request("POST", "/v1/conversations/room%2F1/cards")
+        assertEquals("card-id", posted.getString("request_key"))
+        val body = posted.getJSONObject("card")
+        assertEquals(setOf("template", "id", "title", "price", "url", "fields"), body.keys().asSequence().toSet())
+        assertEquals("product", body.getString("template"))
+        assertEquals("M", body.getJSONArray("fields").getJSONObject(0).getString("value"))
+
+        replies.add(200 to """{"sequence":8,"author_id":"visitor","body":"Only title"}""")
+        signedIn.sendCard("room", Card("Only title", price = ""), "bare-id")
+        assertEquals(setOf("template", "title"), request("POST", "/v1/conversations/room/cards").getJSONObject("card").keys().asSequence().toSet())
+
+        replies.add(200 to """[{"sequence":1,"author_id":"a","body":"Hi"},
+            {"sequence":2,"author_id":"a","kind":"card","body":"Gift","card":{"template":"bundle","title":"Gift","fields":[{"label":"x"},"bad"]}},
+            {"sequence":3,"author_id":"a","kind":"card","body":"?","card":{"template":"product"}}]""")
+        val (text, future, broken) = signedIn.history("room")
+        assertNull(text.card)
+        assertNull(text.kind)
+        assertEquals(Card("Gift", template = "bundle"), future.card)
+        assertNull(broken.card)
+        assertEquals("?", broken.body)
+        request("GET", "/v1/conversations/room/messages?after=0&limit=100")
+    }
+
+    @Test
     fun attachmentPreviewsFollowVerifiedVoiceTypesAndExtensions() {
         assertEquals(AttachmentPreview(AttachmentPreviewKind.AUDIO, "audio/webm"),
             attachmentPreview("voice-1.webm", AttachmentKind.VOICE, "audio/webm"))

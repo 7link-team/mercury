@@ -29,6 +29,8 @@ const cases = [
   ["queueStatus", ["r/1"], "GET", "/v1/conversations/r%2F1/queue"],
   ["leaveMessage", ["r1", { email: "a@b.my" }], "POST", "/v1/conversations/r1/leave-message", { email: "a@b.my" }],
   ["suggestedArticle", ["r1", "a/1"], "GET", "/v1/conversations/r1/articles/a%2F1"],
+  ["sendCard", ["r/1", { template: "product", title: "Desk lamp", price: "RM 59.00" }, "k1"], "POST", "/v1/conversations/r%2F1/cards",
+    { request_key: "k1", card: { template: "product", title: "Desk lamp", price: "RM 59.00" } }],
   ["queuePolicies", [], "GET", "/v1/console/queue-policies"],
   ["updateQueuePolicy", ["default", { bot: false }], "PUT", "/v1/console/queue-policies/default", { bot: false }],
   ["consoleLive", [], "GET", "/v1/console/live"],

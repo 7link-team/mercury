@@ -53,9 +53,12 @@ type Message struct {
 	Attachment    *Attachment `json:"attachment,omitempty"`
 	EmailDelivery string      `json:"email_delivery,omitempty" enum:"queued,accepted,failed"`
 	// Kind is "bot" for messages the server wrote on behalf of the tenant's bot.
-	Kind string `json:"kind" enum:"chat,bot"`
+	// Kind is "card" for a structured card such as a product.
+	Kind string `json:"kind" enum:"chat,bot,card"`
 	// Bot describes a bot message; absent on chat messages.
 	Bot *BotContent `json:"bot,omitempty"`
+	// Card is the structured content of a card message; Body holds its plain-text form.
+	Card *Card `json:"card,omitempty"`
 	// created is set when this request inserted the message rather than replaying it.
 	created bool
 }
@@ -244,7 +247,7 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 		return Message{}, err
 	}
 	defer tx.Rollback()
-	message, err := s.appendMessage(ctx, tx, caller, id, key, text, nil)
+	message, err := s.appendMessage(ctx, tx, caller, id, key, text, nil, nil)
 	if err != nil {
 		return Message{}, err
 	}
@@ -258,7 +261,7 @@ func (s *Service) send(ctx context.Context, caller actor, id guid.ID, key, text 
 	return message, nil
 }
 
-const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, ''), m.kind, m.bot`
+const messageColumns = `m.id, m.seq, m.author_id, m.body, m.created_at, a.file_name, a.kind, a.media_type, a.size_bytes, a.digest, COALESCE(o.state, ''), m.kind, m.bot, m.card`
 
 const messagesWithAttachments = ` FROM messages m LEFT JOIN conversation_attachments a
     ON a.tenant_id = m.tenant_id AND a.conversation_id = m.conversation_id AND a.message_seq = m.seq
@@ -268,9 +271,15 @@ func scanMessage(row scanner) (Message, []byte, error) {
 	var message Message
 	var name, kind, mediaType sql.NullString
 	var size sql.NullInt64
-	var digest, bot []byte
+	var digest, bot, card []byte
 	err := row.Scan(&message.ID, &message.Sequence, &message.AuthorID, &message.Body, &message.CreatedAt,
-		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery, &message.Kind, &bot)
+		&name, &kind, &mediaType, &size, &digest, &message.EmailDelivery, &message.Kind, &bot, &card)
+	if err == nil && len(card) != 0 {
+		message.Card = &Card{}
+		if json.Unmarshal(card, message.Card) != nil {
+			message.Card = nil
+		}
+	}
 	if err == nil && len(bot) != 0 {
 		message.Bot = &BotContent{}
 		if json.Unmarshal(bot, message.Bot) != nil {
@@ -283,11 +292,11 @@ func scanMessage(row scanner) (Message, []byte, error) {
 	return message, digest, err
 }
 
-func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment) (Message, error) {
+func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment, card *Card) (Message, error) {
 	message, digest, err := scanMessage(tx.QueryRowContext(ctx, "SELECT "+messageColumns+messagesWithAttachments+`
         WHERE m.tenant_id = ? AND m.conversation_id = ? AND m.author_id = ? AND m.request_key = ?`, caller.tenantID, id, caller.id, key))
 	if err == nil {
-		if message.Body != text || (attachment == nil) != (message.Attachment == nil) {
+		if message.Body != text || (attachment == nil) != (message.Attachment == nil) || !sameCard(message.Card, card) {
 			return Message{}, ErrConflict
 		}
 		if attachment != nil && (*message.Attachment != attachment.Attachment || !bytes.Equal(digest, attachment.digest[:])) {
@@ -297,7 +306,7 @@ func findMessageRequest(ctx context.Context, tx *sql.Tx, caller actor, id guid.I
 	return message, err
 }
 
-func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment) (Message, error) {
+func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID, key, text string, attachment *stagedAttachment, card *Card) (Message, error) {
 	conversation, err := lockConversation(ctx, tx, caller, id)
 	if err != nil {
 		return Message{}, err
@@ -309,7 +318,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	// still returns it. Open conversations insert first and look the request
 	// up only on a duplicate key, saving a query on every send.
 	if conversation.ClosedAt != nil {
-		message, err := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
+		message, err := findMessageRequest(ctx, tx, caller, id, key, text, attachment, card)
 		if errors.Is(err, sql.ErrNoRows) {
 			return Message{}, ErrConflict
 		}
@@ -329,11 +338,20 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	}
 	seq := conversation.LastSequence + 1
 	message.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
-	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, message.ID, caller.id, key, text, message.CreatedAt)
+	message.Kind = "chat"
+	var cardJSON any
+	if card != nil {
+		encoded, err := json.Marshal(card)
+		if err != nil {
+			return Message{}, err
+		}
+		message.Kind, message.Card, cardJSON = "card", card, string(encoded)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO messages (tenant_id, conversation_id, seq, id, author_id, request_key, body, created_at, kind, card)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, caller.tenantID, id, seq, message.ID, caller.id, key, text, message.CreatedAt, message.Kind, cardJSON)
 	if isDuplicateKey(err) {
 		// The same request was stored before; the failed statement changed nothing.
-		stored, lookupErr := findMessageRequest(ctx, tx, caller, id, key, text, attachment)
+		stored, lookupErr := findMessageRequest(ctx, tx, caller, id, key, text, attachment, card)
 		if errors.Is(lookupErr, sql.ErrNoRows) {
 			return Message{}, err
 		}
@@ -342,7 +360,7 @@ func (s *Service) appendMessage(ctx context.Context, tx *sql.Tx, caller actor, i
 	if err != nil {
 		return Message{}, err
 	}
-	message.created, message.Kind = true, "chat"
+	message.created = true
 	if attachment != nil {
 		_, err := tx.ExecContext(ctx, `UPDATE conversation_attachments SET message_seq = ? WHERE object_id = ?`, seq, attachment.objectID)
 		if err != nil {

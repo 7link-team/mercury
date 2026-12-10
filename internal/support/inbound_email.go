@@ -188,7 +188,7 @@ func (s *Service) receiveEmail(ctx context.Context, mailbox Mailbox, input Inbou
 		}
 	}
 
-	message, err := s.appendMessage(ctx, tx, sender, result.ConversationID, key, email.Text, nil)
+	message, err := s.appendMessage(ctx, tx, sender, result.ConversationID, key, email.Text, nil, nil)
 	if err != nil {
 		return InboundEmailResult{}, err
 	}

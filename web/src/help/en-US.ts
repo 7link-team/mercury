@@ -635,6 +635,22 @@ const content: HelpContent = {
                 { type: "code", sample: s.itemLink },
               ],
             },
+            {
+              id: "product-cards",
+              title: "Product cards",
+              blocks: [
+                { type: "p", text: "When a customer opens support from a product page, the conversation asks \"Send the item you are viewing?\" with a preview. Nothing is sent until they select Send, and it is offered once per conversation. The card then appears to both sides with the image, title, price, details and a link to the item." },
+                { type: "list", items: [
+                  ["Add ", c("item_image"), " (https) and up to four ", c("item_field=Label:Value"), " to the support link. A card needs ", c("item_title"), "; only ", c("item_type=product"), " (or no type) is offered as a card."],
+                  "Title up to 120 characters, price up to 32, field labels up to 32 and values up to 120. Images and links must be https.",
+                  "The customer's browser supplies the card, so agents see \"Provided by the customer, not verified\". Check prices and stock in your own system.",
+                  "The server never downloads the image or the page: the browser loads the image from your CDN without a referrer. The gateway allows https images for this.",
+                ] },
+                { type: "code", sample: s.cardLink },
+                { type: "p", text: ["In your own interface or app, call ", c("sendCard"), " (Web SDK), ", c("sendCard"), " (Android) or ", c("sendCard(conversationId:card:requestKey:)"), " (iOS)."] },
+                { type: "code", sample: s.sendCard },
+              ],
+            },
           ],
         },
         {
