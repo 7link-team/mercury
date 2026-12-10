@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"sevenlink.im/pkg/guid"
@@ -44,7 +43,7 @@ func (s *Service) ConfigureAttachments(store AttachmentStore) { s.attachments = 
 func attachmentDetails(name, kind string, data []byte) (Attachment, error) {
 	if len(data) == 0 || len(data) > MaxAttachmentBytes || !utf8.ValidString(name) ||
 		!validText(name, 180) || name == "." || name == ".." ||
-		strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unicode.IsControl) {
+		strings.ContainsAny(name, "/\\") || strings.ContainsFunc(name, unsafeRune) {
 		return Attachment{}, ErrInvalid
 	}
 	meta := Attachment{Name: name, Kind: kind, Size: len(data), MediaType: "application/octet-stream"}

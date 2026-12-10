@@ -4,7 +4,7 @@
 
 A production web console at `/console.html`. It serves two kinds of users:
 
-- **Platform operators**: administrators of the tenant named by `IM_OPERATOR_TENANT`. They see every tenant, service health and GeoIP status, and they edit runtime settings with an audit trail.
+- **Platform operators**: administrators of the tenant named by `IM_OPERATOR_TENANT` or, without it, of the setup organization or the first top-level organization an assertion declares with type `platform`. They see every tenant, service health and GeoIP status, and they edit runtime settings with an audit trail.
 - **Tenant administrators**: they see their own tenant's live dashboard.
 
 The existing date-range operations report stays in the workbench. The console shows live state and rolling 24-hour figures.
@@ -46,7 +46,7 @@ The existing date-range operations report stays in the workbench. The console sh
 
 | Role | How it is granted | Console access |
 |---|---|---|
-| Platform operator | Admin staff of the tenant whose slug equals `IM_OPERATOR_TENANT` | All views; any tenant; settings and audit |
+| Platform operator | Admin staff of the tenant whose slug equals `IM_OPERATOR_TENANT` (without it, the operator organization marked at setup or by the first `platform` assertion) | All views; any tenant; settings and audit |
 | Tenant admin | Admin staff of any other tenant | The live dashboard of their own tenant |
 | Other staff and requesters | — | Refused (403); the page shows "No access" |
 
@@ -177,7 +177,7 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 |---|---|
 | Evidence | Existing data: `conversations` (`first_assigned_at`, `first_response_at`, `first_response_due_at`, `closed_at`, `queue_id`, `agent_id`), `actors.capacity`, `agent_presence`, the realtime presence and survey, the Monitor probes, outbox sampling, and the GeoIP feed state files. Message rates need new Redis counters, because `messages` has no time index. |
 | Scope | See Scope. |
-| Rollout | The console is served with the Web client. The operator role is off until `IM_OPERATOR_TENANT` is set. Settings start empty, so behavior is unchanged until an operator edits a setting. |
+| Rollout | The console is served with the Web client. The operator role belongs to the setup organization or the first top-level `platform` organization, unless `IM_OPERATOR_TENANT` names another. Settings start empty, so behavior is unchanged until an operator edits a setting. |
 | Workflow | Per setting: unset → console value (PUT) → changed (PUT) → unset (DELETE). A stale revision gives 409, and the page reloads the setting and keeps the operator's input. Invalid input gives 422 with the field message. |
 | Exceptions | Without Redis, `users` and the message figures are absent and the page shows "Realtime unavailable". When a survey replica times out, it is omitted and the page shows "partial". When a dependency probe fails, it shows as down. When polling fails, the last data stays with a "stale since" time. |
 | Audit | Every PUT and DELETE writes a `runtime_setting_changes` row in the same transaction: name, old and new value (secrets masked), reason, time, operator ID and login. Rows are never edited. |

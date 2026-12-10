@@ -12,8 +12,9 @@ import (
 )
 
 // Retention deletes conversations closed longer ago than
-// archive.retention_months, with every row and stored object that belongs to
-// them. It is off while the setting is 0. Conversations with a ticket that is
+// archive.retention_months (default 24), with every row and stored object
+// that belongs to them, and clears visitor IP addresses after
+// archive.client_ip_days (default 90). Each is off while its setting is 0. Conversations with a ticket that is
 // not resolved are kept until it is. See docs/message-storage.md.
 
 const (
@@ -51,7 +52,13 @@ func (s *Service) RetentionRound(ctx context.Context, logger *slog.Logger) (int,
 	}
 	defer release()
 
-	months := s.archivePolicy().RetentionMonths
+	policy := s.archivePolicy()
+	if policy.ClientIPDays > 0 {
+		if err := s.clearClientIPs(ctx, policy.ClientIPDays); err != nil {
+			logger.Warn("clearing visitor IP addresses failed", "error", err)
+		}
+	}
+	months := policy.RetentionMonths
 	if months <= 0 {
 		_, err := s.drainObjectDeletions(ctx, logger)
 		return 0, err
@@ -78,6 +85,23 @@ func (s *Service) RetentionRound(ctx context.Context, logger *slog.Logger) (int,
 		roundErr = errors.Join(roundErr, err)
 	}
 	return deleted, roundErr
+}
+
+// clearClientIPs removes visitor IP addresses older than days, in batches
+// small enough to keep row locks short.
+func (s *Service) clearClientIPs(ctx context.Context, days int) error {
+	for range 20 {
+		result, err := s.db.ExecContext(ctx, `UPDATE conversation_contexts SET client_ip = NULL
+			WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY AND client_ip IS NOT NULL
+			ORDER BY created_at LIMIT ?`, days, deletionBatch)
+		if err != nil {
+			return err
+		}
+		if changed, _ := result.RowsAffected(); changed < deletionBatch {
+			return nil
+		}
+	}
+	return nil
 }
 
 // purgeExpired deletes expired conversations one transaction at a time.

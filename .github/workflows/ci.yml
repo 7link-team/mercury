@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: bash deploy/test-compose.sh
   android-sdk:
     runs-on: ubuntu-24.04
@@ -31,13 +31,13 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Build the Android integration server
         run: go build -o "$RUNNER_TEMP/mercury-android" ./cmd/7link-im
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
@@ -48,7 +48,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         env:
           IM_MYSQL_DSN: im_test:im_test_password@tcp(127.0.0.1:${{ job.services.mysql.ports['3306'] }})/im_test
           IM_HTTP_ADDR: 127.0.0.1:24960
@@ -59,12 +59,12 @@ jobs:
           script: bash android/test-live.sh
       - name: Upload Android live test diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-live-diagnostics
           path: android/demo/build/reports/live-*
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android
           if-no-files-found: error
@@ -72,7 +72,7 @@ jobs:
             android/sdk/build/outputs/aar/sdk-release.aar
             android/demo/build/outputs/apk/debug/demo-debug.apk
             android/demo/build/outputs/apk/androidTest/debug/demo-debug-androidTest.apk
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-coverage
           path: |
@@ -82,8 +82,8 @@ jobs:
   web-sdk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - run: npm ci --prefix web
@@ -100,12 +100,12 @@ jobs:
           cp LICENSE web/sdk/LICENSE
           npm pack ./web/sdk --pack-destination release
           tar -czf release/mercury-web-demo.tar.gz -C web dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web
           path: release/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-test-report
           path: typescript-sdk-tests.txt
@@ -121,8 +121,8 @@ jobs:
           - { runner: ubuntu-latest, platform: linux, arch: x64 }
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - run: npm ci --prefix web
@@ -152,7 +152,7 @@ jobs:
           export IM_TEST_DESKTOP_EXE="$PWD/desktop/dist/SevenLinkSupport-linux-x64/SevenLinkSupport"
           test -x "$IM_TEST_DESKTOP_EXE"
           xvfb-run -a npm test --prefix desktop | tee desktop-smoke.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: desktop-test-${{ matrix.platform }}-${{ matrix.arch }}
@@ -164,7 +164,7 @@ jobs:
           mkdir -p release
           tar -czf "release/mercury-desktop-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" \
             -C desktop/dist "SevenLinkSupport-${{ matrix.platform }}-${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: release/
@@ -172,7 +172,7 @@ jobs:
   swift-sdk:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: swift test --package-path ios
       - name: Build iOS SDK for Simulator
         working-directory: ios
@@ -217,12 +217,12 @@ jobs:
           ps -p "$pid" -o comm= | grep -F "/$executable"
           xcrun simctl terminate "$device" "$bundle_id"
           printf 'PASS: Installed and launched %s on simulator %s\n' "$bundle_id" "$device" | tee ios-simulator-smoke.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-test-report
           path: ios-simulator-smoke.txt
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios
           path: release/
@@ -230,8 +230,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: false
@@ -244,7 +244,7 @@ jobs:
       - name: Enforce HTTP coverage
         run: |
           awk '$1 ~ /^sevenlink[.]im\/internal\/httpserver\// { total += $2; if ($3 > 0) covered += $2 } END { if (!total) exit 1; printf "HTTP coverage: %.1f%%\n", 100 * covered / total; exit (covered * 100 < total * 90) }' coverage.out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: go-unit-coverage
           path: coverage.out
@@ -292,11 +292,11 @@ jobs:
           --health-timeout=5s
           --health-retries=15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -314,7 +314,7 @@ jobs:
         run: |
           go test -race -p 1 -count=1 -coverpkg=./internal/... -coverprofile=integration-coverage.out ./...
           go tool cover -func=integration-coverage.out > integration-coverage.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: go-integration-coverage
           path: integration-coverage.*
@@ -322,7 +322,7 @@ jobs:
       - name: Verify MySQL private CA and hostname checks
         shell: bash
         run: bash deploy/test-mysql-tls.sh | tee mysql-tls-report.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mysql-tls-report
           path: mysql-tls-report.txt
@@ -415,7 +415,7 @@ jobs:
             --max-time 3 --output /dev/null "$IM_TEST_S3_ENDPOINT/"
           phase="restore and verify the backup"
           node web/test/restore.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: mysql-restore-report
@@ -444,15 +444,15 @@ jobs:
       matrix:
         target: [api, gateway]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           target: ${{ matrix.target }}
@@ -482,8 +482,8 @@ jobs:
     concurrency:
       group: release-${{ github.ref }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           pattern: '!*.dockerbuild'

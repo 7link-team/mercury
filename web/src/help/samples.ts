@@ -33,9 +33,10 @@ export const sessionRequest: Sample = { lang: "json", code: `{
 }` };
 
 export const sessionResponse: Sample = { lang: "json", code: `{
-  "token": "<one-hour requester token>",
+  "token": "<one-hour requester token: keep it on your server or give it to an SDK>",
   "actor_id": "1873400000000001",
-  "expires_at": "2026-12-09T09:00:00Z"
+  "expires_at": "2026-12-09T09:00:00Z",
+  "handoff": { "code": "<one-time code for the browser>", "expires_at": "2026-12-09T08:01:00Z" }
 }` };
 
 export const queueStatus: Sample = { lang: "json", code: `{
@@ -142,7 +143,11 @@ public record Org(String id, String name, String type, Org parent) {}
 public record SupportSession(
     String token,
     @JsonProperty("actor_id") String actorId,
-    @JsonProperty("expires_at") Instant expiresAt) {}` };
+    @JsonProperty("expires_at") Instant expiresAt,
+    Handoff handoff) {
+  /** One-time code for the browser: #handoff=<code>, valid for one minute. */
+  public record Handoff(String code, @JsonProperty("expires_at") Instant expiresAt) {}
+}` };
 
 export const supportClient: Sample = { lang: "java", code: `package com.example.support;
 
@@ -298,7 +303,8 @@ public class SupportSessionController {
   /** destination: "shop" (ask a shop) or "platform"; asMerchant: a merchant member asks the platform. */
   public record SessionRequest(String destination, String shop, boolean asMerchant) {}
 
-  public record SessionResponse(String token, @JsonProperty("expires_at") Instant expiresAt, @JsonProperty("support_url") String supportUrl) {}
+  /** The browser gets the one-time hand-off code, never the session token. */
+  public record SessionResponse(String handoff, @JsonProperty("expires_at") Instant expiresAt, @JsonProperty("support_url") String supportUrl) {}
 
   private final SupportClient support;
   private final SupportProperties properties;
@@ -344,7 +350,7 @@ public class SupportSessionController {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
     remember(session, issued);
-    return new SessionResponse(created.token(), created.expiresAt(), properties.baseUrl().toString());
+    return new SessionResponse(created.handoff().code(), created.expiresAt(), properties.baseUrl().toString());
   }
 
   /** Shop staff open the workbench without an IM password. */
@@ -356,8 +362,8 @@ public class SupportSessionController {
     Issued issued = new Issued(shopOrg(shop), "staff", subject, null);
     SupportSession created = support.staff(issued.tenant(), subject, user.displayName(), role.manager(), role.title(), List.of("Pre-sales", "After-sales"));
     remember(session, issued);
-    // The page opens support_url + "#staff=" + token; managers can also open "/console.html#staff=" + token.
-    return new SessionResponse(created.token(), created.expiresAt(), properties.baseUrl().toString());
+    // The page opens support_url + "#handoff=" + code; managers can also open "/console.html#handoff=" + code.
+    return new SessionResponse(created.handoff().code(), created.expiresAt(), properties.baseUrl().toString());
   }
 
   @SuppressWarnings("unchecked")
@@ -429,7 +435,8 @@ curl --fail-with-body -X POST "https://support.example.com/v1/platform/revocatio
   -H "Content-Type: application/json" \\
   -d "{\\"assertion\\":\\"$REVOKE_ASSERTION\\"}"` };
 
-export const frontendOpen: Sample = { lang: "js", code: `// In your platform's web page. The browser only ever sees the requester token.
+export const frontendOpen: Sample = { lang: "js", code: `// In your platform's web page. The browser only sees a one-time hand-off code,
+// valid for one minute and for one use; it never sees a session token.
 async function openSupport(shop, item) {
   const response = await fetch("/api/support/session", {
     method: "POST",
@@ -438,18 +445,19 @@ async function openSupport(shop, item) {
     body: JSON.stringify({ destination: "shop", shop }),
   });
   if (!response.ok) throw new Error("Support is unavailable (" + response.status + ")");
-  const { token, support_url } = await response.json();
+  const { handoff, support_url } = await response.json();
 
   const url = new URL(support_url);
   url.search = new URLSearchParams({
     item_type: "product", item_id: item.id, item_title: item.title,
     item_url: item.url, item_price: item.price,
   }).toString();
-  url.hash = "requester=" + encodeURIComponent(token);
+  url.hash = "handoff=" + encodeURIComponent(handoff);
   window.open(url.toString(), "_blank", "noopener");
 }
-// Result: https://support.example.com/?item_type=product&item_id=sku-1001&...#requester=TOKEN
-// Staff: POST /api/support/workbench, then open support_url + "#staff=" + token.` };
+// Result: https://support.example.com/?item_type=product&item_id=sku-1001&...#handoff=CODE
+// Staff: POST /api/support/workbench, then open support_url + "#handoff=" + code
+// (administrators: support_url + "console.html#handoff=" + code).` };
 
 export const sdkOpen: Sample = { lang: "ts", code: `import { SupportClient, pageContext } from "@sevenlink/support-sdk";
 
@@ -561,3 +569,34 @@ export const desktopClient: Sample = { lang: "sh", code: `cd web && npm ci && np
 cd ../desktop && npm ci
 IM_DESKTOP_URL=https://support.example.com npm start
 npm run package                             # installer for the current OS` };
+
+export const quickStart: Sample = { lang: "sh", code: `# Terminal 1: the server (an empty MySQL 8.4 database)
+export IM_MYSQL_DSN='root@tcp(127.0.0.1:3306)/im?parseTime=true'
+go run ./cmd/7link-im          # prints a one-time setup code in its log
+
+# Terminal 2: the web pages
+cd web && npm ci && npm run dev` };
+
+export const composeStart: Sample = { lang: "sh", code: `# deploy/im.env
+#   IM_MYSQL_DSN=im:password@tcp(rds.example:3306)/im
+#   IM_REDIS_URL=redis://redis.example:6379
+#   IM_REDIS_PREFIX=mercury-production
+export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v0.2.6
+export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v0.2.6
+docker compose -f deploy/compose.yml pull
+docker compose -f deploy/compose.yml up --no-build -d --wait
+curl --fail http://127.0.0.1:18080/readyz` };
+
+export const productionLayout: Sample = { lang: "text", code: `Browser / app
+   │ HTTPS
+Load balancer or ingress (TLS)
+   │
+mercury-gateway (Nginx: web pages, /v1, /connection)
+   │
+mercury-api × 2 or more ── MySQL 8.4 (TLS)
+                         ├─ Redis (live updates, presence)
+                         └─ S3-compatible storage (attachments, archive)` };
+
+export const webInstall: Sample = { lang: "sh", code: `# From this repository until the package is published
+cd web && npm ci && npm run build:sdk
+npm install ../path/to/web/sdk        # @sevenlink/support-sdk` };

@@ -130,6 +130,8 @@ func Register(api huma.API, s *Service) {
 	registerTickets(api, s)
 	registerCalls(api, s)
 	registerAccounts(api, s)
+	s.registerHandoffs(api)
+	s.registerGuestAccess(api)
 	registerDevices(api, s)
 	registerQueues(api, s)
 	registerSchedules(api, s)
@@ -230,6 +232,9 @@ func authorize(api huma.API, s *Service) {
 			_ = huma.WriteErr(api, ctx, failure.GetStatus(), failure.Error())
 			return
 		}
+		if caller.role == "guest" && s.guestOverQuota(api, ctx, caller) {
+			return
+		}
 		value := context.WithValue(ctx.Context(), callerKey{}, caller)
 		value = context.WithValue(value, requestMetaKey{}, requestMeta{
 			remote: ctx.RemoteAddr(), forwarded: ctx.Header("X-Forwarded-For"), userAgent: ctx.Header("User-Agent"),
@@ -266,6 +271,8 @@ func httpError(err error) huma.StatusError {
 		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable),
 		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, ErrTooManyRequests):
+		return huma.NewError(http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrConflict):

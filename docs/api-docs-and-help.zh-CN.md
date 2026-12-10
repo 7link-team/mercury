@@ -85,7 +85,7 @@ B2B2C 平台的集成方（通常是 Spring Boot 后端）需要由产品本身�
    - 顾客或商家咨询平台：平台租户。
    - 对商家成员，平台还要校验其代表该店铺的权限。
 2. 后端携带租户密钥调用 `POST /v1/tenants/{slug}/requester-sessions`。请求体包含 `kind`、`subject`、`shop`、`display_name`、可选的 `queue_id` 和最多 12 个 `attributes`。响应是带有 `token` 和 `expires_at`（1 小时）的会话。
-3. 后端把令牌返回给浏览器或应用，绝不返回密钥。客户端用 `#requester=<token>` 打开客服页面，或者把令牌交给 Web、Android 或 iOS SDK。
+3. 后端把令牌返回给浏览器或应用，绝不返回密钥。客户端把令牌交给 Web、Android 或 iOS SDK。如果要打开客服页面，后端先用 `POST /v1/session/handoffs` 把令牌换成一次性交接码，客户端再用 `#handoff=<交接码>` 打开页面；交接码只能用一次，一分钟内有效。不再接受 `#requester=<token>` 链接。
 4. 用户退出登录或账号被停用时，后端用相同身份调用 `POST /v1/tenants/{slug}/requester-sessions/revoke`，这会断开实时连接。
 5. 一小时到期前，客户端向后端申请新会话。相同的租户、kind、subject 和 shop 对应同一个身份，因此会话历史也相同。
 

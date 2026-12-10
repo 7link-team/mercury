@@ -37,6 +37,7 @@ const labels = {
   requesterToken: ["客户会话令牌","Customer session token","Token sesi pelanggan"],
   requesterLogin: ["进入客服会话","Open support conversations","Buka perbualan khidmat pelanggan"],
   requesterTokenError: ["请输入有效的客户会话令牌。","Enter a valid customer session token.","Masukkan token sesi pelanggan yang sah."],
+  handoffExpired: ["这个链接已失效或已用过，请回到平台重新打开客服。","This link has expired or was already used. Open support again from the platform.","Pautan ini telah tamat tempoh atau sudah digunakan. Buka sokongan semula dari platform."],
   agentToken: ["坐席令牌","Agent token","Token ejen"],
   agentLogin: ["进入坐席工作台","Open agent workspace","Buka ruang kerja ejen"],
   subject: ["咨询主题","Subject","Subjek"],

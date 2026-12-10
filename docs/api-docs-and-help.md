@@ -85,7 +85,7 @@ The integration workflow documented in the guide:
    - Customer or merchant asking the platform: the platform tenant.
    - For a merchant member, the platform also checks the member's right to represent the shop.
 2. The backend calls `POST /v1/tenants/{slug}/requester-sessions` with the tenant secret. The body carries `kind`, `subject`, `shop`, `display_name`, an optional `queue_id` and up to 12 `attributes`. The response is a session with `token` and `expires_at` (1 hour).
-3. The backend returns the token to the browser or app, never the secret. The client opens the support page with `#requester=<token>`, or uses the Web, Android or iOS SDK with the token.
+3. The backend returns the token to the browser or app, never the secret. The client hands the token to the Web, Android or iOS SDK. To open the support page instead, the backend exchanges the token for a one-time code with `POST /v1/session/handoffs` and the client opens the page with `#handoff=<code>`; the code works once, within one minute. `#requester=<token>` links are no longer accepted.
 4. On sign-out or account suspension, the backend calls `POST /v1/tenants/{slug}/requester-sessions/revoke` with the same identity, which disconnects the realtime connections.
 5. Before the hour ends, the client asks the backend for a new session. The identity, and therefore the conversation history, is the same for the same tenant, kind, subject and shop.
 

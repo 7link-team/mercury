@@ -528,6 +528,14 @@ func (s *Service) suggest(tenant, conversation guid.ID, text string, logger *slo
 	if runes := []rune(text); len(runes) > suggestionQueryRune {
 		text = string(runes[:suggestionQueryRune])
 	}
+	// Full-text queries are the costly part; a requester flooding messages must
+	// not queue unbounded work, so extra suggestions are dropped, not delayed.
+	select {
+	case suggestionSlots <- struct{}{}:
+		defer func() { <-suggestionSlots }()
+	default:
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := s.suggestTx(ctx, tenant, conversation, text); err != nil && logger != nil {
@@ -535,7 +543,36 @@ func (s *Service) suggest(tenant, conversation guid.ID, text string, logger *slo
 	}
 }
 
+// suggestionSlots bounds the suggestion queries running at once per replica.
+var suggestionSlots = make(chan struct{}, 8)
+
+// suggestionDue reports, without locking, whether the bot may suggest now:
+// the conversation waits, its policy enables the bot, and the spacing and
+// per-conversation limits allow another suggestion. suggestTx checks again
+// under the lock; this only avoids a full-text query that would be thrown away.
+func (s *Service) suggestionDue(ctx context.Context, tenant, conversation guid.ID) (bool, error) {
+	c, err := scanConversation(s.db.QueryRowContext(ctx, `SELECT `+conversationColumns+`
+		FROM conversations WHERE tenant_id = ? AND id = ?`, tenant, conversation))
+	if err != nil || c.ClosedAt != nil || !c.AgentID.Zero() {
+		return false, err
+	}
+	policy, _, err := s.policy(ctx, s.db, tenant, c.QueueID)
+	if err != nil || !policy.Bot {
+		return false, err
+	}
+	var count int64
+	var last sql.NullTime
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*), MAX(CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(bot, '$.type')) = 'suggestions' THEN created_at END)
+		FROM messages WHERE tenant_id = ? AND conversation_id = ? AND kind = 'bot'`, tenant, conversation).Scan(&count, &last); err != nil {
+		return false, err
+	}
+	return count < botMessageLimit && !(last.Valid && time.Since(last.Time) < suggestionSpacing), nil
+}
+
 func (s *Service) suggestTx(ctx context.Context, tenant, conversation guid.ID, text string) error {
+	if due, err := s.suggestionDue(ctx, tenant, conversation); err != nil || !due {
+		return err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, live_title FROM knowledge_articles
 		WHERE tenant_id = ? AND live_title IS NOT NULL AND MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE) > 0
 		ORDER BY MATCH(live_title, live_body) AGAINST (? IN NATURAL LANGUAGE MODE) DESC, id LIMIT 3`, tenant, text, text)

@@ -225,9 +225,12 @@ type Editor struct {
 	Login string
 }
 
+// validReason refuses U+FFFD too: JSON decoding turns bytes that are not
+// UTF-8 (text a GBK terminal sent, for example) into it, and the audit log
+// must not keep a reason nobody can read.
 func validReason(reason string) bool {
 	return utf8.ValidString(reason) && strings.TrimSpace(reason) != "" && utf8.RuneCountInString(reason) <= 200 &&
-		!strings.ContainsFunc(reason, func(r rune) bool { return r < 0x20 || r == 0x7f })
+		!strings.ContainsFunc(reason, func(r rune) bool { return r < 0x20 || r == 0x7f || r == utf8.RuneError })
 }
 
 // Put stores a console value. revision is the one List returned.

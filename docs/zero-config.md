@@ -63,8 +63,8 @@ sequenceDiagram
   IM->>J: fetch public keys (cached, refreshed on an unknown key ID)
   IM->>IM: verify signature, audience, expiry, single use
   IM->>DB: create missing tenants up the chain, queue, identity
-  IM-->>SB: {token, expires_at}
-  SB-->>SB: hand the token to the browser or app
+  IM-->>SB: {token, expires_at, handoff: {code, expires_at}}
+  SB-->>SB: hand the one-time code to the browser (#handoff=code), or the token to an SDK
 ```
 
 Claims every assertion carries:
@@ -80,9 +80,9 @@ Claims every assertion carries:
 | `act` | Further claims | Effect |
 |---|---|---|
 | `requester` | `sub`, `kind` (label such as `customer`, `resident`), `name`, `org` (the organization the person speaks for), `attributes`, `queue` (name) | Requester session, 1 hour |
-| `staff` | `sub`, `name`, `role` (`agent` or `admin`), `position` (label such as `客服`, `物业管家`), `queues` (names) | Staff session, 8 hours; opens the workbench (`/#staff=<token>`) or, for administrators, the console (`/console.html#staff=<token>`) |
-| `revoke` | `target` (`requester` or `staff`), `sub`, `org` | Ends the identity's sessions and connections; a staff member is disabled until the next `staff` assertion |
-| `tenant` | `disabled` (true or false) | Disables or restores the tenant |
+| `staff` | `sub`, `name`, `role` (`agent` or `admin`), `position` (label such as `客服`, `物业管家`), `queues` (names) | Staff session, 8 hours; opens the workbench (`/#handoff=<code>`) or, for administrators, the console (`/console.html#handoff=<code>`) |
+| `revoke` | `target` (`requester` or `staff`), `sub`, `org` | Ends the identity's sessions and connections; a staff member is disabled until the next `staff` assertion. A staff member disabled by an IM administrator stays disabled. |
+| `tenant` | `disabled` (true or false) | Disables or restores the tenant; a disabled tenant blocks every organization beneath it, at any depth |
 
 ### What becomes automatic
 
@@ -91,15 +91,15 @@ Claims every assertion carries:
 3. **Queues are named.** A missing queue is created in that tenant. `queue_id` stays accepted on the old path.
 4. **Staff come from the platform.** The first `staff` assertion creates the account; later ones update the name, role, position and, when `queues` is present, set the queue memberships to exactly that list.
 5. **Contacting the parent is automatic.** Staff of any organization with a parent see **Contact {parent name}** in the workbench. They reach the parent's shared pool as a requester whose kind is their organization's type and whose organization is their own. A link in `IM_REQUESTER_CONFIG` still takes precedence.
-6. **Operators** are the administrators of the top organization created by the platform (no parent). `IM_OPERATOR_TENANT`, when set, still decides.
+6. **Operators** are the administrators of one organization: the first top-level organization (no parent) an assertion declares with type `platform`, or the setup form's organization. Nothing is inferred from an organization's place in the tree otherwise. `IM_OPERATOR_TENANT`, when set, names it explicitly.
 7. **Parent administrators** open the console for any direct child: queues, waits, agents and trends, never message text.
 8. **Voice** is on for every tenant when `IM_AGORA_APP_ID` and `IM_AGORA_APP_CERTIFICATE` are set. `IM_RTC_CONFIG` still overrides, for several providers or versions.
 
 ### Without a platform
 
-With no `IM_PLATFORM_JWKS_URL` and no administrator in the database, `/console.html` offers a one-time form: organization name and ID, administrator login and password. Every replica prints the same 12-character setup code in its log at start-up (`setup_code`); the form asks for it unless the request comes straight from the server itself (`127.0.0.1` or `::1`, with no forwarding header). The console is usually served through the gateway, so in practice the code is asked for. The form and the code disappear once an administrator exists. `bootstrap-admin` stays for scripted installs.
+With no `IM_PLATFORM_JWKS_URL` and no administrator in the database, `/console.html` offers a one-time form: organization name and ID, administrator login and password. Every replica prints the same 12-character setup code in its log at start-up (`setup_code`); the form always asks for it, from the server itself as well. The form and the code disappear once an administrator exists. `bootstrap-admin` stays for scripted installs.
 
-Implementation note (2026-12-09): the design first allowed the form from loopback only. The gateway forwards every request with `X-Forwarded-For`, so a container install would never have seen it; the setup code, as Jenkins and Grafana use, replaced that restriction.
+Implementation note (2026-12-09): the design first allowed the form from loopback only. The gateway forwards every request with `X-Forwarded-For`, so a container install would never have seen it; the setup code, as Jenkins and Grafana use, replaced that restriction. Later the remaining loopback exemption was dropped as well, so the code is always required.
 
 ## Scope
 
@@ -131,7 +131,7 @@ Excluded:
 | Organization: disabled | `tenant` assertion with `disabled: true` | `tenant` assertion with `disabled: false` → active |
 | Staff: absent | — | First `staff` assertion → active |
 | Staff: active | `staff` assertion | `revoke` with `target: staff` → disabled |
-| Staff: disabled | `revoke` | The next `staff` assertion → active |
+| Staff: disabled | `revoke`, or an IM administrator | The next `staff` assertion → active, only after a `revoke`; disabled by an IM administrator, it stays disabled |
 
 Invalid transitions:
 
@@ -154,7 +154,7 @@ Invalid transitions:
 | Calculations | Hierarchy depth is unlimited; IM walks parents iteratively and stops on a repeat. |
 | Modes | Platform mode (JWKS URL set) and standalone mode. Both may have password accounts. |
 | Field dependencies | `org` defaults to empty for people speaking for themselves. `queues` applies to `staff` only. |
-| State actions | Disabling an organization ends its sessions and refuses new ones. |
+| State actions | Disabling an organization ends the sessions of it and every organization beneath it, and refuses new ones. |
 | Validation | Organization ID `^[a-z0-9][a-z0-9-]{0,62}$`; names 1–160 characters; type and kind labels `^[a-z][a-z0-9_-]{0,31}$`; position 1–64 characters; `sub` 1–128; at most 20 queue names; assertion at most 16 KB. |
 | Data model | `setup_codes(id, code, created_at, created_by)`, one row until the first administrator exists. `tenants` + `kind VARCHAR(32) NULL`, `parent_id BIGINT NULL`, `origin ENUM('local','platform')`, `created_by`, `updated_at NULL/updated_by`, `disabled_at NULL/disabled_by`, key `(parent_id)`. `actors` + `position VARCHAR(64) NULL`. `staff_accounts` + `display_name VARCHAR(160) NULL`. `requester_identities` + `kind_label VARCHAR(32) NULL`. `staff_identities(tenant_id, subject_key BINARY(32), actor_id, created_at, created_by, updated_at, updated_by, PK (tenant_id, subject_key), UNIQUE (tenant_id, actor_id))`. `platform_assertions(jti_hash BINARY(32) PK, expires_at, expires_by, KEY (expires_at))`. `support_queues` keeps its unique `queue_name (tenant_id, name)`. |
 | Time audit | Every `xx_at` has its `xx_by BIGINT NOT NULL DEFAULT 0`. |

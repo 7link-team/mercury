@@ -1,0 +1,238 @@
+# Feature reference
+
+[简体中文](features.zh-CN.md) · [README](../README.md)
+
+Details for each feature. Setup and deployment are in the [README](../README.md) and [docs/deployment.md](deployment.md).
+
+## Contents
+
+- [Accounts and sign-in](#accounts-and-sign-in)
+- [Queues and assignment](#queues-and-assignment)
+- [Conversations](#conversations)
+- [Requesters with tenant secrets (earlier path)](#requesters-with-tenant-secrets-earlier-path)
+- [Visitor context](#visitor-context)
+- [Realtime controls](#realtime-controls)
+- [Operations console](#operations-console)
+- [Queue experience](#queue-experience)
+- [Attachments and voice notes](#attachments-and-voice-notes)
+- [Tickets](#tickets)
+- [SLA](#sla)
+- [Agent shifts](#agent-shifts)
+- [Operations report](#operations-report)
+- [Email](#email)
+- [Mobile notifications](#mobile-notifications)
+- [Voice calls](#voice-calls)
+- [API reference and help center](#api-reference-and-help-center)
+
+## Accounts and sign-in
+
+| Way in | How |
+|---|---|
+| Platform integration | Staff open the workbench with `/#handoff=<code>` from the platform (administrators: `/console.html#handoff=<code>`). The code works once, within one minute. No IM password. See [zero-config.md](zero-config.md). |
+| Standalone first admin | Open `/console.html` and enter the setup code printed in the service log. |
+| Command line (earlier path) | Set `IM_BOOTSTRAP_PASSWORD` (12 bytes or more), run `7link-im bootstrap-admin <slug> "<name>" <login>`. Once per tenant. |
+| Staff password | `POST /v1/staff/login` with `tenant`, `login`, `password`. |
+
+- Admins issue 24-hour single-use invitations (`POST /v1/staff/invitations`); the invitee sets a password with `POST /v1/staff/invitations/accept`.
+- Admins list staff with `GET /v1/staff` and disable an agent with `POST /v1/staff/{id}/disable`. An agent disabled here stays disabled when the platform signs them in again; one revoked by the platform is re-enabled by its next `staff` assertion.
+- `POST /v1/session/logout` revokes the current token.
+- HTTP permissions are checked against the database on every request. Realtime connections revalidate about every 30 seconds.
+- Rate limits per source, shared by all replicas through MySQL: guest entry 30 per minute, login 12, invitation acceptance 12. Staff sign-in is also limited to 10 per account per minute.
+- Anonymous visitors, per session each minute: 240 reads, 120 writes, 10 new conversations, 10 attachments; per address: 600 writes and 30 new conversations. IPv6 addresses count per /64.
+- Over a limit returns HTTP 429 with `Retry-After`. Only proxies listed in `IM_TRUSTED_PROXY_CIDRS` may supply `X-Forwarded-For`.
+- With `IM_PLATFORM_JWKS_URL` set, anonymous chat is closed in each organization until its admin turns on **Anonymous visitors** in the console ("Queue settings"; `GET`/`PUT /v1/console/guest-access`). A closed organization answers 404, like an unknown one. Without a platform, anonymous visitors are always allowed.
+
+## Queues and assignment
+
+- Admins create named queues in the workbench and add or remove agents. Only members see, claim and receive conversations of a named queue.
+- The default queue (no queue chosen, and conversations from before queues) is open to every enabled agent of the tenant.
+- An agent with active conversations in a queue must transfer or close them before being removed from it.
+- Agents switch automatic assignment on or off. The workbench renews availability every 15 seconds; it expires 45 seconds after the last renewal.
+- Capacity per agent defaults to 10 (1 to 100). Automatic assignment picks an available, eligible agent with spare capacity and gives them the oldest waiting conversation they can take. Manual claims and transfers also check capacity.
+
+## Conversations
+
+| Operation | Endpoint |
+|---|---|
+| Open a guest session | `POST /v1/tenants/{slug}/guest-sessions` |
+| Create a conversation | `POST /v1/conversations` (`request_key`, `subject`) |
+| Search or page authorized conversations | `GET /v1/conversations/page` (`q`, unread and read progress) |
+| List own conversations | `GET /v1/conversations` |
+| Transfer targets | `GET /v1/conversations/transfer-targets` |
+| Claim, transfer, or close | `POST /v1/conversations/{id}/{claim,transfer,close}` |
+| Send text | `POST /v1/conversations/{id}/messages` (`request_key`, `body`) |
+| Read messages after a sequence | `GET /v1/conversations/{id}/messages?after=0` |
+| Update the read cursor | `PUT /v1/conversations/{id}/read` |
+
+- Reuse the original request key when retrying. MySQL commits a change and its notification together.
+- WebSocket clients connect at `/connection/websocket` with their session token. Redis events only tell clients to refresh; message bodies always come from the authorized HTTP history.
+- Closing keeps the history.
+
+## Requesters with tenant secrets (earlier path)
+
+Prefer the [platform integration](zero-config.md). This path needs a per-tenant file entry.
+
+1. Set `IM_REQUESTER_CONFIG` to a JSON file mapping tenant slugs to random secrets of at least 32 characters. Mount the same file on every replica.
+2. After authenticating the user, the backend calls `POST /v1/tenants/{slug}/requester-sessions` with the secret as the bearer credential:
+   - customer: `{"kind":"customer","subject":"account-14"}`
+   - merchant member (after checking the right to represent the shop): `{"kind":"merchant","subject":"member-23","shop":"shop-7"}`
+3. Return the one-hour session to the client; keep the secret on the backend.
+
+| Option | Effect |
+|---|---|
+| `queue_id` | Binds the session to a queue of that tenant. A different queue on creation returns 403. `GET /v1/session` returns it and the Web demo offers only that queue. |
+| `display_name` (≤ 160) | Shown to agents. A later exchange without it keeps the stored name. |
+| `attributes` (≤ 12) | Verified details shown to agents (label ≤ 32, value ≤ 200 characters). |
+| `"require_routed_requesters": true` | Turns off guest sessions and requires `queue_id` for the tenant. |
+| `merchant_tenants` | Lets agents of a merchant tenant **Contact platform support** (one platform tenant each; a routed platform tenant requires `queue_id`). |
+
+~~~json
+{
+  "platform": {
+    "secret": "replace-with-a-random-secret-at-least-32-characters",
+    "require_routed_requesters": true,
+    "merchant_tenants": { "shop-7": { "shop": "shop-7", "queue_id": "<merchant inquiry queue ID>" } }
+  }
+}
+~~~
+
+- Revoke: `POST /v1/tenants/{slug}/requester-sessions/revoke` with `kind`, `subject` and, for merchants, `shop`. Idempotent; every token of that identity stops working.
+- Agents see the requester type, shop and name in `GET /v1/conversations/page`; a guest appears as `guest`.
+- `GET /v1/capabilities` reports `platform_support` for agents of a linked tenant; `POST /v1/platform-support/sessions` issues the one-hour session.
+- Clients: in the Web, H5 or desktop demo choose **Use a customer session token**; in Android and iOS enter **Customer session token**. Embedded clients use `new SupportClient(session.token, mercuryOrigin)`; Android and Swift pass the session to `authenticated` or call `resumeRequester`.
+- End-to-end test: `npm --prefix desktop run test:b2b2c` with `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL` and `IM_TEST_BROWSER` (Chrome or Edge); add `IM_TEST_S3_*` for image previews.
+
+## Visitor context
+
+Agents see a visitor panel above the messages (`GET /v1/conversations/{id}/context`).
+
+| Source | Data |
+|---|---|
+| Server, at creation | client IP, User-Agent, Accept-Language |
+| Web SDK | channel (web, H5, desktop, mini program), page URL and title, referrer, locale, time zone, item |
+| Web client URL | `?tenant=<slug>`, `?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…` |
+| Integrating backend | verified `attributes` |
+
+Location votes across every configured GeoIP database (MaxMind GeoLite2, IP2Location LITE, DB-IP Lite, ip2region): country by per-country trust, region and city by agreement. The panel shows how many agree and the required attributions.
+
+| Setting | Use |
+|---|---|
+| `IM_GEOIP_DB` | Static `.mmdb`, `.bin` or `.xdb` files |
+| `IM_GEOIP_DIR`, `IM_GEOIP_SOURCES` | Download and refresh every `IM_GEOIP_UPDATE_INTERVAL` (default 24h), e.g. `ip2region,dbip`. One directory per replica. |
+| `geolite2` source | also `IM_GEOIP_MAXMIND_ACCOUNT_ID`, `IM_GEOIP_MAXMIND_LICENSE_KEY` |
+| `ip2location` source | also `IM_GEOIP_IP2LOCATION_TOKEN` |
+| `IM_GEOIP_URL_<NAME>` | Mirror address for a source |
+| `IM_VISITOR_IP=off` | Stop recording IPs (also turns off location) |
+
+Design: [visitor-context.md](visitor-context.md), [geoip.md](geoip.md).
+
+## Realtime controls
+
+- Logout, staff disable and requester revoke close the affected WebSockets on every replica at once.
+- Agents see whether the requester is online and when last seen. Admins list online users across replicas (`GET /v1/realtime/users`).
+
+| Limit | Setting | Default |
+|---|---|---|
+| Connections per user | `IM_REALTIME_MAX_USER_CONNECTIONS` | 20 |
+| Commands per connection | `IM_REALTIME_COMMAND_RATE` / `IM_REALTIME_COMMAND_BURST` | 10/s, burst 40 |
+| Handshakes per address | `IM_REALTIME_HANDSHAKES_PER_MINUTE` | 60 per replica |
+
+`IM_METRICS_TENANT_LABELS=on` adds connections per tenant to the metrics. Design: [realtime-controls.md](realtime-controls.md).
+
+## Operations console
+
+`/console.html`.
+
+| Who | Sees |
+|---|---|
+| Tenant admin | Own tenant: waiting and active per queue, wait and handling times, last 24 hours, agent load, online users by role, messages per second, minute and hour |
+| Parent organization admin | The above, plus statistics of direct children (never their conversations) |
+| Operator (admin of `IM_OPERATOR_TENANT`; without it, of the setup organization or the first top-level organization an assertion declares with type `platform`) | Any or all tenants, replicas, dependency probes, outbox, GeoIP feeds; changes runtime settings without a restart |
+
+Changes reach every replica within 5 seconds and are recorded with their reason. Secret settings need `IM_SETTINGS_KEY` (32 bytes, base64). Design: [console.md](console.md).
+
+## Queue experience
+
+- While a requester waits, a labelled bot posts a welcome with queue position, number waiting and estimated wait, and suggests published knowledge-base articles.
+- The requester can leave an email or phone number instead of waiting.
+- A job closes waits whose requester went offline and offers a leave-message after a long wait.
+- Platform defaults are runtime settings (`queue.abandon_minutes`, `queue.message_minutes`, `queue.bot`); tenant admins override them per queue in the console under "Queue settings".
+
+Design: [queue-experience.md](queue-experience.md).
+
+## Attachments and voice notes
+
+- Needs the `IM_S3_*` settings (see README). Uploads up to 10 MiB; Web voice notes up to 60 seconds (WebM, Ogg, MP4, MP3, WAV, AAC).
+- Upload: `POST /v1/conversations/{id}/attachments?name=example.pdf&kind=file`, body `application/octet-stream`, with `Idempotency-Key`.
+- Download: `GET /v1/conversations/{id}/attachments/{sequence}`. Agents who take over a conversation can read its earlier attachments.
+- The Web demo previews images and PDF and plays audio and video by extension; everything stays downloadable. Web SDK: `sendAttachment`, `downloadAttachment`.
+- Uploads not committed as a message within an hour are removed.
+- Closed conversations older than `IM_ARCHIVE_HOT_DAYS` (default 90) move to compressed objects under `archive/` and are read back transparently; `IM_ARCHIVE_RETENTION_MONTHS` (default 24; 0 keeps them forever) deletes them, with or without object storage. `IM_ARCHIVE_CLIENT_IP_DAYS` (default 90; 0 keeps them) clears visitor IP addresses. See [message-storage.md](message-storage.md).
+
+## Tickets
+
+- From a conversation they handle, agents choose "Create or open ticket". One ticket per conversation; creating again returns it.
+- Members of a named queue see its tickets; default-queue tickets are open to the tenant's agents. Seeing a ticket does not grant access to the conversation.
+- States: in progress, waiting, resolved; resolved tickets can be reopened. Each change records who, when and the revision; a stale revision returns 409.
+- Assignment, priority (default normal) and internal notes. Disabling an agent or removing them from a queue releases their assignments.
+
+| Operation | Endpoint |
+|---|---|
+| Create or open | `POST /v1/conversations/{id}/ticket` |
+| List | `GET /v1/tickets` (`after`, `limit`, `status`) |
+| Change status | `PUT /v1/tickets/{id}/status` (`revision`, `status`) |
+| Assign, prioritize, note | `PATCH /v1/tickets/{id}` (`revision`, `action`: `assignment`/`priority`/`note`, `value`) |
+| Candidates | `GET /v1/tickets/{id}/assignees` |
+| History | `GET /v1/tickets/{id}/events` |
+
+## SLA
+
+Set per queue in "Manage queues" or through `GET`/`PUT /v1/tickets/sla-policy` (omit `queue_id` for the default queue).
+
+| Target | Rule |
+|---|---|
+| Resolution (`0`–`43200` minutes, 0 = off) | Taken from the queue at creation. The clock keeps running while waiting. A reopened ticket restarts from the reopen time with the same target. |
+| First response (`first_response_minutes`) | Starts at conversation creation; the first agent message (text, attachment or voice note) counts. Closing before a reply counts as cancelled. |
+| Business hours (`business_hours`) | `mode: "always"`, or `mode: "business"` with an IANA `time_zone` and `days` (`weekday` 0 = Sunday, `start_minute`, `end_minute`). Up to 100 `exceptions` per queue (`date`, `closed`, or special hours). Only business minutes count; daylight-saving gaps are skipped. |
+| Automatic escalation (`escalate_overdue`, off by default) | Overdue unanswered conversations are marked escalated in the inbox; overdue unresolved tickets become urgent. Runs on every replica inside one MySQL transaction. |
+
+## Agent shifts
+
+- Admins set up to 120 non-overlapping shifts per agent under "Agent shifts" (entered and shown in UTC; the API accepts RFC 3339 with offsets).
+- With shifts on, automatic assignment needs the agent online, in a shift, in the queue and with capacity. Shifts on but empty pauses their automatic assignment. Manual claims are unaffected.
+- `GET /v1/staff/{id}/schedule`; `PUT /v1/staff/{id}/schedule` with `enabled`, `revision` and the full `shifts` list (`starts_at`, `ends_at`). Stale revisions return 409.
+
+## Operations report
+
+- "Operations report" in the workbench, filtered by UTC dates and all, default or one queue.
+- Counts conversations created in the period (incoming, waiting, active, closed) with linked tickets, time to first assignment, first response, first resolution, SLA attainment and current agent distribution.
+- `GET /v1/reports/operations?from=…&to=…` (RFC 3339, end exclusive, at most 93 days), `queue` empty, `default` or an ID; agents page with `after_agent`.
+
+## Email
+
+1. Give every replica the same `IM_MAIL_CONFIG` file: an array of mailboxes with `id`, `tenant`, optional `queue_id` and a `token` of at least 32 bytes.
+2. A trusted gateway posts to `POST /v1/mail/inbound/{mailbox}` with `X-IM-Mail-Token` and JSON `sender`, `message_id`, optional `in_reply_to`, `subject`, `text`. Duplicates are dropped by mailbox and Message-ID; replies from the same sender join the active thread.
+3. For agent replies add `outbound` (`url`, `token`, `message_id_domain`). The gateway receives `mailbox`, `to`, `subject`, `text`, `message_id`, `in_reply_to`; it must persist `Idempotency-Key` and keep the Message-ID.
+
+The workbench shows pending, accepted by gateway, or failed. Connection failures, 408, 429 and 5xx retry up to 8 times with the same Message-ID. Final delivery and bounces belong to the gateway. Outbound mail is plain text.
+
+## Mobile notifications
+
+- `IM_PUSH_CONFIG` names the shared provider file. APNs: `key_file`, `key_id`, `team_id`, `topic`, `sandbox`, and `pushkit: true` for background calls (`.voip` topic). FCM: `credentials_file`, `project_id`.
+- Apps register device tokens with a signed-in session and provide the localized text `IM_NEW_MESSAGE` (iOS) or `im_new_message` (Android).
+- Before sending, the session, conversation access, device binding and read state are rechecked. Up to six attempts; a notification lives at most 15 minutes. Apps fetch the body through the conversation API.
+- Incoming calls use the `incoming_call` event (conversation ID, call ID, expiry): PushKit on iOS, high-priority FCM data on Android.
+
+## Voice calls
+
+- One Agora project for everyone: `IM_AGORA_APP_ID` and `IM_AGORA_APP_CERTIFICATE`.
+- Per-tenant providers: `IM_RTC_CONFIG`, which takes precedence.
+
+See [rtc-providers.md](rtc-providers.md).
+
+## API reference and help center
+
+- OpenAPI at `/openapi.json` and `/openapi.yaml`, interactive reference at `/docs`, landing page at `/`. `IM_API_DOCS=off` removes them.
+- `7link-im openapi --out docs/openapi.json [--format json|yaml]` exports the document without a database; a test fails when the committed [openapi.json](openapi.json) drifts.
+- `/help.html` covers visitors, agents, admins, operators and the Spring Boot integration in three languages.
+- Design: [api-docs-and-help.md](api-docs-and-help.md). B2B2C architecture: [b2b2c-integration.md](b2b2c-integration.md).

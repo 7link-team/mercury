@@ -189,13 +189,14 @@ test("page context reports safe browser details and the discussed item", async (
   const define = (name, value) => { restore[name] = Object.getOwnPropertyDescriptor(globalThis, name); Object.defineProperty(globalThis, name, { value, configurable: true }); };
   t.after(() => { for (const [name, descriptor] of Object.entries(restore)) descriptor ? Object.defineProperty(globalThis, name, descriptor) : delete globalThis[name]; });
   define("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) MicroMessenger/8.0", language: "ms-MY" });
-  define("location", { href: "https://m.shop.example/p/77?x=1" });
-  define("document", { title: "  Rain\u0007 Jacket ".padEnd(260, "x"), referrer: "javascript:alert(1)" });
+  define("location", { href: "https://user:pw@m.shop.example/p/77?x=1#requester=secret-token" });
+  define("document", { title: "  Rain\u0007 Jacket\u202e ".padEnd(260, "x"), referrer: "javascript:alert(1)" });
   const context = pageContext({ item: { type: "product", id: "sku-77", title: "Rain Jacket", url: "data:text/html,x", price: "RM 199" } });
   assert.equal(context.channel, "h5");
   assert.equal(context.page_url, "https://m.shop.example/p/77?x=1");
   assert.equal(Array.from(context.page_title).length, 200);
   assert.equal(context.page_title.includes("\u0007"), false);
+  assert.equal(context.page_title.includes("\u202e"), false);
   assert.equal(context.referrer, undefined);
   assert.equal(context.locale, "ms-MY");
   assert.equal(typeof context.time_zone, "string");

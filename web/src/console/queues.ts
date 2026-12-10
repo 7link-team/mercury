@@ -1,4 +1,4 @@
-import type { QueuePolicy, QueuePolicyChange, SupportClient } from "../sdk";
+import type { GuestAccess, QueuePolicy, QueuePolicyChange, SupportClient } from "../sdk";
 import { Freshness, type View, errorText, h, notice, section, skeleton, t } from "./ui";
 
 /** Queue policies of the admin's own tenant: timers, bot and welcome per queue. */
@@ -7,6 +7,8 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
   const body = h("div", { class: "view-body" });
   const freshness = new Freshness();
   let policies: QueuePolicy[] | undefined;
+  let guests: GuestAccess | undefined;
+  let guestMessage: { text: string; tone: "ok" | "bad" } | undefined;
   let editing = "";
   const messages = new Map<string, { text: string; tone: "ok" | "bad" }>();
 
@@ -89,8 +91,33 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
     return form;
   }
 
+  /** With a platform, anonymous chat is closed until the administrator opens it. */
+  function guestSection() {
+    if (!guests?.applies) return null;
+    const toggle = h("input", { id: "guest-open", type: "checkbox", role: "switch" }) as HTMLInputElement;
+    toggle.checked = guests.open;
+    toggle.addEventListener("change", async () => {
+      toggle.disabled = true;
+      try {
+        guests = await client.setGuestAccess(toggle.checked);
+        guestMessage = { text: t("saved"), tone: "ok" };
+      } catch (cause) {
+        if (deny(cause)) return;
+        guestMessage = { text: errorText(cause), tone: "bad" };
+      }
+      draw();
+    });
+    return section(t("guestAccess"), h("article", { class: "setting" },
+      h("div", { class: "setting-head" },
+        h("div", { class: "setting-name" }, h("label", { for: "guest-open" }, h("strong", {}, t("guestOpen"))), h("p", { class: "lead" }, t("guestOpenHint"))),
+        h("div", { class: "setting-actions" }, toggle)),
+      guestMessage ? notice(guestMessage.text, guestMessage.tone === "ok" ? "info" : "bad") : null));
+  }
+
   function draw() {
     const nodes: Node[] = [];
+    const guestNode = guestSection();
+    if (guestNode) nodes.push(guestNode);
     if (!policies) nodes.push(freshness.failed ? notice(t("loadFailed") + " " + freshness.error, "bad") : skeleton(3));
     else nodes.push(section(t("queues"), ...policies.map(row)));
     body.replaceChildren(...nodes);
@@ -103,7 +130,7 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
 
   async function load() {
     try {
-      policies = await client.queuePolicies();
+      [policies, guests] = await Promise.all([client.queuePolicies(), client.guestAccess().catch(() => undefined)]);
       freshness.ok();
     } catch (cause) {
       if (deny(cause)) return;

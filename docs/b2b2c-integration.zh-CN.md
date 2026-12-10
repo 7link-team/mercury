@@ -115,9 +115,11 @@ sequenceDiagram
   SB->>SB: 认证用户，选择租户（店铺或平台），选择队列
   SB->>IM: POST /v1/platform/sessions {assertion}<br/>签名内容：act requester、tenant {id, name, type, parent}、<br/>sub、kind、name、queue、attributes
   IM->>DB: 创建缺少的组织和队列，<br/>写入或更新访客身份，签发 1 小时会话
-  IM-->>SB: {token, actor_id, expires_at}
-  SB-->>U: {token, expires_at, supportUrl}
-  U->>IM: 打开 supportUrl?item_…#requester=token
+  IM-->>SB: {token, actor_id, expires_at, handoff: {code, expires_at}}
+  SB-->>U: {交接码, supportUrl}
+  U->>IM: 打开 supportUrl?item_…#handoff=code
+  U->>IM: POST /v1/session/handoffs/redeem {code}<br/>（只能用一次，一分钟内有效）
+  IM-->>U: {token, expires_at}
   U->>IM: WSS /connection/websocket（令牌）
   IM->>R: 加入在线状态和用户频道
   U->>IM: POST /v1/conversations {subject, request_key, context}
@@ -184,11 +186,11 @@ sequenceDiagram
 
 ### 匿名访客
 
-访客直接从页面调用 `POST /v1/tenants/{slug}/guest-sessions`，不经过平台。每个来源地址每分钟最多 30 次。开启了 `require_routed_requesters` 的租户会拒绝访客会话，此时所有会话都必须经过平台。
+访客直接从页面调用 `POST /v1/tenants/{slug}/guest-sessions`，不经过平台。每个来源地址每分钟最多 30 次。设置了 `IM_PLATFORM_JWKS_URL` 时，组织的管理员在控制台打开**匿名访客**后才接受访客；关闭的组织返回 404，与不存在的组织相同。开启了 `require_routed_requesters` 的租户会拒绝访客会话，此时所有会话都必须经过平台。
 
 ### 员工
 
-坐席和管理员通过 `POST /v1/staff/login` 登录 IM。邀请只能使用一次，24 小时后过期。员工账号与平台账号相互独立。运营使用 `/console.html`。
+坐席和管理员通过 `POST /v1/staff/login` 登录 IM。邀请只能使用一次，24 小时后过期。员工账号与平台账号相互独立。运营使用 `/console.html`。由平台登录的员工（`act: staff`）打开 `/#handoff=<交接码>`，管理员打开 `/console.html#handoff=<交接码>`，不需要 IM 密码。
 
 ## 部署架构
 
@@ -233,12 +235,12 @@ flowchart TB
 |---|---|
 | 平台密钥 | 平台用私钥（RS256、ES256 或 EdDSA）签署每次调用；IM 只保存从 `IM_PLATFORM_JWKS_URL` 取得的公钥，IM 侧存储的任何内容都不能用来签名。断言最多有效 5 分钟，`aud` 为 `7link-im`，`jti` 只被接受一次。轮换时把新公钥与旧公钥一起发布、改用新密钥签名、5 分钟后移除旧公钥，不需要重启。仍在使用 `IM_REQUESTER_CONFIG` 的部署照旧每个租户一个密钥。 |
 | 访客身份 | IM 信任平台选择的租户、kind、subject 和 shop，因此平台必须先认证用户并校验店铺成员关系。attributes 会以「已验证」的形式展示给坐席，所以只发送平台确知的事实。 |
-| 会话令牌 | 有效期 1 小时，通过向平台申请来续期。退出登录或停用账号时撤销，撤销会同时断开所有副本上的连接。 |
+| 会话令牌 | 有效期 1 小时，通过向平台申请来续期。退出登录或停用账号时撤销，撤销会同时断开所有副本上的连接。链接里只带一分钟内有效、只能用一次的 `#handoff=` 交接码，从不带令牌（RFC 9700 建议不要把令牌放进 URL）。 |
 | 队列绑定 | 绑定了 `queue_id` 的令牌不能在其他队列创建会话（403）。`require_routed_requesters` 强制所有会话经过平台，并禁用匿名访客。 |
 | 实时通道 | 订阅由服务端根据令牌决定，客户端无法订阅其他频道。发布内容只有 `{"type":"sync"}`，消息正文从不经过消息代理。WebSocket 要求与页面同源。每个用户的命令速率和连接数都有限制（运行时设置）。 |
 | 租户隔离 | 每条查询都按 `tenant_id` 限定。坐席只能看到本租户、本队列的会话；访客只能看到自己的会话。 |
-| 限流 | 匿名访客会话每个来源每分钟 30 次，员工登录和接受邀请每分钟 12 次，通过 MySQL 在所有副本间共享计数。 |
-| 传输 | 入口处 HTTPS；到 RDS 使用 TLS 1.2+ 并校验证书（`IM_RDS_CA_FILE`）；Redis 可选 TLS。 |
+| 限流 | 匿名访客会话每个来源每分钟 30 次，员工登录和接受邀请每分钟 12 次，员工登录另外按账号每分钟 10 次。匿名访客每个会话每分钟：读取 240 次、写入 120 次、新建会话 10 个、附件 10 个；每个地址：写入 600 次、新建会话 30 个。IPv6 按 /64 计数。通过 MySQL 在所有副本间共享计数；超限返回 429 和 `Retry-After`。 |
+| 传输 | 入口处 HTTPS；连接其他主机上的 MySQL 时默认使用 TLS 1.2+ 并校验证书（`IM_MYSQL_TLS=verify`；私有 CA 用 `IM_RDS_CA_FILE`）；Redis 可选 TLS。 |
 | 附件 | 私有存储桶，经鉴权 API 下载，上限 10 MiB。 |
 | 推送 | 通知只携带本地化的「新消息」键、会话 ID 和序号，绝不包含消息正文。应用再通过 API 获取消息。 |
 | 隐私 | `IM_VISITOR_IP=off` 停止记录 IP 地址和位置。消息里留下的联系方式只有能看到该会话的坐席可见。 |

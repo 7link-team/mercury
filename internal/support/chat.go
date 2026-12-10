@@ -79,7 +79,7 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queueK
 	if caller.role != "guest" {
 		return Conversation{}, ErrForbidden
 	}
-	if !validText(subject, 160) || !keyPattern.MatchString(key) {
+	if !singleLine(subject, 160) || !keyPattern.MatchString(key) {
 		return Conversation{}, ErrInvalid
 	}
 	if err := reported.validate(); err != nil {

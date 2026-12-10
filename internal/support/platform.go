@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-sql-driver/mysql"
@@ -76,7 +75,15 @@ func (s *Service) registerPlatform(api huma.API) {
 		Method: http.MethodPost, Path: "/v1/platform/sessions", OperationID: "openPlatformSession",
 		MaxBodyBytes: 20 << 10, Errors: []int{400, 401, 403, 404, 409, 503},
 	}, func(ctx context.Context, in *platformInput) (*response[Session], error) {
-		return respond(s.platformSession(ctx, in.Body.Assertion))
+		session, err := s.platformSession(ctx, in.Body.Assertion)
+		if err == nil {
+			// The browser gets the code, never the token; see handoff.go.
+			var handoff Handoff
+			if handoff, err = s.createHandoff(ctx, s.db, sha256.Sum256([]byte(session.Token))); err == nil {
+				session.Handoff = &handoff
+			}
+		}
+		return respond(session, err)
 	})
 	huma.Register(api, huma.Operation{
 		Method: http.MethodPost, Path: "/v1/platform/revocations", OperationID: "revokePlatformIdentity",
@@ -120,13 +127,13 @@ func (s *Service) accept(ctx context.Context, token string, acts ...string) (pla
 	}
 	digest := sha256.Sum256([]byte(assertion.ID))
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO platform_assertions (jti_hash, expires_at) VALUES (?, ?)`,
-		digest[:], assertion.Expires.UTC()); err != nil {
+		digest[:], assertion.Expires.Add(platformauth.Skew).UTC()); err != nil {
 		if errors.Is(dbConflict(err), ErrConflict) {
 			return platformClaims{}, ErrUnauthorized
 		}
 		return platformClaims{}, err
 	}
-	// Used IDs are kept only until the assertion would have expired anyway.
+	// Used IDs are kept until the assertion would be refused anyway: exp plus the tolerated skew.
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM platform_assertions WHERE expires_at < CURRENT_TIMESTAMP(6) LIMIT 100`)
 	slog.Info("platform assertion", "act", claims.Act, "tenant", claims.Tenant.ID, "subject", claims.Subject, "jti", assertion.ID)
 	return claims, nil
@@ -148,7 +155,7 @@ func (org *platformOrg) chain() ([]platformOrg, error) {
 }
 
 func cleanText(value string, max int) bool {
-	return validText(value, max) && value == strings.TrimSpace(value) && strings.IndexFunc(value, unicode.IsControl) < 0
+	return validText(value, max) && value == strings.TrimSpace(value) && !strings.ContainsFunc(value, unsafeRune)
 }
 
 type orgRow struct {
@@ -216,9 +223,36 @@ func (s *Service) ensureOrgs(ctx context.Context, org *platformOrg) (guid.ID, er
 				return 0, err
 			}
 		}
+		if i == len(chain)-1 && node.Type == "platform" && wantParent == 0 {
+			if err := s.claimOperator(ctx, row.id); err != nil {
+				return 0, err
+			}
+		}
 		parent = row.id
 	}
 	return parent, nil
+}
+
+// claimOperator marks a top-level organization of type "platform" as the
+// operator unless one is already marked; the unique key keeps it to one.
+func (s *Service) claimOperator(ctx context.Context, tenant guid.ID) error {
+	if s.operatorClaimed.Load() {
+		return nil
+	}
+	result, err := s.db.ExecContext(ctx, `UPDATE tenants SET operator_at = CURRENT_TIMESTAMP(6), operator_by = 0
+		WHERE id = ? AND operator_at IS NULL`, tenant)
+	switch {
+	case errors.Is(dbConflict(err), ErrConflict):
+		s.operatorClaimed.Store(true) // another organization already holds the role
+		return nil
+	case err != nil:
+		return err
+	}
+	if changed, _ := result.RowsAffected(); changed == 1 {
+		slog.Info("operator organization set", "tenant", tenant)
+	}
+	s.operatorClaimed.Store(true)
+	return nil
 }
 
 // ancestors walks up from a tenant, including it, and stops on a repeat.
@@ -410,8 +444,19 @@ func (s *Service) issueStaffSession(ctx context.Context, tenant guid.ID, key [32
 	case err != nil:
 		return Session{}, err
 	default:
-		if _, err := tx.ExecContext(ctx, `UPDATE actors SET is_admin = ?, position = NULLIF(?, ''), enabled = TRUE
-			WHERE tenant_id = ? AND id = ?`, admin, claims.Position, tenant, agent); err != nil {
+		// A member an administrator disabled in IM stays disabled; one the
+		// platform disabled (disabled_by 0) is back once the platform signs them in.
+		var enabled bool
+		var disabledBy int64
+		if err := tx.QueryRowContext(ctx, `SELECT enabled, disabled_by FROM actors WHERE tenant_id = ? AND id = ? FOR UPDATE`,
+			tenant, agent).Scan(&enabled, &disabledBy); err != nil {
+			return Session{}, err
+		}
+		if !enabled && disabledBy != 0 {
+			return Session{}, ErrForbidden
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE actors SET is_admin = ?, position = NULLIF(?, ''), enabled = TRUE,
+			disabled_at = NULL, disabled_by = 0 WHERE tenant_id = ? AND id = ?`, admin, claims.Position, tenant, agent); err != nil {
 			return Session{}, err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE staff_accounts SET display_name = COALESCE(NULLIF(?, ''), display_name)

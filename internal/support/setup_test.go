@@ -19,29 +19,6 @@ import (
 	"sevenlink.im/internal/storage"
 )
 
-func TestLocalRequest(t *testing.T) {
-	none := func(string) string { return "" }
-	for remote, want := range map[string]bool{
-		"127.0.0.1:5000": true, "[::1]:5000": true, "127.0.0.1": true,
-		"10.0.0.8:5000": false, "203.0.113.9:80": false, "garbage": false,
-	} {
-		if got := localRequest(remote, none); got != want {
-			t.Errorf("%s: %v", remote, got)
-		}
-	}
-	for _, name := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP"} {
-		header := func(h string) string {
-			if h == name {
-				return "203.0.113.9"
-			}
-			return ""
-		}
-		if localRequest("127.0.0.1:5000", header) {
-			t.Errorf("%s through a proxy counted as local", name)
-		}
-	}
-}
-
 // setupDatabase gives the test a database of its own, since setup needs one
 // without administrators. It is dropped when the test ends.
 func setupDatabase(t *testing.T) (*Service, context.Context) {
@@ -88,8 +65,6 @@ func setupDatabase(t *testing.T) (*Service, context.Context) {
 
 func TestSetupFirstAdminMySQL(t *testing.T) {
 	service, ctx := setupDatabase(t)
-	local := context.WithValue(ctx, localRequestKey{}, true)
-	remote := context.WithValue(ctx, localRequestKey{}, false)
 	form := SetupRequest{Name: "Support", Slug: "support", Login: "owner", Password: "correct horse battery"}
 	code, err := service.PrepareSetup(ctx)
 	if err != nil || len(code) != 12 {
@@ -101,19 +76,19 @@ func TestSetupFirstAdminMySQL(t *testing.T) {
 	for _, wrong := range []string{"", "AAAAAAAAAAAA", code[:11]} {
 		attempt := form
 		attempt.Code = wrong
-		if _, err := service.setupFirstAdmin(remote, attempt); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("remote setup with code %q: %v", wrong, err)
+		if _, err := service.setupFirstAdmin(ctx, attempt); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("setup with code %q: %v", wrong, err)
 		}
 	}
 	signer := platformtest.New()
 	defer signer.Close()
 	verifier, _ := platformauth.NewVerifier(signer.URL())
 	service.ConfigurePlatform(verifier)
-	if available, _ := service.setupAvailable(local); available {
+	if available, _ := service.setupAvailable(ctx); available {
 		t.Fatal("setup offered alongside a platform")
 	}
 	service.ConfigurePlatform(nil)
-	if available, err := service.setupAvailable(local); err != nil || !available {
+	if available, err := service.setupAvailable(ctx); err != nil || !available {
 		t.Fatalf("setup not offered: %v", err)
 	}
 
@@ -122,10 +97,11 @@ func TestSetupFirstAdminMySQL(t *testing.T) {
 	for i := range 5 {
 		attempt := form
 		attempt.Slug = "support-" + string(rune('a'+i))
+		attempt.Code = code
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			session, err := service.setupFirstAdmin(local, attempt)
+			session, err := service.setupFirstAdmin(ctx, attempt)
 			if err == nil {
 				_, err = service.authenticate(ctx, "Bearer "+session.Token)
 			}
@@ -145,7 +121,7 @@ func TestSetupFirstAdminMySQL(t *testing.T) {
 	if succeeded != 1 {
 		t.Fatalf("%d administrators created", succeeded)
 	}
-	if available, _ := service.setupAvailable(local); available {
+	if available, _ := service.setupAvailable(ctx); available {
 		t.Fatal("setup still offered after an administrator exists")
 	}
 	if code, err := service.PrepareSetup(ctx); err != nil || code != "" {
@@ -153,20 +129,36 @@ func TestSetupFirstAdminMySQL(t *testing.T) {
 	}
 }
 
-func TestRemoteSetupWithCodeMySQL(t *testing.T) {
+func TestSetupWithCodeMySQL(t *testing.T) {
 	service, ctx := setupDatabase(t)
 	code, err := service.PrepareSetup(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	remote := context.WithValue(ctx, localRequestKey{}, false)
 	form := SetupRequest{Name: "Support", Slug: "support", Login: "owner", Password: "correct horse battery", Code: " " + strings.ToLower(code) + " "}
-	session, err := service.setupFirstAdmin(remote, form)
+	session, err := service.setupFirstAdmin(ctx, form)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if caller, err := service.authenticate(ctx, "Bearer "+session.Token); err != nil || !caller.admin {
+	caller, err := service.authenticate(ctx, "Bearer "+session.Token)
+	if err != nil || !caller.admin {
 		t.Fatalf("administrator %+v: %v", caller, err)
+	}
+	// The organization set up first operates the deployment; later ones do not.
+	if operator, err := service.isOperator(ctx, caller); err != nil || !operator {
+		t.Fatalf("setup organization is not the operator: %v %v", operator, err)
+	}
+	if err := service.BootstrapAdmin(ctx, "second", "Second", "owner", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	other, err := service.loginStaff(ctx, "second", "owner", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caller, err := service.authenticate(ctx, "Bearer "+other.Token); err != nil {
+		t.Fatal(err)
+	} else if operator, err := service.isOperator(ctx, caller); err != nil || operator {
+		t.Fatalf("second organization is an operator: %v %v", operator, err)
 	}
 	var left int
 	_ = service.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM setup_codes`).Scan(&left)

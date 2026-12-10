@@ -26,7 +26,10 @@ export type Block =
   | { type: "diagram"; source: string; caption: string };
 
 export interface Section { id: string; title: string; blocks: Block[] }
+/** One article: a page of its own in the help center menu. */
 export interface Chapter { id: string; title: string; intro?: Block[]; sections: Section[] }
+/** A menu group of articles. */
+export interface Group { id: string; title: string; articles: Chapter[] }
 
 export interface HelpUI {
   /** Document title and the h1. */
@@ -47,9 +50,13 @@ export interface HelpUI {
   note: string;
   warning: string;
   backToTop: string;
+  /** Heading of the article's own section list. */
+  onThisPage: string;
+  previous: string;
+  next: string;
 }
 
-export interface HelpContent { locale: HelpLocale; ui: HelpUI; chapters: Chapter[] }
+export interface HelpContent { locale: HelpLocale; ui: HelpUI; groups: Group[] }
 
 /** Segment helpers keep the content modules short. */
 export const c = (code: string): Segment => ({ code });

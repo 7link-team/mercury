@@ -115,9 +115,11 @@ sequenceDiagram
   SB->>SB: Authenticate user, choose tenant (shop or platform), choose queue
   SB->>IM: POST /v1/platform/sessions {assertion}<br/>signed: act requester, tenant {id, name, type, parent},<br/>sub, kind, name, queue, attributes
   IM->>DB: Create missing organizations and queue,<br/>upsert requester identity, issue 1-hour session
-  IM-->>SB: {token, actor_id, expires_at}
-  SB-->>U: {token, expires_at, supportUrl}
-  U->>IM: Open supportUrl?item_…#requester=token
+  IM-->>SB: {token, actor_id, expires_at, handoff: {code, expires_at}}
+  SB-->>U: {handoff code, supportUrl}
+  U->>IM: Open supportUrl?item_…#handoff=code
+  U->>IM: POST /v1/session/handoffs/redeem {code}<br/>(once, within one minute)
+  IM-->>U: {token, expires_at}
   U->>IM: WSS /connection/websocket (token)
   IM->>R: Join presence and user channel
   U->>IM: POST /v1/conversations {subject, request_key, context}
@@ -184,11 +186,11 @@ sequenceDiagram
 
 ### Anonymous visitor
 
-A guest calls `POST /v1/tenants/{slug}/guest-sessions` directly from the page, with no platform involvement. It is limited to 30 per minute per source address. A tenant with `require_routed_requesters` refuses guest sessions, so every conversation then goes through the platform.
+A guest calls `POST /v1/tenants/{slug}/guest-sessions` directly from the page, with no platform involvement. It is limited to 30 per minute per source address. With `IM_PLATFORM_JWKS_URL` set, an organization accepts guests only after its admin turns on **Anonymous visitors** in the console; a closed organization answers 404 like an unknown one. A tenant with `require_routed_requesters` refuses guest sessions, so every conversation then goes through the platform.
 
 ### Staff
 
-Agents and administrators sign in to IM with `POST /v1/staff/login`. Invitations are single use and expire after 24 hours. Staff accounts are separate from platform accounts. Operators use `/console.html`.
+Agents and administrators sign in to IM with `POST /v1/staff/login`. Invitations are single use and expire after 24 hours. Staff accounts are separate from platform accounts. Operators use `/console.html`. Staff signed in by the platform (`act: staff`) open `/#handoff=<code>`, administrators `/console.html#handoff=<code>`, with no IM password.
 
 ## Deployment architecture
 
@@ -233,12 +235,12 @@ flowchart TB
 |---|---|
 | Platform keys | The platform signs each call with its private key (RS256, ES256 or EdDSA); IM holds only the public keys from `IM_PLATFORM_JWKS_URL`, so nothing stored on the IM side can sign. An assertion lives at most 5 minutes, names `aud` `7link-im`, and its `jti` is accepted once. Rotate by publishing the new key next to the old one, switching signing, and removing the old key 5 minutes later; nothing restarts. Deployments that still use `IM_REQUESTER_CONFIG` keep one tenant secret each, as before. |
 | Requester identity | IM trusts the platform's choice of tenant, kind, subject and shop, so the platform must authenticate the user and check shop membership first. Attributes are shown to agents as verified, so send only facts the platform knows. |
-| Session tokens | Valid for one hour; renew by asking the platform. Revoke on sign-out or suspension, which also disconnects open sockets on every replica. |
+| Session tokens | Valid for one hour; renew by asking the platform. Revoke on sign-out or suspension, which also disconnects open sockets on every replica. Links carry a one-time `#handoff=` code valid for one minute, never a token (RFC 9700 advises against tokens in URLs). |
 | Queue binding | A token bound to `queue_id` cannot create conversations in another queue (403). `require_routed_requesters` forces every conversation through the platform and disables guests. |
 | Realtime | Subscriptions are decided by the server from the token. Clients cannot subscribe to other channels. Publications carry only `{"type":"sync"}`, so message content never travels over the broker. The WebSocket requires the same origin as the page. Command rates and connections per user are limited (runtime settings). |
 | Tenant isolation | Every query is scoped by `tenant_id`. Agents only see conversations of their tenant and queues; requesters only their own. |
-| Rate limits | Guest sessions 30 per minute per source, staff sign-in and invitation acceptance 12 per minute, shared by all replicas through MySQL. |
-| Transport | HTTPS at the ingress; TLS 1.2+ with certificate verification to RDS (`IM_RDS_CA_FILE`); optional TLS to Redis. |
+| Rate limits | Guest sessions 30 per minute per source, staff sign-in and invitation acceptance 12 per minute, staff sign-in also 10 per account per minute. Anonymous visitors per session per minute: 240 reads, 120 writes, 10 new conversations, 10 attachments; per address 600 writes and 30 new conversations. IPv6 counts per /64. Shared by all replicas through MySQL; over a limit returns 429 with `Retry-After`. |
+| Transport | HTTPS at the ingress; TLS 1.2+ with certificate verification to a MySQL server on another host by default (`IM_MYSQL_TLS=verify`; private CA via `IM_RDS_CA_FILE`); optional TLS to Redis. |
 | Attachments | Private bucket, downloaded through the authenticated API, 10 MiB limit. |
 | Push | Notifications carry a localized "new message" key, the conversation ID and the sequence, never message text. The app fetches the message through the API. |
 | Privacy | `IM_VISITOR_IP=off` stops recording IP addresses and location. Contacts left in a message are visible only to agents who can see the conversation. |

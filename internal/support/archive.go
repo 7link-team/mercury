@@ -36,14 +36,20 @@ type ArchiveStore interface {
 // read back intact; data is never dropped silently.
 var ErrArchiveUnavailable = errors.New("archived messages are unavailable")
 
-// ArchivePolicy holds the runtime settings archive.hot_days and archive.retention_months.
+// ArchivePolicy holds the runtime settings archive.hot_days,
+// archive.retention_months and archive.client_ip_days.
 type ArchivePolicy struct {
 	HotDays         int
 	RetentionMonths int
+	// ClientIPDays clears visitors' IP addresses this many days after the
+	// conversation started; 0 keeps them.
+	ClientIPDays int
 }
 
-// DefaultArchivePolicy archives after 90 days and keeps data forever.
-var DefaultArchivePolicy = ArchivePolicy{HotDays: 90}
+// DefaultArchivePolicy archives after 90 days, deletes closed conversations
+// after 24 months and visitor IP addresses after 90 days: personal data is
+// not kept longer than support needs it (PDPA retention principle).
+var DefaultArchivePolicy = ArchivePolicy{HotDays: 90, RetentionMonths: 24, ClientIPDays: 90}
 
 // ArchiveStats are cumulative counters for metrics. Backlog is -1 until sampled.
 type ArchiveStats struct {

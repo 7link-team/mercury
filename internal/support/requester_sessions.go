@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -137,8 +136,8 @@ func (s *Service) requesterAuthorization(slug, authorization string) (requesterP
 }
 
 func (identity requesterIdentity) subjectKey() ([32]byte, error) {
-	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 ||
-		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unicode.IsControl) >= 0) ||
+	if !validText(identity.Subject, 128) || identity.Subject != strings.TrimSpace(identity.Subject) || strings.IndexFunc(identity.Subject, unsafeRune) >= 0 ||
+		identity.Kind == "merchant" && (!validText(identity.Shop, 128) || identity.Shop != strings.TrimSpace(identity.Shop) || strings.IndexFunc(identity.Shop, unsafeRune) >= 0) ||
 		identity.Kind == "customer" && identity.Shop != "" ||
 		(identity.Kind != "customer" && identity.Kind != "merchant") {
 		return [32]byte{}, ErrInvalid
@@ -155,7 +154,7 @@ func (s *Service) openRequesterSession(ctx context.Context, slug, authorization 
 		return Session{}, ErrInvalid
 	}
 	if identity.DisplayName != "" && (!validText(identity.DisplayName, 160) || identity.DisplayName != strings.TrimSpace(identity.DisplayName) ||
-		strings.IndexFunc(identity.DisplayName, unicode.IsControl) >= 0) {
+		strings.IndexFunc(identity.DisplayName, unsafeRune) >= 0) {
 		return Session{}, ErrInvalid
 	}
 	if _, err := identity.subjectKey(); err != nil {
@@ -182,6 +181,9 @@ func (s *Service) issueRequesterSession(ctx context.Context, slug string, identi
 	var tenantID guid.ID
 	if err := tx.QueryRowContext(ctx, "SELECT id FROM tenants WHERE slug = ?", slug).Scan(&tenantID); err != nil {
 		return Session{}, lookupError(err)
+	}
+	if err := refuseBlocked(ctx, tx, tenantID); err != nil {
+		return Session{}, err
 	}
 	queue, err := resolveQueueID(ctx, tx, tenantID, identity.QueueID)
 	if err != nil {

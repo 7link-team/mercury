@@ -48,7 +48,7 @@ func command(ctx context.Context, args []string, logger *slog.Logger) error {
 	if len(args) == 1 && args[0] == "migrate" {
 		migrationCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
-		return storage.Migrate(migrationCtx, os.Getenv("IM_MYSQL_DSN"))
+		return storage.Migrate(migrationCtx, migrateDSN())
 	}
 	if len(args) == 3 && args[0] == "provision" {
 		db, err := storage.Open(os.Getenv("IM_MYSQL_DSN"))
@@ -153,6 +153,11 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		if platformKeys, err = platformauth.NewVerifier(jwks); err != nil {
 			return err
 		}
+		go func() {
+			if err := platformKeys.Warm(context.Background()); err != nil {
+				slog.Warn("platform keys not loaded yet; retrying on the first sign-in", "error", err)
+			}
+		}()
 	}
 	redisURL := os.Getenv("IM_REDIS_URL")
 	if redisURL != "" && os.Getenv("IM_MYSQL_DSN") == "" {
@@ -167,9 +172,11 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	}
 	if dsn := os.Getenv("IM_MYSQL_DSN"); dsn != "" {
 		// Migrations run at start-up; replicas take turns under a MySQL lock.
+		// With IM_MIGRATE_DSN they use that account, so the account in
+		// IM_MYSQL_DSN that serves requests needs no right to change tables.
 		if os.Getenv("IM_AUTO_MIGRATE") != "off" {
 			migrationCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			err := storage.Migrate(migrationCtx, dsn)
+			err := storage.Migrate(migrationCtx, migrateDSN())
 			cancel()
 			if err != nil {
 				return fmt.Errorf("migrate database: %w", err)
@@ -212,7 +219,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			if err != nil {
 				return err
 			}
-			limits.ClientIP, limits.Seen = chat.ClientIP, chat.MarkSeen
+			limits.ClientIP, limits.Seen = chat.ClientBucket, chat.MarkSeen
 			broker, err := realtime.OpenWith(redisURL, prefix, chat.RealtimeIdentity, limits)
 			if err != nil {
 				return fmt.Errorf("connect realtime broker: %w", err)
@@ -366,14 +373,10 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			}()
 			archiveCtx, stopArchive := context.WithCancel(ctx)
 			var archiveJobs sync.WaitGroup
-			archiveJobs.Add(2)
+			archiveJobs.Add(1)
 			go func() {
 				defer archiveJobs.Done()
 				chat.RunArchive(archiveCtx, logger)
-			}()
-			go func() {
-				defer archiveJobs.Done()
-				chat.RunRetention(archiveCtx, logger)
 			}()
 			defer func() {
 				stopArchive()
@@ -422,10 +425,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			queue: queueDefaults, archive: archivePolicy}
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		watchDone := make(chan struct{})
+		settingsLoaded := make(chan struct{})
+		var markLoaded sync.Once
 		go func() {
 			defer close(watchDone)
 			store.Watch(watchCtx, 5*time.Second, logger, func(values runtimesettings.Values) {
 				targets.apply(envBaseline, values)
+				markLoaded.Do(func() { close(settingsLoaded) })
 				names := make([]string, 0, len(values))
 				for name := range values {
 					names = append(names, name)
@@ -437,6 +443,25 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 		defer func() {
 			stopWatch()
 			<-watchDone
+		}()
+
+		// Retention runs with or without object storage, so personal data in
+		// MySQL expires on schedule. It deletes, so it waits until the console
+		// values are applied: a retention a person set must never be skipped.
+		retentionCtx, stopRetention := context.WithCancel(ctx)
+		retentionDone := make(chan struct{})
+		go func() {
+			defer close(retentionDone)
+			select {
+			case <-settingsLoaded:
+			case <-retentionCtx.Done():
+				return
+			}
+			chat.RunRetention(retentionCtx, logger)
+		}()
+		defer func() {
+			stopRetention()
+			<-retentionDone
 		}()
 
 		routingCtx, stopRouting := context.WithCancel(ctx)
@@ -516,4 +541,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 
 	logger.Info("HTTP server listening", "address", listener.Addr().String())
 	return httpserver.Serve(ctx, listener, chat, websocket, settings)
+}
+
+// migrateDSN is the account that changes the schema: IM_MIGRATE_DSN, or the
+// serving account in IM_MYSQL_DSN when no separate account is configured.
+func migrateDSN() string {
+	if dsn := os.Getenv("IM_MIGRATE_DSN"); dsn != "" {
+		return dsn
+	}
+	return os.Getenv("IM_MYSQL_DSN")
 }

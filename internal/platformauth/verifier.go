@@ -34,10 +34,16 @@ const (
 	// MaxLifetime bounds exp − iat.
 	MaxLifetime = 5 * time.Minute
 	// MaxSize bounds an encoded assertion.
-	MaxSize   = 16 << 10
-	skew      = 30 * time.Second
+	MaxSize = 16 << 10
+	// Skew is the clock difference tolerated on iat and exp. A used ID must be
+	// remembered until Expires plus Skew, or it could be replayed in that gap.
+	Skew      = 30 * time.Second
 	keysTTL   = 10 * time.Minute
 	refetchAt = 30 * time.Second
+	// maxStale bounds how long a cached key is used while the JWKS URL cannot
+	// be reached, so a key the platform withdrew stops working.
+	maxStale     = time.Hour
+	fetchTimeout = 5 * time.Second
 )
 
 var (
@@ -64,6 +70,8 @@ type Verifier struct {
 	keys      map[string]crypto.PublicKey
 	fetchedAt time.Time
 	triedAt   time.Time
+	// fetching is closed when the fetch in progress ends.
+	fetching chan struct{}
 }
 
 // NewVerifier accepts an HTTPS URL, or HTTP for a loopback host.
@@ -128,7 +136,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Assertion, error) 
 	now := v.now()
 	if !audience(claims.Aud) || len(claims.Jti) < 8 || len(claims.Jti) > 128 ||
 		expires.Before(issued) || expires.Sub(issued) > MaxLifetime ||
-		issued.After(now.Add(skew)) || !expires.After(now.Add(-skew)) {
+		issued.After(now.Add(Skew)) || !expires.After(now.Add(-Skew)) {
 		return Assertion{}, ErrInvalid
 	}
 	return Assertion{Claims: payload, ID: claims.Jti, Expires: expires}, nil
@@ -175,39 +183,67 @@ func verifySignature(alg string, key crypto.PublicKey, signed, signature []byte)
 	return false
 }
 
+// Warm loads the keys once, so the first sign-in after start does not wait.
+func (v *Verifier) Warm(ctx context.Context) error {
+	_, err := v.key(ctx, "")
+	if errors.Is(err, ErrInvalid) {
+		return nil
+	}
+	return err
+}
+
 // key returns the public key for a key ID, fetching the JWKS when the cache
-// is stale or the ID is new (at most once per 30 seconds).
+// is stale or the ID is new (at most once per 30 seconds). The fetch runs
+// outside the lock and outside the request's context, so a caller that hangs
+// up cannot fail the fetch for everyone else; concurrent callers wait for it.
 func (v *Verifier) key(ctx context.Context, kid string) (crypto.PublicKey, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	now := v.now()
-	key, known := v.keys[kid]
-	stale := now.Sub(v.fetchedAt) > keysTTL
-	if (known && !stale) || now.Sub(v.triedAt) < refetchAt {
-		if known {
+	for {
+		v.mu.Lock()
+		now := v.now()
+		key, known := v.keys[kid]
+		if known && now.Sub(v.fetchedAt) <= keysTTL {
+			v.mu.Unlock()
 			return key, nil
 		}
-		if v.keys == nil {
-			return nil, ErrUnavailable
+		if wait := v.fetching; wait != nil {
+			v.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, fmt.Errorf("%w: %v", ErrUnavailable, ctx.Err())
+			}
 		}
-		return nil, ErrInvalid
-	}
-	v.triedAt = now
-	keys, err := v.fetch(ctx)
-	if err != nil {
-		if known {
-			return key, nil // keep serving the cached key while the platform is unreachable
+		if now.Sub(v.triedAt) < refetchAt {
+			defer v.mu.Unlock()
+			switch {
+			case known && now.Sub(v.fetchedAt) <= maxStale:
+				return key, nil // keep serving the cached key while the platform is unreachable
+			case v.keys == nil:
+				return nil, ErrUnavailable
+			}
+			return nil, ErrInvalid
 		}
-		if v.keys == nil {
+		v.triedAt = now
+		done := make(chan struct{})
+		v.fetching = done
+		v.mu.Unlock()
+
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		keys, err := v.fetch(fetchCtx)
+		cancel()
+
+		v.mu.Lock()
+		v.fetching = nil
+		close(done)
+		if err == nil {
+			v.keys, v.fetchedAt = keys, v.now()
+		} else if v.keys == nil {
+			v.mu.Unlock()
 			return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 		}
-		return nil, ErrInvalid
+		v.mu.Unlock()
 	}
-	v.keys, v.fetchedAt = keys, now
-	if key, ok := keys[kid]; ok {
-		return key, nil
-	}
-	return nil, ErrInvalid
 }
 
 func (v *Verifier) fetch(ctx context.Context) (map[string]crypto.PublicKey, error) {

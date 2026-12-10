@@ -119,10 +119,20 @@ func (s *Service) insertStaff(ctx context.Context, tx *sql.Tx, tenant guid.ID, l
 	return dbConflict(err)
 }
 
+// loginAttemptsPerAccount bounds sign-in attempts for one login each minute.
+const loginAttemptsPerAccount = 10
+
 func (s *Service) loginStaff(ctx context.Context, slug, login, password string) (Session, error) {
 	login = staffLogin(login)
 	if !slugPattern.MatchString(slug) || !validateStaff(login, password) {
 		return Session{}, ErrUnauthorized
+	}
+	// Attempts per account, on top of the per-address limit, so guessing one
+	// password from many addresses is still slow. Counted before hashing.
+	if wait, err := s.countRequest(ctx, "login-account", slug+"/"+login, loginAttemptsPerAccount); err != nil {
+		return Session{}, err
+	} else if wait > 0 {
+		return Session{}, ErrTooManyRequests
 	}
 	var tenant guid.ID
 	var id guid.ID
@@ -143,6 +153,12 @@ func (s *Service) loginStaff(ctx context.Context, slug, login, password string) 
 	}
 	if subtle.ConstantTimeCompare(hash, stored) != 1 {
 		return Session{}, ErrUnauthorized
+	}
+	if blocked, err := tenantBlocked(ctx, s.db, tenant); err != nil || blocked {
+		if err == nil {
+			err = ErrUnauthorized
+		}
+		return Session{}, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -277,7 +293,8 @@ func (s *Service) disableStaff(ctx context.Context, caller actor, id guid.ID) er
 // memberships, and puts its open conversations back in the queue. The caller
 // commits; caller.id is recorded as the actor (0 for the platform).
 func (s *Service) deactivateAgent(ctx context.Context, tx *sql.Tx, caller actor, id guid.ID) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE actors SET enabled = FALSE WHERE tenant_id = ? AND id = ?`, caller.tenantID, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE actors SET enabled = FALSE, disabled_at = CURRENT_TIMESTAMP(6), disabled_by = ?
+		WHERE tenant_id = ? AND id = ?`, caller.id, caller.tenantID, id); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?`, caller.tenantID, id); err != nil {

@@ -96,6 +96,8 @@ func registerAttachments(api huma.API, s *Service) {
 			ctx.SetHeader("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": meta.Name}))
 			ctx.SetHeader("Content-Length", strconv.Itoa(meta.Size))
 			ctx.SetHeader("X-Content-Type-Options", "nosniff")
+			// A file opened straight from this URL gets no script and no origin.
+			ctx.SetHeader("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
 			ctx.SetStatus(http.StatusOK)
 			if _, err := io.CopyN(ctx.BodyWriter(), body, int64(meta.Size)); err != nil {
 				slog.Warn("stream conversation attachment", "error", err)

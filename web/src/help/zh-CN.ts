@@ -5,7 +5,7 @@ const content: HelpContent = {
   locale: "zh-CN",
   ui: {
     title: "帮助中心",
-    tagline: "介绍访客、已登录用户、商家、坐席、管理员和平台运营人员如何使用 7link 客服，以及如何从 Spring Boot 后端接入。",
+    tagline: "介绍如何运行 7link 客服、如何把你的平台接入，以及如何在各个客户端中使用。",
     brand: "7link 客服",
     language: "语言",
     contents: "目录",
@@ -20,672 +20,970 @@ const content: HelpContent = {
     note: "说明",
     warning: "警告",
     backToTop: "返回顶部",
+    onThisPage: "本页内容",
+    previous: "上一篇",
+    next: "下一篇",
   },
-  chapters: [
+  groups: [
     {
       id: "overview",
-      title: "概览与角色",
-      intro: [
-        { type: "p", text: "7link 客服（Mercury）是面向电商平台和 SaaS 应用的多租户客服服务。它提供带坐席队列的在线聊天、带 SLA 跟踪的工单、知识库、邮件会话、移动端通知以及可选的语音通话。Go 服务以多个副本运行，后端依赖 MySQL 和 Redis。" },
-      ],
-      sections: [
+      title: "概览",
+      articles: [
         {
-          id: "roles",
-          title: "角色",
-          blocks: [
-            { type: "table", head: ["角色", "是谁", "在哪里工作"], rows: [
-              ["访客", "未登录、以访客身份进入某个租户的人", ["客服应用（", c("/"), "）"]],
-              ["已登录用户", "你的平台的用户，已登录你的平台，并通过请求方会话被引导到客服", "客服应用、嵌入的 Web SDK，或 Android 和 iOS SDK"],
-              ["商家成员", "代表店铺联系平台的店铺成员", "使用商家请求方会话的客服应用，或商家工作台中的“联系平台客服”"],
-              ["坐席", "租户中负责答复会话的员工", "客服应用中的坐席工作台"],
-              ["租户管理员", "租户的管理员", "工作台（员工、队列、班次、并发容量）以及本租户的运营控制台"],
-              ["平台运营人员", ["平台创建的顶级组织的管理员（或 ", c("IM_OPERATOR_TENANT"), " 所指定租户的管理员）"], "覆盖所有租户的运营控制台、平台总览和运行时设置"],
-            ] },
+          id: "introduction",
+          title: "简介",
+          intro: [
+            { type: "p", text: "7link 客服（Mercury）是面向电商平台和 SaaS 应用的多租户客服服务。它提供带坐席队列的在线聊天、带 SLA 跟踪的工单、知识库、邮件会话、移动端通知以及可选的语音通话。Go 服务以多个副本运行，后端依赖 MySQL 和 Redis。" },
+            { type: "p", text: "本帮助中心分为四部分：本概览、运行 IM 服务端、接入你的业务后端，以及各客户端。" },
+          ],
+          sections: [
+            {
+              id: "roles",
+              title: "角色",
+              blocks: [
+                { type: "table", head: ["角色", "是谁", "在哪里工作"], rows: [
+                  ["访客", "未登录的人", ["客服应用（", c("/"), "），前提是组织允许匿名聊天"]],
+                  ["已登录用户", "你的平台的用户，由你的后端引导到客服", "客服应用、Web SDK，或 Android 和 iOS SDK"],
+                  ["商家成员", "代表店铺联系平台的店铺成员", "客服应用，或商家工作台中的“联系平台客服”"],
+                  ["坐席", "组织中负责答复会话的员工", "坐席工作台（Web 或桌面版）"],
+                  ["组织管理员", "组织的管理员", "工作台（员工、队列、班次、并发容量）以及本组织的运营控制台"],
+                  ["平台运营人员", "运营方组织的管理员", "覆盖所有组织的运营控制台、平台总览和运行时设置"],
+                ] },
+              ],
+            },
+            {
+              id: "tenants",
+              title: "组织（租户）",
+              blocks: [
+                { type: "p", text: "每个会话、坐席、队列和设置都属于一个组织，也称为租户，以简短的 ID 区分，例如 shop-7。组织构成一棵层级不限的树：平台、商家、代理、物业管理处，或你命名的任何类型。" },
+                { type: "list", items: [
+                  [b("平台组织"), "：由平台自己的团队值守。用户和商家在这里咨询平台。"],
+                  [b("店铺组织"), "：每个商家一个。向店铺咨询的用户在这里与店铺自己的坐席沟通。"],
+                ] },
+                { type: "p", text: "你的后端签发的断言第一次提到某个组织时，该组织会自动创建。上级组织可以看到其直接下级的统计数据，但永远看不到它们的会话；停用上级组织会停止其下的全部组织。" },
+              ],
+            },
           ],
         },
         {
-          id: "tenants",
-          title: "租户",
-          blocks: [
-            { type: "p", text: "每个会话、坐席、队列和设置都属于一个租户，租户以简短的标识（slug）区分，例如 demo 或 shop-7。B2B2C 平台通常运行两类租户：" },
-            { type: "list", items: [
-              [b("平台租户"), "——由平台自己的团队值守。用户和商家在这里咨询平台。"],
-              [b("店铺（商家）客服租户"), "——每个商家一个。向店铺咨询的用户在这里与店铺自己的坐席沟通。"],
-            ] },
-            { type: "note", tone: "note", text: "组织构成一棵层级不限的树：平台、商家、代理、物业管理处，或你命名的任何类型。平台签发的断言第一次提到它们时自动创建；有上级的组织，其坐席可以在工作台中联系上级。" },
+          id: "how-it-works",
+          title: "工作原理",
+          intro: [
+            { type: "p", text: "参与的有三方：使用客户端的人（访客、用户或坐席）、你的业务后端，以及 IM 服务端。你的后端从不与 IM 共享密码或密钥：它用自己的私钥签发一个短时断言，IM 用你的公钥校验。" },
           ],
-        },
-      ],
-    },
-    {
-      id: "visitor",
-      title: "访客使用流程",
-      sections: [
-        {
-          id: "visitor-start",
-          title: "发起会话",
-          blocks: [
-            { type: "steps", items: [
-              ["打开客服应用。带有 ", c("?tenant=<slug>"), " 的链接会预填租户；否则请输入租户 ID。"],
-              "选择“以访客进入”。",
-              "输入主题并选择“新建会话”。会话会在队列中等待，直到有坐席接起。",
-            ] },
-            { type: "p", text: ["链接还可以通过 ", c("item_type"), "、", c("item_id"), "、", c("item_title"), "、", c("item_url"), " 和 ", c("item_price"), " 描述所咨询的商品。坐席会在访客面板中看到这些信息。"] },
-            { type: "code", sample: s.itemLink },
-            { type: "note", tone: "note", text: ["只有接受匿名请求的租户才提供访客入口。配置了 ", c("require_routed_requesters"), " 的租户不会签发访客会话。"] },
-          ],
-        },
-        {
-          id: "visitor-waiting",
-          title: "等待期间",
-          blocks: [
-            { type: "p", text: "消息上方的横幅会显示访客当前的排队情况：" },
-            { type: "list", items: [
-              "在队列中的位置和正在等待的人数；",
-              "预计等待时间，标注为“约”，等待较长时显示“预计超过 2 小时”；",
-              "无人接待时显示“暂无人工客服在线”；位置和人数仍会显示。",
-            ] },
-            { type: "p", text: ["机器人会发送一条欢迎消息，告知位置和预计等待时间。机器人消息带有 ", b("机器人"), " 标签，并以 ", c("[Auto-reply]"), " 开头（中文为 ", c("【自动回复】"), "，马来语为 ", c("[Balasan automatik]"), "）。"] },
-            { type: "p", text: "访客在等待期间发送消息时，机器人可能会推荐最多 3 篇与消息匹配的已发布知识库文章。访客可以在会话中打开推荐的文章。没有匹配内容时，机器人不会回复。" },
-          ],
-        },
-        {
-          id: "visitor-leave-message",
-          title: "留言",
-          blocks: [
-            { type: "p", text: "访客无需一直等待，可以随时通过“改为留言”链接留言。等待较久后（默认 15 分钟），机器人也会提示一次留言。" },
-            { type: "list", items: [
-              "邮箱或电话至少填写一项。姓名和备注为选填。",
-              "会话仍留在原队列中，坐席照常接起；留言的会话不会被作为已放弃关闭。",
-              "坐席会在访客面板中看到留言标记和联系方式。",
-            ] },
+          sections: [
+            {
+              id: "flow-customer",
+              title: "用户寻求帮助",
+              blocks: [
+                { type: "flow", label: "用户流程", steps: [
+                  { title: "登录", detail: "用户登录你的平台" },
+                  { title: "你的后端", detail: "签发断言并提交给 IM" },
+                  { title: "IM", detail: "按需创建组织、队列和人员；返回会话和一次性交接码" },
+                  { title: "客户端", detail: "用 #handoff=<code> 打开客服页面，或把会话交给 SDK" },
+                  { title: "队列", detail: "会话排队等待；机器人回复排队位置和预计等待时间" },
+                  { title: "坐席", detail: "在工作台中接起并实时回复" },
+                ] },
+              ],
+            },
+            {
+              id: "flow-agent",
+              title: "坐席开始工作",
+              blocks: [
+                { type: "flow", label: "坐席流程", steps: [
+                  { title: "登录", detail: "通过你的平台登录（无需 IM 密码），或使用 IM 账号" },
+                  { title: "工作台", detail: "开始接待" },
+                  { title: "分配", detail: "最早等待的会话分配给仍有剩余并发容量的在线坐席" },
+                  { title: "会话", detail: "回复、发送附件、通话、转接、创建工单" },
+                  { title: "结束", detail: "统计数据显示在控制台中" },
+                ] },
+              ],
+            },
+            {
+              id: "clients-matrix",
+              title: "各端一览",
+              blocks: [
+                { type: "table", head: ["客户端", "谁用", "怎么接入", "离线提醒"], rows: [
+                  ["客服页面（Web、H5）", "访客、用户、商家、坐席", ["打开服务地址；你的平台用 ", c("#handoff=<code>"), " 打开"], "—"],
+                  ["Web SDK", "用户、商家", ["在你自己的界面中使用 ", c("@sevenlink/support-sdk"), "（TypeScript）"], "—"],
+                  ["Android SDK", "用户、商家、坐席", "Kotlin 库（AAR）", "FCM"],
+                  ["iOS SDK", "用户、商家、坐席", ["Swift Package ", c("SevenLinkSupport")], "APNs、PushKit 来电"],
+                  ["桌面版", "坐席", "封装 Web 工作台的 Electron 应用（Windows、macOS、Linux）", "—"],
+                  ["你的后端", "—", "REST + 签名断言", "—"],
+                ] },
+              ],
+            },
           ],
         },
         {
-          id: "visitor-end",
-          title: "坐席接入与结束会话",
-          blocks: [
-            { type: "list", items: [
-              "坐席接起会话后，机器人会发送“人工客服已接入”，横幅随之消失。",
-              "访客或坐席都可以结束会话。",
-              "如果访客在等待期间离线，会话默认在 10 分钟后作为已放弃关闭，机器人会发送一条关闭说明。已注册移动推送设备的请求方不受此限制。",
-            ] },
+          id: "quick-start",
+          title: "快速开始",
+          intro: [
+            { type: "p", text: "大约十分钟即可在自己的电脑上试用本服务。需要 Go 1.26、Node.js 22 和一个空的 MySQL 8.4 数据库；Redis 为可选。" },
           ],
-        },
-      ],
-    },
-    {
-      id: "b2b2c",
-      title: "已登录用户与商家使用流程（B2B2C）",
-      intro: [
-        { type: "p", text: "已登录用户永远不会看到客服密码。你的平台后端通过请求方会话为他们担保身份。" },
-        { type: "flow", label: "请求方会话流程", steps: [
-          { title: "平台用户", detail: "登录你的平台" },
-          { title: "Spring Boot 后端", detail: "完成认证并校验目标租户的权限" },
-          { title: "POST platform/sessions", detail: "携带签名断言" },
-          { title: "令牌", detail: "有效期一小时" },
-          { title: "客户端", detail: "#requester=<token> 或 SDK" },
-          { title: "会话", detail: "位于店铺租户或平台租户中" },
-        ] },
-      ],
-      sections: [
-        {
-          id: "b2b2c-destinations",
-          title: "谁与谁沟通",
-          blocks: [
-            { type: "table", head: ["请求方", "目标", "会话请求体"], rows: [
-              ["用户咨询店铺", "店铺的客服租户", ["kind 为 ", c("customer"), "，subject = 用户的账号 ID"]],
-              ["用户咨询平台", "平台租户", ["kind 为 ", c("customer"), "，可选指定用户 ", c("queue_id")]],
-              ["商家成员咨询平台", "平台租户", ["kind 为 ", c("merchant"), "，subject = 成员 ID，", c("shop"), " = 店铺，需先确认该成员有权代表该店铺"]],
-              ["商家坐席咨询平台", "关联的平台租户", "工作台中的“联系平台客服”（无需后端调用）"],
-            ] },
-            { type: "p", text: "只要租户、kind、subject 和 shop 相同，身份就保持不变，因此会话历史也保持不变。" },
-          ],
-        },
-        {
-          id: "b2b2c-queues",
-          title: "队列绑定",
-          blocks: [
-            { type: "list", items: [
-              ["当你的后端选择了某个命名队列时，传入 ", c("queue_id"), "。Mercury 会校验该队列属于该租户，之后即使客户端未指定，该会话也会用这个队列创建新会话。"],
-              "使用该会话在其他队列中创建会话会返回 HTTP 403。",
-              ["在租户条目中设置 ", c("\"require_routed_requesters\": true"), " 后，", c("queue_id"), " 为必填，且该租户禁用访客会话。"],
-              "如果平台的用户咨询和商家咨询由不同人员处理，请为它们分别设置命名队列。",
-            ] },
-          ],
-        },
-        {
-          id: "b2b2c-context",
-          title: "已验证属性与商品上下文",
-          blocks: [
-            { type: "list", items: [
-              [c("display_name"), "（最多 160 个字符）告诉坐席请求方是谁。之后的会话如果不带该字段，会保留已存储的名称。"],
-              [c("attributes"), "：最多 12 条已验证信息，例如会员等级；每个标签最多 32 个字符，每个值最多 200 个字符。坐席会将其视为已验证信息。发送 attributes 会替换已存储的集合；不发送则保留。"],
-              ["所咨询的商品来自客服链接：", c("?item_type=&item_id=&item_title=&item_url=&item_price="), "。它由客户端上报，因此坐席看到的是未验证信息。"],
-            ] },
-          ],
-        },
-        {
-          id: "b2b2c-revoke",
-          title: "退出登录与吊销",
-          blocks: [
-            { type: "p", text: ["当用户退出登录、被停用，或成员失去店铺访问权限时，使用相同的 kind、subject 和 shop 调用 ", c("POST /v1/tenants/{slug}/requester-sessions/revoke"), "。它会使该身份所有未过期的令牌失效，并在所有副本上断开其实时连接。该调用是幂等的。"] },
-            { type: "p", text: "在一小时到期之前，客户端应向你的后端请求新的会话。" },
+          sections: [
+            {
+              id: "quick-run",
+              title: "运行",
+              blocks: [
+                { type: "code", sample: s.quickStart },
+                { type: "p", text: "服务端启动时会创建数据表，并在日志中打印一次性初始化码。" },
+              ],
+            },
+            {
+              id: "quick-first-chat",
+              title: "第一个会话",
+              blocks: [
+                { type: "steps", items: [
+                  ["在 Vite 打印的 Web 地址上打开 ", c("/console.html"), "，输入初始化码、你的组织和第一位管理员。"],
+                  "在一个窗口中打开客服应用，以该管理员身份登录，选择“开始接待”。",
+                  ["如果接入了平台，请在控制台的队列设置中开启“匿名访客”；未接入平台时任何人都可以聊天。"],
+                  ["在隐私窗口中打开 ", c("/?tenant=<你的组织 ID>"), "，以访客身份进入并发起会话。会话会出现在工作台中。"],
+                ] },
+                { type: "p", text: ["下一步：生产环境请参阅 ", a("启动服务端", "#server-start"), "，接入平台请参阅 ", a("接入原理", "#integration-principle"), "。"] },
+              ],
+            },
           ],
         },
       ],
     },
     {
-      id: "workbench",
-      title: "坐席工作台",
-      sections: [
+      id: "server",
+      title: "IM 服务端",
+      articles: [
         {
-          id: "workbench-start",
-          title: "登录并开始接待",
-          blocks: [
-            { type: "steps", items: [
-              "打开客服应用，通过员工登录（租户、用户名和密码）登录。",
-              "选择“开始接待”。工作台每 15 秒刷新一次你的在线状态；如果刷新停止（例如关闭了标签页），你的在线状态会在 45 秒后失效。",
-              "选择“暂停接待”，可以在处理完当前会话前不再接收新会话。",
-            ] },
-            { type: "p", text: "自动分配会把坐席所属队列中最早的符合条件的会话分配给仍有剩余并发容量的在线坐席。你也可以选择一个等待中的会话并“领取”。手动领取和转接同样遵守并发容量。" },
+          id: "server-start",
+          title: "启动服务端",
+          sections: [
+            {
+              id: "start-images",
+              title: "预构建镜像",
+              blocks: [
+                { type: "p", text: "每次发布都会提供 Linux amd64 和 arm64 的公开镜像。请在网关后运行两个或更多服务端副本。" },
+                { type: "table", head: ["镜像", "作用"], rows: [
+                  [[c("ghcr.io/7link-team/mercury-api")], "服务端：API、WebSocket、迁移和后台任务"],
+                  [[c("ghcr.io/7link-team/mercury-gateway")], ["带 Web 页面的 Nginx；把 ", c("/v1"), " 和 ", c("/connection"), " 转发到各副本"]],
+                ] },
+                { type: "code", sample: s.composeStart },
+              ],
+            },
+            {
+              id: "start-binary",
+              title: "从源码运行",
+              blocks: [
+                { type: "code", sample: s.runLocally },
+                { type: "p", text: ["不使用网关时，在 ", c("web"), " 目录运行 ", c("npm run build"), " 构建页面，并在与 ", c("/v1"), " 和 ", c("/connection"), " 相同的源上提供 ", c("web/dist"), "。"] },
+              ],
+            },
+            {
+              id: "admin-bootstrap",
+              title: "首位管理员",
+              blocks: [
+                { type: "p", text: "接入平台时，管理员来自平台：发送 role 为 admin 的员工断言即可。不接平台时：" },
+                { type: "steps", items: [
+                  ["打开 ", c("/console.html"), "。在还没有管理员时，它会提供一次性初始化表单。"],
+                  "输入服务器日志中的初始化码（每个副本打印的初始化码相同）、组织名称和 ID，以及管理员的用户名和密码。",
+                  "该组织成为运营方组织。管理员创建后，初始化码即失效。",
+                ] },
+                { type: "p", text: ["脚本化安装时，将 ", c("IM_BOOTSTRAP_PASSWORD"), " 设为至少 12 字节，并执行："] },
+                { type: "code", sample: s.bootstrapAdmin },
+              ],
+            },
+            {
+              id: "start-health",
+              title: "检查运行状态",
+              blocks: [
+                { type: "list", items: [
+                  [c("/livez"), "：进程正在运行。"],
+                  [c("/readyz"), "：MySQL 可以响应，否则返回 503。负载均衡器应使用这个接口。"],
+                  [c("/docs"), "：API 参考（可用 ", c("IM_API_DOCS=off"), " 关闭）。"],
+                ] },
+              ],
+            },
           ],
         },
         {
-          id: "workbench-conversation",
-          title: "处理会话",
-          blocks: [
-            { type: "list", items: [
-              "转接：把会话交给另一位坐席。在命名队列中，只有该队列的成员可以接收。",
-              "访客面板：IP 地址和大致位置、设备和渠道、语言和时区、所在页面和所咨询的商品、登录状态、已验证属性、在线状态和最后在线时间，以及留言中的联系方式。",
-              "附件最大 10 MiB，语音消息最长 60 秒。图片和 PDF 文件可预览；音频和视频可直接播放。",
-              "知识库：搜索已发布的文章，并插入到回复中。",
-              "工单：将会话转为工单，支持指派、优先级、内部备注和处理历史；已解决的工单可以重新打开。",
-              "处理完毕后结束会话。",
-            ] },
+          id: "server-config",
+          title: "配置",
+          intro: [
+            { type: "p", text: ["配置通过环境变量完成。只有数据库是必填的，其余都有默认值。标记为 ", b("运行时"), " 的设置也可以在控制台中修改而无需重启；控制台中的值优先于环境变量。"] },
+          ],
+          sections: [
+            {
+              id: "config-required",
+              title: "数据库",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_MYSQL_DSN")], "必填", ["MySQL 8.4 连接，例如 ", c("im:password@tcp(db.example:3306)/im")]],
+                  [[c("IM_MYSQL_TLS")], [c("verify")], ["连接其他主机上的数据库时使用 TLS 并校验其证书。", c("off"), " 允许明文连接，仅可在受信任的内网中使用。"]],
+                  [[c("IM_MYSQL_TLS_CA_FILE")], "系统根证书", "私有 CA 的 PEM 文件，例如 RDS 证书颁发机构"],
+                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "用于修改数据表的账号。设置后，IM_MYSQL_DSN 中的账号无需结构变更权限"],
+                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " 时只通过 ", c("7link-im migrate"), " 执行迁移"]],
+                ] },
+              ],
+            },
+            {
+              id: "config-recommended",
+              title: "推荐配置",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_REDIS_URL"), "、", c("IM_REDIS_PREFIX")], "无", ["跨副本的实时更新、在线状态和排队放弃判定（", c("redis://"), "、", c("rediss://"), "、", c("redis+cluster://"), "）"]],
+                  [[c("IM_PLATFORM_JWKS_URL")], "无", "你的平台公钥的 HTTPS 地址；设置后开启平台接入"],
+                  [[c("IM_S3_ENDPOINT"), "、", c("IM_S3_BUCKET"), "、", c("IM_S3_ACCESS_KEY"), "、", c("IM_S3_SECRET_KEY")], "无", ["附件和消息归档（", c("IM_S3_REGION"), "、", c("IM_S3_SESSION_TOKEN"), " 为可选）"]],
+                  [[c("IM_TRUSTED_PROXY_CIDRS")], "无", ["允许发送 ", c("X-Forwarded-For"), " 的代理。请列出所有网关和负载均衡器，否则所有客户端会共用同一个限流额度"]],
+                  [[c("IM_SETTINGS_KEY")], "无", "base64 编码的 32 字节；用于加密密钥类运行时设置"],
+                ] },
+              ],
+            },
+            {
+              id: "config-optional",
+              title: "可选配置",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "监听地址"],
+                  [[c("IM_OPERATOR_TENANT")], "初始化或平台组织", "其管理员为运营人员的组织"],
+                  [[c("IM_AGORA_APP_ID"), "、", c("IM_AGORA_APP_CERTIFICATE")], "无", "为所有组织启用语音通话"],
+                  [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、移动推送和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
+                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "已关闭会话移入归档前的天数，运行时"],
+                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "已关闭会话被删除前的月数；0 表示保留，运行时"],
+                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "访客 IP 地址被清除前的天数；0 表示保留，运行时"],
+                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " 时不记录访客 IP 地址，运行时"]],
+                  [[c("IM_GEOIP_DIR"), "、", c("IM_GEOIP_SOURCES"), "、", c("IM_GEOIP_DB")], "无", "访客的大致位置，运行时"],
+                  [[c("IM_QUEUE_ABANDON_MINUTES"), "、", c("IM_QUEUE_MESSAGE_MINUTES"), "、", c("IM_QUEUE_BOT")], "10、15、on", "队列默认值，运行时"],
+                  [[c("IM_REALTIME_*")], "见控制台", "按用户和地址的 WebSocket 限制，运行时"],
+                  [[c("IM_METRICS_ADDR")], "关闭", "内网地址上的 Prometheus 监听"],
+                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " 和 ", c("/openapi.json")]],
+                  [[c("IM_REQUESTER_CONFIG")], "无", ["旧的按租户密钥；见 ", a("旧的租户密钥", "#legacy-secrets")]],
+                ] },
+              ],
+            },
           ],
         },
         {
-          id: "workbench-more",
-          title: "报表与平台客服",
-          blocks: [
-            { type: "list", items: [
-              "报表：运营报表按队列统计指定日期范围内的人员配置和客服数据。",
-              "SLA：队列策略设置首次响应和解决目标、工作时间以及自动升级。",
-              "商家坐席：当商家租户关联到平台租户时，“联系平台客服”会在新窗口中以关联店铺的商家请求方身份打开一个一小时有效的平台会话。请允许客服站点弹出窗口。",
-            ] },
+          id: "server-deploy",
+          title: "部署与升级",
+          sections: [
+            {
+              id: "deploy-layout",
+              title: "生产部署结构",
+              blocks: [
+                { type: "code", sample: s.productionLayout },
+                { type: "list", items: [
+                  ["在入口处终止 HTTPS，并在同一源上转发 ", c("/v1"), " 和 ", c("/connection"), "，为 WebSocket 保留 ", c("Host"), " 和 ", c("Origin"), "。"],
+                  ["把入口和网关的地址段加入 ", c("IM_TRUSTED_PROXY_CIDRS"), "。"],
+                  "同一环境的所有副本使用相同的 Redis 前缀，不同环境使用不同的前缀。",
+                  ["网关会发送安全响应头（内容安全策略、禁止嵌入框架、禁止 MIME 嗅探）并隐藏版本号。容器以只读方式运行，不带额外权限。"],
+                ] },
+              ],
+            },
+            {
+              id: "deploy-database",
+              title: "数据库账号与 TLS",
+              blocks: [
+                { type: "list", items: [
+                  ["服务账号（", c("IM_MYSQL_DSN"), "）只授予数据读写权限，把可以修改数据表的账号放在 ", c("IM_MIGRATE_DSN"), " 中。迁移仍会在启动时自动执行。"],
+                  ["使用私有 CA 的 RDS 时，设置 ", c("IM_MYSQL_TLS_CA_FILE"), "，并使用证书中的主机名。使用 compose 时，加上 ", c("-f deploy/compose.rds-tls.yml"), "，并在宿主机上设置 ", c("IM_RDS_CA_FILE"), "。"],
+                ] },
+              ],
+            },
+            {
+              id: "deploy-upgrade",
+              title: "升级",
+              blocks: [
+                { type: "steps", items: [
+                  "备份 MySQL。",
+                  ["设置新的镜像版本并运行 ", c("docker compose -f deploy/compose.yml up --no-build -d --wait"), "。各副本在数据库锁下轮流执行迁移。"],
+                  "回滚时，请先恢复备份，再启动旧版本。",
+                ] },
+                { type: "code", sample: s.migrate },
+                { type: "note", tone: "warning", text: ["从本版本起，数据保留默认开启：已关闭的会话在 24 个月后删除，访客 IP 地址在 90 天后清除。如需全部保留，请在升级前设置 ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), "。"] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "server-security",
+          title: "安全与数据保留",
+          sections: [
+            {
+              id: "security-limits",
+              title: "限流与配额",
+              blocks: [
+                { type: "table", head: ["项目", "每分钟上限"], rows: [
+                  ["每个地址的访客会话", "30"],
+                  ["每个地址 / 每个账号的员工登录", "12 / 10"],
+                  ["匿名访客：每个会话的读 / 写", "240 / 120"],
+                  ["匿名访客：每个会话 / 每个地址的新建会话", "10 / 30"],
+                  ["匿名访客：每个会话的附件", "10"],
+                  ["每个地址、每个副本的 WebSocket 握手", "60（运行时）"],
+                ] },
+                { type: "p", text: "IPv6 地址按其 /64 网段计数。超出上限时，请求会收到 HTTP 429 和 Retry-After。" },
+              ],
+            },
+            {
+              id: "security-guests",
+              title: "匿名访客",
+              blocks: [
+                { type: "p", text: "接入平台后，用户通过平台登录后进入，因此所有组织默认关闭匿名聊天，直到组织管理员在控制台（队列设置）中开启“匿名访客”。关闭匿名聊天的组织会像不存在的组织一样响应。未接入平台时，匿名聊天始终开放。" },
+              ],
+            },
+            {
+              id: "security-retention",
+              title: "个人数据保留",
+              blocks: [
+                { type: "table", head: ["数据", "保留时长", "设置"], rows: [
+                  ["已关闭的会话及其消息和附件", "24 个月", [c("archive.retention_months")]],
+                  ["访客 IP 地址", "90 天", [c("archive.client_ip_days")]],
+                  ["限流计数器", "几分钟", "—"],
+                ] },
+                { type: "p", text: "保留任务每十分钟在一个副本上运行，未配置对象存储时也会运行。工单未解决的会话永远不会被删除。修改保留期前，请先确认符合你的数据保护义务（PDPA）。" },
+              ],
+            },
+            {
+              id: "security-tokens",
+              title: "会话与链接",
+              blocks: [
+                { type: "list", items: [
+                  "会话令牌是随机生成的，只以哈希形式存储，也从不放在链接中。页面通过一次性交接码打开，该码只能使用一次，且须在一分钟内使用。",
+                  "退出登录或吊销会在所有副本上结束此人的会话和实时连接。",
+                  "停用一个组织会结束其下的全部内容。",
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "monitoring",
+          title: "监控",
+          sections: [
+            {
+              id: "monitoring-setup",
+              title: "指标端点",
+              blocks: [
+                { type: "p", text: ["设置 ", c("IM_METRICS_ADDR"), " 后，会在独立的内部监听地址上通过 ", c("/metrics"), " 提供 Prometheus 指标。公网网关不会代理它；请直接抓取每个副本。"] },
+                { type: "p", text: [c("deploy/monitoring"), " 中包含 ", c("prometheus.yml"), "（抓取配置）、", c("alerts.yml"), "（附带 promtool 测试的告警规则）和 ", c("dashboard.json"), "（Grafana 看板）。"] },
+                { type: "code", sample: s.prometheus },
+              ],
+            },
+            {
+              id: "monitoring-metrics",
+              title: "指标",
+              blocks: [
+                { type: "table", head: ["指标", "类型", "标签", "含义"], rows: [
+                  [[c("http_server_requests_total")], "counter", "method, route, status", "按路由模式统计的 HTTP 请求数"],
+                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP 请求耗时"],
+                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "按操作统计的 API 请求耗时"],
+                  [[c("im_dependency_up")], "gauge", "dependency", "最近一次依赖探测是否成功"],
+                  [[c("im_realtime_outbox_pending")], "gauge", "—", "共享 outbox 的积压量（取各副本最大值）"],
+                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "outbox 中最早条目的存在时长"],
+                  [[c("im_websocket_connections")], "gauge", "—", "该副本上已认证的实时连接数"],
+                  [[c("im_websocket_limited_total")], "counter", "—", "因限制被拒绝的握手、连接和命令数"],
+                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["每个组织的连接数，仅在开启 ", c("metrics.tenant_labels"), " 时提供"]],
+                ] },
+                { type: "p", text: "5xx 错误率：" },
+                { type: "code", sample: s.errorRatio },
+              ],
+            },
+          ],
+        },
+        {
+          id: "troubleshooting",
+          title: "故障排查",
+          sections: [
+            {
+              id: "troubleshooting-common",
+              title: "常见问题",
+              blocks: [
+                { type: "table", head: ["现象", "原因与解决方法"], rows: [
+                  ["启动时因证书错误而退出", ["数据库位于其他主机，且无法校验其证书。请把 ", c("IM_MYSQL_TLS_CA_FILE"), " 设为对应的 CA，或在受信任的内网中设置 ", c("IM_MYSQL_TLS=off"), "。"]],
+                  ["启动时 “migrate database” 失败", ["该账号没有改表权限。请把 ", c("IM_MIGRATE_DSN"), " 设为有权限的账号。"]],
+                  [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
+                  ["“链接已过期或已被使用”", "一次性交接码已超过一分钟，或之前已被打开过。请从平台重新打开客服。"],
+                  ["访客访问某个组织时提示“未找到”", "接入平台后，组织管理员开启“匿名访客”之前，匿名聊天处于关闭状态。"],
+                  ["429 Too Many Requests", ["触发了限流。如果所有客户端同时被限流，说明代理地址不在 ", c("IM_TRUSTED_PROXY_CIDRS"), " 中。"]],
+                  ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。"]],
+                  [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],
+                  ["刚启动后趋势图为空", "每分钟采样一次；一两分钟后才会出现第一个数据点。"],
+                  ["点击“联系平台客服”没有反应", "浏览器拦截了新窗口。请允许客服站点弹出窗口。"],
+                ] },
+              ],
+            },
           ],
         },
       ],
     },
     {
-      id: "queue-experience",
-      title: "排队体验",
-      sections: [
+      id: "integration",
+      title: "业务后端接入",
+      articles: [
         {
-          id: "queue-states",
-          title: "会话状态",
-          blocks: [
-            { type: "table", head: ["状态", "含义"], rows: [
-              ["waiting", "未分配、未关闭、未留言"],
-              ["message", "未分配、未关闭，请求方已留言"],
-              ["assigned", "已由坐席接起"],
-              ["closed", ["已关闭，原因为 ", c("closed"), " 或 ", c("abandoned")]],
-            ] },
-            { type: "p", text: "只有等待中的会话才能留言；对已分配或已关闭的会话留言，或重复留言，会返回 409 “The conversation is not waiting”。" },
+          id: "integration-principle",
+          title: "接入原理",
+          intro: [
+            { type: "p", text: "你的后端为其用户担保身份，方式与单点登录（OpenID Connect）相同：用私钥签发一个短时断言，IM 用你的后端发布的公钥校验。不共享任何密钥，也不需要为店铺、队列或员工逐个配置。" },
+          ],
+          sections: [
+            {
+              id: "spring-prerequisites",
+              title: "准备",
+              blocks: [
+                { type: "list", items: [
+                  "一对 RSA 密钥（2048 位或以上），或 EC P-256、Ed25519 密钥，保存在密钥管理系统中。只有你的后端持有私钥。",
+                  ["后端提供一个公开的 HTTPS 地址，以 JWKS 格式发布公钥；在每个 IM 副本上把 ", c("IM_PLATFORM_JWKS_URL"), " 设为这个地址。IM 端只需要这一项配置。"],
+                  "组织 ID：文本形式的雪花 ID 可以直接用。店铺、代理和队列都不需要预先登记。",
+                ] },
+                { type: "code", sample: s.platformEnv, caption: "IM" },
+              ],
+            },
+            {
+              id: "integration-calls",
+              title: "后端发起的调用",
+              blocks: [
+                { type: "table", head: ["时机", "调用", "结果"], rows: [
+                  ["用户或商家打开客服", ["携带 ", c("requester"), " 断言调用 ", c("POST /v1/platform/sessions")], "一小时有效的会话和一次性交接码"],
+                  ["员工打开工作台", ["携带 ", c("staff"), " 断言调用 ", c("POST /v1/platform/sessions")], "八小时有效的会话和一次性交接码"],
+                  ["有人退出登录或失去访问权限", ["携带 ", c("revoke"), " 断言调用 ", c("POST /v1/platform/revocations")], "其会话和连接被结束"],
+                  ["店铺关闭或重新开放", ["携带 ", c("tenant"), " 断言调用 ", c("POST /v1/platform/tenants/state")], "其下全部内容停止或恢复；数据保留"],
+                ] },
+              ],
+            },
+            {
+              id: "operator",
+              title: "运营方组织",
+              blocks: [
+                { type: "p", text: ["断言中第一个以 ", c("type"), " ", c("platform"), " 声明的顶级组织成为运营方组织；其管理员可以在控制台中看到所有组织。只有一个组织拥有该角色。如需显式指定，请把 ", c("IM_OPERATOR_TENANT"), " 设为该组织的 ID。"] },
+              ],
+            },
           ],
         },
         {
-          id: "queue-calculations",
-          title: "数值的计算方式",
-          blocks: [
-            { type: "list", items: [
-              [b("位置"), "：1 + 同一租户和队列中按路由顺序更早创建的等待中和已留言会话数。"],
-              [b("等待人数"), "：该队列中等待中和已留言的会话数。"],
-              [b("处理时长"), "：该队列过去 24 小时内关闭的会话的（关闭时间 − 首次分配时间）平均值；样本少于 3 个时取 300 秒。"],
-              [b("预计等待时间"), "：ceil(位置 ÷ max(1, 接待中的坐席数)) × 处理时长，向上取整到分钟。接待中的坐席指已启用、在班次中、在线且属于该队列的坐席（默认队列则为任意坐席）。"],
-              "没有接待中的坐席时不提供预计时间，请求方会看到“暂无人工客服在线”。",
-            ] },
-            { type: "code", sample: s.queueStatus, caption: "GET /v1/conversations/{id}/queue" },
+          id: "assertion-reference",
+          title: "断言参考",
+          intro: [
+            { type: "p", text: ["每个断言都是用 RS256、ES256 或 EdDSA 签名的 JWT，并带有指明密钥的 ", c("kid"), " 头。通用声明：", c("aud"), " 为 ", c("7link-im"), "、", c("iat"), "、不晚于签发后 5 分钟的 ", c("exp"), "、8 到 128 个字符且唯一的 ", c("jti"), "（只被接受一次），以及 ", c("act"), "。"] },
+          ],
+          sections: [
+            {
+              id: "assertion-tenant",
+              title: "组织",
+              blocks: [
+                { type: "p", text: [c("tenant"), " 写明组织及其直到根节点的上级：", c("{id, name, type, parent}"), "。ID 最多 63 个小写字母、数字和连字符；", c("type"), " 是你自己的类型标签，例如 merchant、agency 或 platform。"] },
+              ],
+            },
+            {
+              id: "assertion-acts",
+              title: "各 act 的声明",
+              blocks: [
+                { type: "table", head: ["act", "声明", "效果"], rows: [
+                  [[c("requester")], [c("sub"), "（你的用户 ID）、", c("kind"), "（customer、resident 等）、", c("name"), "、", c("org"), "（商家成员所代表的店铺）、", c("queue"), "（名称）、", c("attributes"), "（最多 12 条已验证信息）"], "请求方会话，1 小时"],
+                  [[c("staff")], [c("sub"), "、", c("name"), "、", c("role"), "（agent 或 admin）、", c("position"), "（职位标签）、", c("queues"), "（名称）"], "员工会话，8 小时；账号、队列和成员关系随之生成"],
+                  [[c("revoke")], [c("target"), "（requester 或 staff）、", c("sub"), "、", c("org")], "结束会话和连接"],
+                  [[c("tenant")], [c("disabled"), "（true 或 false）"], "关闭或重新开放该组织及其下的全部组织"],
+                ] },
+                { type: "p", text: "被 IM 管理员停用的员工，即使你的平台再次为其登录，也保持停用；被你的平台撤销的员工，会在下一次员工断言时重新启用。" },
+              ],
+            },
+            {
+              id: "spring-errors",
+              title: "错误与重试",
+              blocks: [
+                { type: "table", head: ["状态码", "含义", "处理"], rows: [
+                  ["400", "声明无效：ID、标签或名称超出范围，队列太多，或上级链成环", "修正声明，不要重试"],
+                  ["401", "签名错误、未知密钥、受众错误、已过期，或 jti 已用过", "检查时钟和密钥 ID，重新签发断言"],
+                  ["403", "该组织或其上级已停用，或该员工已被 IM 管理员停用", "恢复之前不要重试"],
+                  ["503", "IM 取不到你的 JWKS，且没有缓存的公钥", "退避重试，检查 JWKS 地址是否可达"],
+                ] },
+                { type: "p", text: "同一个人重复开会话是安全的：身份和历史记录保持不变。" },
+              ],
+            },
+            {
+              id: "spring-rotation",
+              title: "密钥轮换",
+              blocks: [
+                { type: "steps", items: [
+                  ["生成新密钥和新的 ", c("kid"), "，在 JWKS 中同时发布新旧两把公钥。"],
+                  ["改用新密钥签名。IM 遇到未知 ", c("kid"), " 会重新获取 JWKS。"],
+                  "5 分钟后旧密钥签的断言都已失效，从 JWKS 中删除旧公钥。",
+                ] },
+                { type: "p", text: "JWKS 地址无法访问时，IM 最多继续使用缓存的公钥一小时。" },
+              ],
+            },
           ],
         },
         {
-          id: "queue-bot",
-          title: "机器人规则",
-          blocks: [
-            { type: "list", items: [
-              "机器人不使用外部语言模型。它会发送欢迎消息、文章推荐、坐席接入提示、留言提示和已放弃说明。",
-              "每个会话最多 10 条机器人消息，每 30 秒最多 1 条推荐回复。",
-              "推荐最多列出 3 篇已发布文章的标题。少于 2 个字符的消息不会触发搜索。",
-            ] },
+          id: "spring-boot",
+          title: "Spring Boot 示例",
+          intro: [
+            { type: "p", text: ["完整的 Spring Boot 3（Java 17+）接入示例。完整接口约定见 ", a("API 参考", "/docs"), "。"] },
+          ],
+          sections: [
+            {
+              id: "spring-config",
+              title: "配置与密钥",
+              blocks: [
+                { type: "p", text: ["下面的依赖带来 Nimbus JOSE + JWT，Spring Security 的 OAuth2 也用它。", c("SupportKeys"), " 加载私钥并发布公钥。"] },
+                { type: "code", sample: s.pomDependency, caption: "pom.xml" },
+                { type: "code", sample: s.applicationYml, caption: "application.yml" },
+                { type: "code", sample: s.supportProperties },
+                { type: "code", sample: s.supportKeys },
+              ],
+            },
+            {
+              id: "spring-client",
+              title: "断言客户端",
+              blocks: [
+                { type: "code", sample: s.supportModels },
+                { type: "code", sample: s.supportClient },
+              ],
+            },
+            {
+              id: "spring-endpoint",
+              title: "会话接口",
+              blocks: [
+                { type: "steps", items: [
+                  "用 Spring Security 认证当前用户。",
+                  "确定组织：店铺，或平台本身，并带上它的上级链。",
+                  ["商家成员向平台咨询时，先检查其代表该店铺的权限，再把店铺放在 ", c("org"), " 中发送。"],
+                  ["店铺员工发送员工断言，带名称、", c("role"), "、", c("position"), " 和 ", c("queues"), "。"],
+                  "把一次性交接码和客服地址返回给浏览器；会话令牌保留在服务端，或交给 SDK。",
+                ] },
+                { type: "code", sample: s.supportController },
+              ],
+            },
+            {
+              id: "spring-logout",
+              title: "退出时撤销",
+              blocks: [
+                { type: "code", sample: s.logoutHandler },
+              ],
+            },
+            {
+              id: "spring-curl",
+              title: "curl 示例",
+              blocks: [
+                { type: "code", sample: s.curlOpen },
+                { type: "code", sample: s.sessionResponse, caption: "响应" },
+              ],
+            },
           ],
         },
         {
-          id: "queue-settings",
-          title: "设置",
-          blocks: [
-            { type: "table", head: ["运行时设置", "默认值", "含义"], rows: [
-              [[c("queue.abandon_minutes")], "10", "请求方离线达到该时长后关闭等待中的会话（0–1440）"],
-              [[c("queue.message_minutes")], "15", "等待达到该时长后提示留言（0–1440）"],
-              [[c("queue.bot")], "true", "开启或关闭机器人"],
-            ] },
-            { type: "p", text: ["平台运营人员在控制台的运行时设置中修改默认值。租户管理员可在控制台的队列设置页面按队列（包括默认队列）覆盖这些值，并可设置最多 500 个字符的欢迎语。将时长设为 ", b("0"), " 即关闭对应功能。修改会在 30 秒内生效。"] },
-            { type: "code", sample: s.queuePolicy },
-            { type: "note", tone: "warning", text: "已放弃判定依赖实时在线状态（Redis）。没有 Redis 时，该任务不会运行，控制台也不会显示已放弃数据。" },
-          ],
-        },
-      ],
-    },
-    {
-      id: "administration",
-      title: "管理",
-      sections: [
-        {
-          id: "admin-bootstrap",
-          title: "首位管理员",
-          blocks: [
-            { type: "p", text: ["接入平台时，管理员来自平台：发送 role 为 admin 的员工断言即可。不接平台时，首次启动后打开控制台，会出现一次性表单，用来创建组织和第一位管理员，需要填写服务器日志里的初始化码。脚本化安装可将 ", c("IM_BOOTSTRAP_PASSWORD"), " 设为至少 12 字节的初始密码，并执行下面的命令。"] },
-            { type: "code", sample: s.bootstrapAdmin },
-          ],
-        },
-        {
-          id: "admin-staff",
-          title: "员工账号",
-          blocks: [
-            { type: "steps", items: [
-              "在员工管理中输入要邀请的用户名，然后选择生成邀请。",
-              "把一次性邀请码交给新坐席。邀请码有效期为 24 小时。",
-              "坐席选择接受邀请，输入邀请码并设置密码，然后登录。",
-            ] },
-            { type: "p", text: "停用会移除员工的访问权限并吊销其登录会话；其已打开的实时连接会在所有副本上关闭。" },
+          id: "open-support",
+          title: "打开客服与退出登录",
+          sections: [
+            {
+              id: "spring-client-side",
+              title: "打开客服页面",
+              blocks: [
+                { type: "p", text: ["会话响应中带有 ", c("handoff.code"), "。用 ", c("#handoff=<code>"), " 打开客服页面：该码只能使用一次，且须在一分钟内使用，页面会用它换取自己的会话。员工用同样的方式打开工作台，管理员则打开 ", c("/console.html#handoff=<code>"), "。"] },
+                { type: "code", sample: s.frontendOpen },
+                { type: "note", tone: "warning", text: ["不再接受带会话令牌的链接（", c("#requester="), "、", c("#staff="), "）。链接中的令牌可能被从浏览器历史中再次使用，或被发给他人，使其进入错误的会话。"] },
+              ],
+            },
+            {
+              id: "open-sdk",
+              title: "或使用 SDK",
+              blocks: [
+                { type: "p", text: ["应用和你自己的 Web 界面则把会话令牌交给 SDK；见 ", a("Web SDK", "#web-sdk"), "、", a("Android", "#android"), " 和 ", a("iOS", "#ios"), "。在一小时到期之前，客户端应向你的后端请求新的会话。"] },
+              ],
+            },
+            {
+              id: "b2b2c-revoke",
+              title: "退出登录与吊销",
+              blocks: [
+                { type: "p", text: "当用户退出登录、被停用，或成员失去店铺访问权限时，使用相同的 subject 和店铺提交 revoke 断言。它会结束该身份的所有会话，并在所有副本上断开其连接。该调用是幂等的。" },
+              ],
+            },
           ],
         },
         {
-          id: "admin-queues",
-          title: "队列、班次与并发容量",
-          blocks: [
-            { type: "list", items: [
-              "管理队列：创建命名队列，添加或移除坐席。命名队列仅允许成员领取和接收转接；默认队列对所有已启用的坐席开放。移除坐席前，请先解决或转接其在该队列中的进行中会话。",
-              "每个队列可以设置 SLA 目标（首次响应和解决时间，单位为分钟；0 表示关闭），以及对超时会话和工单的自动升级。",
-              "员工排班：按 UTC 设置每周班次。开启“按班次自动派单”后，只会分配给在班次中的坐席。",
-              "并发容量：每位坐席的最大进行中会话数。自动分配、领取和转接都遵守该上限。",
-            ] },
-          ],
-        },
-      ],
-    },
-    {
-      id: "console",
-      title: "运营控制台",
-      intro: [
-        { type: "p", text: ["位于 ", a("console.html", "./console.html"), " 的控制台展示实时状态和滚动 24 小时数据。按日期范围的报表仍在工作台中。"] },
-      ],
-      sections: [
-        {
-          id: "console-access",
-          title: "权限范围",
-          blocks: [
-            { type: "table", head: ["角色", "访问权限"], rows: [
-              ["租户管理员", "本租户的实时看板和队列设置"],
-              [["平台运营人员（顶级组织或 ", c("IM_OPERATOR_TENANT"), " 的管理员）"], "任一租户或全部租户、平台总览、运行时设置和变更历史"],
-              ["其他员工和请求方", "无权访问"],
-            ] },
-          ],
-        },
-        {
-          id: "console-live",
-          title: "实时看板",
-          blocks: [
-            { type: "list", items: [
-              "实时数据带：等待中（含最长等待时间）、进行中、接待中的坐席、在线用户，以及每秒消息数和 60 分钟迷你趋势图。",
-              "各队列的会话数、等待和处理时长、过去 24 小时数据（新建、关闭、平均时长、首次响应、超时、已放弃和留言）、坐席及其负载，以及按角色划分的在线用户。",
-              "页面可见时每 5 秒轮询一次。",
-            ] },
-            { type: "p", text: "告警根据实时数据得出：" },
-            { type: "table", head: ["告警", "级别", "规则"], rows: [
-              ["无坐席接待", "严重", "有等待中的会话但没有坐席在接待"],
-              ["等待过长", "警告", "最长等待时间超过 5 分钟"],
-              ["首次响应超时", "警告", "过去 24 小时内出现任何超时"],
-              ["负载过高", "警告", "进行中会话达到并发容量的 90% 或以上"],
-              ["放弃率", "警告", "已放弃会话占 24 小时内关闭会话的 20% 或以上"],
-              ["实时", "警告", "实时服务不可用或统计不完整"],
-            ] },
-            { type: "p", text: "趋势图展示 1 小时、6 小时或 24 小时内的等待中、进行中、在线用户、坐席和消息数。图中的空缺表示该分钟未采样（例如当时没有副本在运行），而不是零。" },
+          id: "orgs-queues-context",
+          title: "组织、队列与上下文",
+          sections: [
+            {
+              id: "b2b2c-destinations",
+              title: "谁与谁沟通",
+              blocks: [
+                { type: "table", head: ["请求方", "断言中的组织", "声明"], rows: [
+                  ["用户咨询店铺", "该店铺", [c("kind"), " 为 customer，", c("sub"), " = 用户的账号 ID"]],
+                  ["用户咨询平台", "平台", [c("kind"), " 为 customer，可选 ", c("queue")]],
+                  ["商家成员咨询平台", "平台", [c("sub"), " = 成员 ID，", c("org"), " = 店铺，需先确认该成员有权代表该店铺"]],
+                  ["商家坐席咨询平台", "—", "工作台中的“联系平台客服”；无需后端调用"],
+                ] },
+                { type: "p", text: "只要组织、subject 和店铺相同，身份就保持不变，因此会话历史也保持不变。" },
+              ],
+            },
+            {
+              id: "b2b2c-queues",
+              title: "队列",
+              blocks: [
+                { type: "list", items: [
+                  [c("queue"), " 指定一个队列，例如“售后”；首次使用时自动创建，该会话之后用它创建新会话。"],
+                  ["员工断言中的 ", c("queues"), " 设置此人的队列成员关系；命名队列仅允许成员领取和接收转接。"],
+                  "如果用户咨询和商家咨询由不同人员处理，请为它们分别设置队列。",
+                ] },
+              ],
+            },
+            {
+              id: "b2b2c-context",
+              title: "已验证属性与商品上下文",
+              blocks: [
+                { type: "list", items: [
+                  [c("name"), " 告诉坐席请求方是谁；", c("attributes"), " 携带最多 12 条已验证信息，例如会员等级（标签最多 32 个字符，值最多 200 个字符）。坐席会将其视为已验证信息。"],
+                  ["所咨询的商品来自客服链接：", c("?item_type=&item_id=&item_title=&item_url=&item_price="), "。它由客户端上报，因此坐席看到的是未验证信息。"],
+                ] },
+                { type: "code", sample: s.itemLink },
+              ],
+            },
           ],
         },
         {
-          id: "console-overview",
-          title: "平台总览",
-          blocks: [
-            { type: "p", text: "运营人员可以看到跨租户的汇总、最多 100 个可按标识筛选的租户、各副本及其连接数、依赖探测、outbox 以及 GeoIP 数据源。其告警如下：" },
-            { type: "table", head: ["告警", "级别", "规则"], rows: [
-              ["依赖异常", "严重", "某个依赖探测失败"],
-              ["无人值守的租户", "警告", "有访客等待但没有坐席连接的租户"],
-              ["实时", "警告", "跨副本统计失败"],
-              ["Outbox", "警告", "最早的实时投递已超过 60 秒"],
-              ["GeoIP", "提示", "某个 GeoIP 数据源未加载"],
-            ] },
+          id: "channels",
+          title: "邮件、推送与通话",
+          sections: [
+            {
+              id: "channels-email",
+              title: "邮件",
+              blocks: [
+                { type: "p", text: ["将 ", c("IM_MAIL_CONFIG"), " 设置为 JSON 邮箱数组文件的路径。每个邮箱包含 ", c("id"), "、", c("tenant"), "、可选的 ", c("queue_id"), " 以及至少 32 字节的 ", c("token"), "。"] },
+                { type: "list", items: [
+                  ["收信：受信任的邮件网关携带 ", c("X-IM-Mail-Token"), " 请求头，将邮件投递到 ", c("/v1/mail/inbound/{mailbox}"), "。"],
+                  ["发信：邮箱的 ", c("outbound"), " 对象（", c("url"), "、", c("token"), "、", c("message_id_domain"), "）将坐席回复发送到网关。"],
+                ] },
+                { type: "code", sample: s.mailConfig },
+              ],
+            },
+            {
+              id: "channels-push",
+              title: "移动端通知",
+              blocks: [
+                { type: "p", text: ["将 ", c("IM_PUSH_CONFIG"), " 设置为推送服务配置。APNs 使用 ", c("key_file"), "、", c("key_id"), "、", c("team_id"), "、", c("topic"), " 和 ", c("sandbox"), "；如需后台来电，请开启 ", c("pushkit"), "。FCM 使用 ", c("credentials_file"), " 和 ", c("project_id"), "。"] },
+                { type: "code", sample: s.pushConfig },
+              ],
+            },
+            {
+              id: "channels-calls",
+              title: "语音通话",
+              blocks: [
+                { type: "p", text: ["设置 ", c("IM_AGORA_APP_ID"), " 和 ", c("IM_AGORA_APP_CERTIFICATE"), " 即可为所有组织启用语音。需要多个服务商或版本时，改为设置 ", c("IM_RTC_CONFIG"), "，所有副本使用同一份文件。"] },
+                { type: "code", sample: s.rtcConfig },
+                { type: "p", text: "来电最多振铃 45 秒，通话最长可持续两小时，加入凭证最长有效两分钟。" },
+              ],
+            },
           ],
         },
         {
-          id: "console-settings",
-          title: "运行时设置与变更历史",
-          blocks: [
-            { type: "list", items: [
-              "运营人员无需重启即可修改实时连接限制、访客 IP 采集、GeoIP 下载、按租户的指标标签以及队列默认值。每个副本会在 5 秒内应用变更。",
-              "保存和重置需要填写原因（1–200 个字符）。每一行都显示其来源：控制台、环境变量或默认值。",
-              "基于旧版本的保存会被以 409 拒绝，并重新加载该行，因此两位运营人员不会互相覆盖。",
-              ["密钥类设置仅可写入，且需要 ", c("IM_SETTINGS_KEY"), "（32 字节，base64）。"],
-              "变更历史列出每次变更的旧值和新值（密钥已遮盖）、原因、操作人和时间。",
-            ] },
-          ],
-        },
-        {
-          id: "console-storage",
-          title: "消息存储与保留期",
-          blocks: [
-            { type: "p", text: "近期会话的消息存放在数据库中。关闭较久的会话会自动移入对象存储（附件存储桶），每个会话一个压缩文件，因此无论平台运行多久，数据库体积都保持稳定。坐席和访客无感知：历史记录、搜索结果和附件下载都会透明地读取归档。" },
-            { type: "table", head: ["运行时设置", "默认值", "含义"], rows: [
-              [[c("archive.hot_days")], "90", "会话关闭多少天后移入归档（7–3650）"],
-              [[c("archive.retention_months")], "0", "会话关闭多少个月后彻底删除会话、消息、附件和归档；0 表示永久保留（0–600）"],
-            ] },
-            { type: "list", items: [
-              "归档每分钟在一个副本上运行，从最早的会话开始。先写入副本、读回并校验，校验通过后才删除数据库中的行。",
-              "推送过期且通话结束后，会话才会归档。工单未解决的会话永远不会被删除。",
-              "搜索覆盖全部会话标题，以及热数据期内的消息正文。超过 3 秒的搜索只返回标题匹配的结果，并会提示。",
-              ["归档需要对象存储（", c("IM_S3_ENDPOINT"), "）。未配置时，所有消息都保留在数据库中。"],
-            ] },
-            { type: "note", tone: "warning", text: "超过保留期的删除无法撤销。设置前请先与各租户确认其数据保护要求。" },
-          ],
-        },
-      ],
-    },
-    {
-      id: "spring-boot",
-      title: "Spring Boot 接入指南",
-      intro: [
-        { type: "p", text: ["本指南把 Spring Boot 3 后端（Java 17+）接入 Mercury。后端每次调用都用自己的私钥签一个短时断言，Mercury 用你的公钥验证。商家、队列、员工都不需要逐个登记：断言第一次提到它们时自动创建。完整接口见 ", a("API 参考", "/docs"), "。"] },
-      ],
-      sections: [
-        {
-          id: "spring-prerequisites",
-          title: "准备",
-          blocks: [
-            { type: "list", items: [
-              "一对 RSA 密钥（2048 位或以上），保存在密钥管理系统中。只有你的后端持有私钥。",
-              ["后端提供一个公开地址，以 JWKS 格式发布公钥；在每个 Mercury 副本上把 ", c("IM_PLATFORM_JWKS_URL"), " 设为这个地址。服务端只需要这一项。"],
-              "组织 ID：文本形式的雪花 ID 可以直接用。商家、代理、物业管理处和队列都不需要预先登记。",
-            ] },
-            { type: "code", sample: s.platformEnv, caption: "Mercury" },
-          ],
-        },
-        {
-          id: "spring-config",
-          title: "配置与密钥",
-          blocks: [
-            { type: "p", text: ["下面的依赖带来 Nimbus JOSE + JWT，Spring Security 的 OAuth2 也用它。", c("SupportKeys"), " 加载私钥并发布公钥。"] },
-            { type: "code", sample: s.pomDependency, caption: "pom.xml" },
-            { type: "code", sample: s.applicationYml, caption: "application.yml" },
-            { type: "code", sample: s.supportProperties },
-            { type: "code", sample: s.supportKeys },
-          ],
-        },
-        {
-          id: "spring-client",
-          title: "断言客户端",
-          blocks: [
-            { type: "p", text: ["每次调用都签一个新断言：", c("aud"), " 为 ", c("7link-im"), "，有效期不超过 5 分钟，", c("jti"), " 唯一且只被接受一次。", c("tenant"), " 写明组织及其上级，层级不限；", c("type"), " 是你自己的类型标签。"] },
-            { type: "code", sample: s.supportModels },
-            { type: "code", sample: s.supportClient },
-          ],
-        },
-        {
-          id: "spring-endpoint",
-          title: "会话接口",
-          blocks: [
-            { type: "steps", items: [
-              "用 Spring Security 认证当前用户。",
-              "确定组织：商家，或平台本身，并带上它的上级链。",
-              ["商家成员向平台咨询时，先检查其代表该商家的权限，再把商家放在 ", c("org"), " 中发送。"],
-              ["商家员工发送员工断言，带名称、", c("role"), "（", c("agent"), " 或 ", c("admin"), "）、", c("position"), " 和 ", c("queues"), "。账号、队列和成员关系随之生成。"],
-              "只返回令牌、过期时间和客服地址。",
-            ] },
-            { type: "code", sample: s.supportController },
-          ],
-        },
-        {
-          id: "spring-logout",
-          title: "退出时撤销",
-          blocks: [
-            { type: "code", sample: s.logoutHandler },
-            { type: "note", tone: "note", text: ["", c("revoke"), " 断言带 ", c("target"), "（", c("requester"), " 或 ", c("staff"), "）、", c("sub"), "，商家成员代表商家时再带 ", c("org"), "。它会结束所有副本上的会话和连接。被撤销的员工保持停用，直到下一次 ", c("staff"), " 断言。商家退出时，发送 ", c("disabled"), " 为 true 的 ", c("tenant"), " 断言；它下面的组织一并停止，数据保留。"] },
-          ],
-        },
-        {
-          id: "spring-errors",
-          title: "错误与重试",
-          blocks: [
-            { type: "table", head: ["状态码", "含义", "处理"], rows: [
-              ["400", "声明无效：ID、标签或名称超出范围，队列太多，或上级链成环", "修正声明，不要重试"],
-              ["401", "签名错误、未知密钥、受众错误、已过期，或 jti 已用过", "检查时钟和密钥 ID，重新签发断言"],
-              ["403", "该组织或其上级已停用", "恢复之前不要重试"],
-              ["503", "Mercury 取不到你的 JWKS，且没有缓存的公钥", "退避重试，检查 JWKS 地址是否可达"],
-              ["5xx", "服务不可用", "最多重试 3 次，每次签发新断言"],
-            ] },
-            { type: "p", text: "同一个人重复开会话是安全的：身份和历史记录保持不变。" },
-          ],
-        },
-        {
-          id: "spring-rotation",
-          title: "密钥轮换",
-          blocks: [
-            { type: "p", text: "轮换不需要重启任何一方。" },
-            { type: "steps", items: [
-              ["生成新密钥和新的 ", c("kid"), "，在 JWKS 中同时发布新旧两把公钥。"],
-              ["改用新密钥签名。Mercury 遇到未知 ", c("kid"), " 会重新获取 JWKS。"],
-              "5 分钟后旧密钥签的断言都已失效，从 JWKS 中删除旧公钥。",
-            ] },
-          ],
-        },
-        {
-          id: "spring-client-side",
-          title: "从客户端打开客服",
-          blocks: [
-            { type: "p", text: ["最简单的方式是把令牌放在地址的片段里打开客服页面。片段不会发给服务器，页面会把它从地址栏移除。员工用 ", c("#staff="), " 打开工作台，管理员用 ", c("/console.html#staff="), " 打开控制台。"] },
-            { type: "code", sample: s.frontendOpen },
-            { type: "p", text: ["也可以嵌入 Web SDK 自行驱动会话。请通过网关在客服域名下提供 ", c("/v1"), " 和 ", c("/connection"), "。"] },
-            { type: "code", sample: s.sdkOpen },
-            { type: "p", text: "Android 和 iOS 客户端把会话传给 SDK 的认证方法，或用 resumeRequester 校验令牌。" },
-          ],
-        },
-        {
-          id: "spring-curl",
-          title: "curl 示例",
-          blocks: [
-            { type: "code", sample: s.curlOpen },
-            { type: "code", sample: s.sessionResponse, caption: "响应" },
-          ],
-        },
-        {
-          id: "spring-legacy",
+          id: "legacy-secrets",
           title: "旧的租户密钥",
-          blocks: [
-            { type: "p", text: ["使用 ", c("IM_REQUESTER_CONFIG"), " 和 ", c("POST /v1/tenants/{slug}/requester-sessions"), " 的部署继续可用，两种方式可以服务同一个租户。新的接入请使用断言：没有逐个商家的密钥、文件或重启。"] },
+          sections: [
+            {
+              id: "spring-legacy",
+              title: "兼容性",
+              blocks: [
+                { type: "p", text: ["使用 ", c("IM_REQUESTER_CONFIG"), " 和 ", c("POST /v1/tenants/{slug}/requester-sessions"), " 的部署继续可用，两种方式可以服务同一个组织。新的接入请使用断言：没有逐个店铺的密钥、文件或重启。"] },
+                { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
+                { type: "code", sample: s.sessionRequest, caption: "POST /v1/tenants/{slug}/requester-sessions" },
+              ],
+            },
           ],
         },
       ],
     },
     {
       id: "clients",
-      title: "各端接入",
-      intro: [
-        { type: "p", text: "所有客户端都用同一个服务地址和同一套令牌。访客令牌由你的后端换取（见 Spring Boot 接入指南），匿名访客用租户标识直接开启。各端只负责界面，消息、排队、机器人、通话信令和附件规则都在服务端统一执行。" },
-      ],
-      sections: [
+      title: "客户端",
+      articles: [
         {
-          id: "clients-matrix",
-          title: "各端一览",
-          blocks: [
-            { type: "table", head: ["端", "谁用", "怎么接入", "实时", "离线提醒"], rows: [
-              ["Web 工作台", "坐席、管理员", ["浏览器打开服务地址，账号登录"], "WebSocket（JSON）", "—"],
-              ["Web / H5 访客页", "顾客、商家", ["打开 ", c("support_url#requester=令牌"), "，无需开发"], "WebSocket（JSON）", "—"],
-              ["自研 Web / H5 界面", "顾客、商家", [c("@sevenlink/support-sdk"), "（TypeScript）"], "WebSocket（JSON）", "—"],
-              ["Android", "顾客、商家、坐席", ["Kotlin SDK（AAR）"], "WebSocket（Protobuf）", "FCM"],
-              ["iOS", "顾客、商家、坐席", ["Swift Package ", c("SevenLinkSupport")], "WebSocket（Protobuf）", "APNs、PushKit 来电"],
-              ["桌面（Windows、macOS、Linux）", "坐席", ["Electron 外壳加载 Web 工作台"], "同 Web", "—"],
-              ["你的后端", "—", ["REST + 签名断言，见 Spring Boot 接入指南"], "—", "—"],
-            ] },
+          id: "web-sdk",
+          title: "Web SDK",
+          intro: [
+            { type: "p", text: "在网页或 H5 应用中构建你自己的聊天界面。SDK 使用 TypeScript 编写，除浏览器外没有其他依赖。" },
+          ],
+          sections: [
+            {
+              id: "clients-web",
+              title: "安装",
+              blocks: [
+                { type: "code", sample: s.webInstall },
+                { type: "p", text: ["请在客服域名下提供 ", c("/v1"), " 和 ", c("/connection"), "；SDK 以该源作为基础地址。"] },
+              ],
+            },
+            {
+              id: "web-init",
+              title: "初始化",
+              blocks: [
+                { type: "p", text: ["向你的后端请求会话（见 ", a("Spring Boot 示例", "#spring-boot"), "），然后用令牌创建客户端。在组织允许的情况下，匿名访客改为调用 ", c("openGuest(organization)"), "。"] },
+                { type: "code", sample: s.sdkOpen },
+              ],
+            },
+            {
+              id: "clients-rules",
+              title: "正确使用",
+              blocks: [
+                { type: "list", items: [
+                  ["实时通道只推送同步信号，不推送内容。收到信号、连接成功或重连后，从最后显示的序号拉取 ", c("history(id, after)"), "，并按序号去重。"],
+                  "创建会话、发消息和上传都带请求键（UUID）。重试必须复用同一个键，服务端保证只写一次。",
+                  "请求方会话有效期 1 小时。过期前向你的后端请求新的会话；历史记录保持不变。",
+                  ["显示新消息后调用 ", c("markRead(id, sequence)"), "，坐席会看到“已读”。"],
+                  "附件不超过 10 MiB；语音支持 WebM、Ogg、MP4、MP3、WAV 或 AAC。",
+                  ["页面隐藏时停止监听；页面恢复时重新监听并补拉。", c("pageContext()"), " 会为坐席上报页面、语言和时区。"],
+                ] },
+              ],
+            },
           ],
         },
         {
-          id: "clients-rules",
-          title: "各端共同的规则",
-          blocks: [
-            { type: "list", items: [
-              ["实时通道只推 ", c("{\"type\":\"sync\"}"), " 信号，不推内容。收到信号、连接成功或重连后，用最后处理的序号拉取 ", c("history(after = 序号)"), "，按序号去重。"],
-              "创建会话、发消息、传附件都带请求键（UUID）。网络重试必须复用同一个键，服务端保证只写一次。",
-              ["访客令牌有效期 1 小时。过期前由你的后端重新换取；同一租户 + kind + subject + shop 得到同一访客和全部历史。"],
-              "处理完新消息后上报已读序号，对方会看到“已读”。",
-              "附件单个不超过 10 MiB；语音支持 WebM、Ogg、MP4、MP3、WAV、AAC。",
-              "应用进入后台时关闭实时监听，回到前台重新监听并补拉；推送只负责唤醒提醒。",
-            ] },
+          id: "android",
+          title: "Android SDK",
+          sections: [
+            {
+              id: "clients-android",
+              title: "接入",
+              blocks: [
+                { type: "list", items: [
+                  ["要求 JDK 17、Android SDK 36。构建 ", c(":sdk:assembleRelease"), " 得到 AAR，同时依赖 ", c("centrifuge-java 0.8.1"), "。"],
+                  ["来电和消息提醒需要把 ", c("google-services.json"), "（FCM）放进应用。"],
+                ] },
+              ],
+            },
+            {
+              id: "android-init",
+              title: "初始化与使用",
+              blocks: [
+                { type: "list", items: [
+                  "SDK 调用是阻塞的，放到工作线程执行。watch 回调在实时线程上运行，更新界面要切回主线程。",
+                  [c("resumeRequester(token)"), " 校验来自你的后端的会话；", c("authenticated(session)"), " 返回客户端。登录后调用 ", c("registerDevice"), " 以接收推送。"],
+                  "在 onStop 中关闭监听，在 onStart 中补拉。",
+                ] },
+                { type: "code", sample: s.androidClient },
+              ],
+            },
           ],
         },
         {
-          id: "clients-web",
-          title: "Web 与 H5",
-          blocks: [
-            { type: "list", items: [
-              ["最快方式：后端换到令牌后打开 ", c("support_url"), "，把令牌放在 URL 的 ", c("#requester="), " 片段里（片段不会发到服务器日志）。商品信息用 ", c("item_*"), " 参数带上。"],
-              ["自研界面：用 TypeScript SDK。在 ", c("web"), " 目录运行 ", c("npm run build:sdk"), "，再在 ", c("web/sdk"), " 运行 ", c("npm pack"), "，前端安装生成的 .tgz。"],
-              ["SDK 的 ", c("pageContext()"), " 自动上报页面、来源、语言和时区，坐席在访客面板看到。"],
-            ] },
-            { type: "p", text: ["代码示例见 ", a("从客户端打开客服", "#spring-client-side"), "。"] },
+          id: "ios",
+          title: "iOS SDK",
+          sections: [
+            {
+              id: "clients-ios",
+              title: "接入",
+              blocks: [
+                { type: "list", items: [
+                  "要求 Xcode 26.1、Swift 6.2，iOS 16 或 macOS 13 起。添加本地 Swift Package（ios 目录），链接 SevenLinkSupport。",
+                  "消息提醒用 APNs，来电用 PushKit + CallKit；服务端 APNs 配置须使用同一 Bundle ID。",
+                ] },
+              ],
+            },
+            {
+              id: "ios-init",
+              title: "初始化与使用",
+              blocks: [
+                { type: "list", items: [
+                  [c("resumeRequester(token:)"), " 校验来自你的后端的会话；", c("authenticated(_:)"), " 返回客户端。登录后调用 ", c("registerDevice"), "。"],
+                  [c("watch()"), " 返回一个对象，在前台时持有它；进入后台时调用 ", c("close()"), "，回到前台后补拉。"],
+                ] },
+                { type: "code", sample: s.iosClient },
+              ],
+            },
           ],
         },
         {
-          id: "clients-android",
-          title: "Android",
-          blocks: [
-            { type: "list", items: [
-              ["要求 JDK 17、Android SDK 36。构建 ", c(":sdk:assembleRelease"), " 得到 AAR，应用同时依赖 ", c("centrifuge-java 0.8.1"), "。"],
-              "SDK 调用是同步的，放到工作线程执行；watch 回调在 Centrifuge 线程，更新界面要切回主线程。",
-              ["来电和消息提醒用 FCM：把 ", c("google-services.json"), " 放进应用，登录后调用 ", c("registerDevice"), "。"],
-            ] },
-            { type: "code", sample: s.androidClient },
+          id: "desktop",
+          title: "桌面版",
+          sections: [
+            {
+              id: "clients-desktop",
+              title: "构建与配置",
+              blocks: [
+                { type: "p", text: ["桌面版是加载 Web 工作台的 Electron 外壳，功能与浏览器一致，并开启沙箱和上下文隔离。设置 ", c("IM_DESKTOP_URL"), " 指向部署地址，在目标系统上运行 ", c("npm run package"), " 生成安装包。"] },
+                { type: "code", sample: s.desktopClient },
+                { type: "p", text: ["坐席的使用方式与 ", a("坐席工作台", "#workbench"), " 完全相同。"] },
+              ],
+            },
           ],
         },
         {
-          id: "clients-ios",
-          title: "iOS",
-          blocks: [
-            { type: "list", items: [
-              "要求 Xcode 26.1、Swift 6.2，iOS 16 或 macOS 13 起。在 Xcode 添加本地 Swift Package（ios 目录），链接 SevenLinkSupport。",
-              "前台持有 watch() 返回的对象，进入后台调用 close()，回到前台重新 watch 并补拉。",
-              ["消息提醒用 APNs，来电用 PushKit + CallKit：登录后调用 ", c("registerDevice"), "，服务端 APNs 配置使用同一 Bundle ID。"],
-            ] },
-            { type: "code", sample: s.iosClient },
+          id: "visitor",
+          title: "访客客服页面",
+          sections: [
+            {
+              id: "visitor-start",
+              title: "发起会话",
+              blocks: [
+                { type: "steps", items: [
+                  ["已登录用户通过 ", c("#handoff="), " 链接从你的平台进入，直接看到自己的会话。"],
+                  ["在组织允许匿名访客的情况下，匿名访客打开 ", c("/?tenant=<组织 ID>"), " 并选择“以访客进入”。"],
+                  "输入主题并选择“新建会话”。会话会在队列中等待，直到有坐席接起。",
+                ] },
+              ],
+            },
+            {
+              id: "visitor-waiting",
+              title: "等待期间",
+              blocks: [
+                { type: "list", items: [
+                  "横幅显示在队列中的位置、正在等待的人数和预计等待时间。",
+                  "无人接待时显示“暂无人工客服在线”。",
+                  ["机器人会发送欢迎消息，并可能推荐最多 3 篇已发布的知识库文章。机器人消息带有 ", b("机器人"), " 标签。"],
+                ] },
+              ],
+            },
+            {
+              id: "visitor-leave-message",
+              title: "留言",
+              blocks: [
+                { type: "p", text: "访客无需一直等待，可以留下邮箱或电话并留言。等待较久后（默认 15 分钟），机器人会提示一次留言。会话仍留在原队列中，不会被作为已放弃关闭。" },
+              ],
+            },
+            {
+              id: "visitor-end",
+              title: "坐席接入与结束会话",
+              blocks: [
+                { type: "list", items: [
+                  "坐席接起会话后，机器人会发送“人工客服已接入”。",
+                  "访客或坐席都可以结束会话。如果访客在等待期间离线，会话默认在 10 分钟后作为已放弃关闭。",
+                ] },
+              ],
+            },
+            {
+              id: "queue-calculations",
+              title: "排队数值的计算方式",
+              blocks: [
+                { type: "list", items: [
+                  [b("位置"), "：1 + 同一组织和队列中更早创建的等待中会话数。"],
+                  [b("处理时长"), "：过去 24 小时内（关闭时间 − 首次分配时间）的平均值；样本少于 3 个时取 300 秒。"],
+                  [b("预计等待时间"), "：ceil(位置 ÷ 接待中的坐席数) × 处理时长，取整到分钟。"],
+                ] },
+                { type: "code", sample: s.queueStatus, caption: "GET /v1/conversations/{id}/queue" },
+              ],
+            },
           ],
         },
         {
-          id: "clients-desktop",
-          title: "桌面",
-          blocks: [
-            { type: "p", text: ["桌面版是加载 Web 工作台的 Electron 外壳，和浏览器功能一致，开启沙箱和上下文隔离。设置 ", c("IM_DESKTOP_URL"), " 指向部署地址，在目标系统上运行 ", c("npm run package"), " 生成安装包。"] },
-            { type: "code", sample: s.desktopClient },
-          ],
-        },
-      ],
-    },
-    {
-      id: "channels",
-      title: "邮件、推送与通话",
-      sections: [
-        {
-          id: "channels-email",
-          title: "邮件",
-          blocks: [
-            { type: "p", text: ["将 ", c("IM_MAIL_CONFIG"), " 设置为 JSON 邮箱数组文件的路径。每个邮箱包含 ", c("id"), "、", c("tenant"), "、可选的 ", c("queue_id"), " 以及至少 32 字节的 ", c("token"), "。"] },
-            { type: "list", items: [
-              ["收信：受信任的邮件网关携带 ", c("X-IM-Mail-Token"), " 请求头，将邮件投递到 ", c("/v1/mail/inbound/{mailbox}"), "。"],
-              ["发信：邮箱的 ", c("outbound"), " 对象（", c("url"), "、", c("token"), "、", c("message_id_domain"), "）将坐席回复发送到网关。工作台显示已排队、网关已接收或投递失败；最终投递和退信由网关处理。"],
-            ] },
-            { type: "code", sample: s.mailConfig },
-          ],
-        },
-        {
-          id: "channels-push",
-          title: "移动端通知",
-          blocks: [
-            { type: "p", text: ["将 ", c("IM_PUSH_CONFIG"), " 设置为推送服务配置文件的路径。APNs 使用 ", c("key_file"), "、", c("key_id"), "、", c("team_id"), "、", c("topic"), " 和 ", c("sandbox"), "；如需后台来电，请开启 ", c("pushkit"), "。FCM 使用 ", c("credentials_file"), " 和 ", c("project_id"), "。客户端使用已登录会话注册设备令牌。"] },
-            { type: "code", sample: s.pushConfig },
-          ],
-        },
-        {
-          id: "channels-calls",
-          title: "语音通话",
-          blocks: [
-            { type: "p", text: ["设置 ", c("IM_AGORA_APP_ID"), " 和 ", c("IM_AGORA_APP_CERTIFICATE"), " 即可为所有租户启用语音。需要多个服务商或版本时，改为把 ", c("IM_RTC_CONFIG"), " 设为 RTC 配置文件的路径；所有副本使用同一份文件，并保留旧的服务商版本，直到其通话结束。"] },
-            { type: "code", sample: s.rtcConfig },
-            { type: "p", text: "来电最多振铃 45 秒，接通的通话最长可持续两小时，加入凭证最长有效两分钟。没有语音时，文字聊天和工单照常可用。" },
-          ],
-        },
-      ],
-    },
-    {
-      id: "monitoring",
-      title: "监控与指标",
-      sections: [
-        {
-          id: "monitoring-setup",
-          title: "指标端点",
-          blocks: [
-            { type: "p", text: ["设置 ", c("IM_METRICS_ADDR"), " 后，会在独立的内部监听地址上通过 ", c("/metrics"), " 提供 Prometheus 指标。公网网关不会代理它；请直接抓取每个副本。", c("/livez"), " 和 ", c("/readyz"), " 是健康检查接口。"] },
-            { type: "p", text: [c("deploy/monitoring"), " 中包含 ", c("prometheus.yml"), "（抓取配置）、", c("alerts.yml"), "（附带 promtool 测试的告警规则）和 ", c("dashboard.json"), "（Grafana 看板）。"] },
-            { type: "code", sample: s.prometheus },
+          id: "workbench",
+          title: "坐席工作台",
+          sections: [
+            {
+              id: "workbench-start",
+              title: "登录并开始接待",
+              blocks: [
+                { type: "steps", items: [
+                  "通过 #handoff= 链接从你的平台进入，或通过员工登录（组织、用户名和密码）登录。",
+                  "选择“开始接待”。关闭标签页 45 秒后，在线状态失效。",
+                  "选择“暂停接待”，可以在处理完当前会话前不再接收新会话。",
+                ] },
+                { type: "p", text: "最早的符合条件的会话会分配给仍有剩余并发容量的在线坐席。你也可以“领取”一个等待中的会话。" },
+              ],
+            },
+            {
+              id: "workbench-conversation",
+              title: "处理会话",
+              blocks: [
+                { type: "list", items: [
+                  "转接给另一位坐席；在命名队列中，只能转给该队列的成员。",
+                  "访客面板：位置、设备、语言、所在页面和商品、登录状态、已验证属性、在线状态以及留言中的联系方式。",
+                  "附件最大 10 MiB，语音消息最长 60 秒，可直接预览。",
+                  "知识库：搜索已发布的文章，并插入到回复中。",
+                  "工单：支持指派、优先级、内部备注和 SLA；已解决的工单可以重新打开。",
+                ] },
+              ],
+            },
+            {
+              id: "admin-staff",
+              title: "员工、队列与班次（管理员）",
+              blocks: [
+                { type: "list", items: [
+                  "员工管理：按用户名邀请（一次性邀请码，24 小时内有效），或停用访问权限。接入平台时，员工来自平台。",
+                  "管理队列：创建命名队列，添加或移除成员；设置 SLA 目标和自动升级。",
+                  "员工排班：按 UTC 设置每周班次；并发容量：每位坐席的最大进行中会话数。",
+                  "报表：按队列和日期范围统计的运营报表。",
+                ] },
+              ],
+            },
+            {
+              id: "workbench-more",
+              title: "联系平台客服",
+              blocks: [
+                { type: "p", text: "有上级组织的店铺，其坐席可以联系上级：“联系平台客服”会在新窗口中以商家请求方身份打开一个平台会话。请允许客服站点弹出窗口。" },
+              ],
+            },
           ],
         },
         {
-          id: "monitoring-metrics",
-          title: "指标",
-          blocks: [
-            { type: "table", head: ["指标", "类型", "标签", "含义"], rows: [
-              [[c("http_server_requests_total")], "counter", "method, route, status", "按路由模式统计的 HTTP 请求数"],
-              [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP 请求耗时"],
-              [[c("http_server_response_size_bytes")], "histogram", "method, route, status", "响应大小（分桶为 128 × 2ⁿ）"],
-              [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "按 OpenAPI 操作统计的 API 请求耗时"],
-              [[c("im_dependency_up")], "gauge", "dependency", "最近一次依赖探测是否成功"],
-              [[c("im_realtime_outbox_pending")], "gauge", "—", "共享 outbox 的积压量（取各副本最大值）"],
-              [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "outbox 中最早条目的存在时长"],
-              [[c("im_realtime_outbox_sample_up")], "gauge", "—", "最近一次 outbox 采样是否成功"],
-              [[c("im_websocket_connections")], "gauge", "—", "该副本上已认证的实时连接数"],
-              [[c("im_websocket_limited_total")], "counter", "—", "因限制被拒绝的握手、连接和命令数"],
-              [[c("im_websocket_disconnects_total")], "counter", "code", "按协议代码统计的实时断开次数"],
-              [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["每个租户的连接数，仅在开启 ", c("metrics.tenant_labels"), " 时提供"]],
-            ] },
-            { type: "p", text: [c("route"), " 标签是路由模式，例如 ", c("/v1/conversations/{id}"), "，或 ", c("unmatched"), "；绝不会是原始路径。同时还会导出 Go 运行时、进程和 MySQL 连接池指标。5xx 错误率："] },
-            { type: "code", sample: s.errorRatio },
+          id: "console",
+          title: "运营控制台",
+          intro: [
+            { type: "p", text: ["位于 ", a("console.html", "./console.html"), " 的控制台展示实时状态和滚动 24 小时数据。管理员通过 ", c("#handoff="), " 从你的平台打开，或直接登录。"] },
           ],
-        },
-      ],
-    },
-    {
-      id: "troubleshooting",
-      title: "故障排查",
-      sections: [
-        {
-          id: "troubleshooting-common",
-          title: "常见问题",
-          blocks: [
-            { type: "table", head: ["现象", "原因与解决方法"], rows: [
-              ["启动时 “migrate database” 失败", ["每个副本启动时会执行待处理的迁移。如果数据库账号没有改表权限，请设置 ", c("IM_AUTO_MIGRATE=off"), "，并用有权限的账号执行 ", c("7link-im migrate"), "。"]],
-              [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
-              ["创建会话时返回 403", ["会话已绑定某个队列，而请求指定了另一个 ", c("queue_id"), "。请省略该字段或使用已绑定的队列。"]],
-              ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。没有 Redis 就没有实时、在线状态、已放弃判定和在线用户数据。"]],
-              [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],
-              ["刚启动后趋势图为空", "每分钟采样一次；一两分钟后才会出现第一个数据点。更早的分钟显示为空缺。"],
-              ["点击“联系平台客服”没有反应", "浏览器拦截了新窗口。请允许客服站点弹出窗口。"],
-            ] },
+          sections: [
+            {
+              id: "console-access",
+              title: "权限范围",
+              blocks: [
+                { type: "table", head: ["角色", "访问权限"], rows: [
+                  ["组织管理员", "本组织的实时看板和队列设置，以及其直接下级的统计数据"],
+                  ["平台运营人员", "所有组织、平台总览、运行时设置和变更历史"],
+                  ["其他员工和请求方", "无权访问"],
+                ] },
+              ],
+            },
+            {
+              id: "console-live",
+              title: "实时看板",
+              blocks: [
+                { type: "list", items: [
+                  "等待中（含最长等待时间）、进行中、接待中的坐席、在线用户和每秒消息数。",
+                  "各队列的会话数、过去 24 小时数据、坐席及其负载，以及按角色划分的在线用户。页面每 5 秒刷新一次。",
+                  "告警：无坐席接待、等待过长、首次响应超时、负载过高、放弃率和实时服务异常。",
+                  "1 小时、6 小时或 24 小时的趋势；图中的空缺表示该分钟未采样。",
+                ] },
+              ],
+            },
+            {
+              id: "queue-settings",
+              title: "队列设置与匿名访客",
+              blocks: [
+                { type: "p", text: "管理员可按队列覆盖队列默认值：留言提示、已放弃判定、机器人开关和欢迎语。设为 0 即关闭对应计时。接入平台时，“匿名访客”开关决定未登录的人能否聊天。" },
+                { type: "table", head: ["运行时设置", "默认值", "含义"], rows: [
+                  [[c("queue.abandon_minutes")], "10", "请求方离线达到该时长后关闭等待中的会话（0–1440）"],
+                  [[c("queue.message_minutes")], "15", "等待达到该时长后提示留言（0–1440）"],
+                  [[c("queue.bot")], "true", "开启或关闭机器人"],
+                ] },
+                { type: "code", sample: s.queuePolicy },
+              ],
+            },
+            {
+              id: "console-overview",
+              title: "平台总览",
+              blocks: [
+                { type: "p", text: "运营人员可以看到跨组织的汇总、各副本及其连接数、依赖探测、投递 outbox 以及 GeoIP 数据源，每一项都有对应的告警。" },
+              ],
+            },
+            {
+              id: "console-settings",
+              title: "运行时设置与变更历史",
+              blocks: [
+                { type: "list", items: [
+                  "运营人员无需重启即可修改各项限制、访客 IP 采集、GeoIP、数据保留和队列默认值；每个副本会在 5 秒内应用变更。",
+                  "保存和重置需要填写 1–200 个字符的原因；基于旧版本的保存会被拒绝，因此两位运营人员不会互相覆盖。",
+                  ["密钥类设置仅可写入，且需要 ", c("IM_SETTINGS_KEY"), "。"],
+                  "变更历史列出每次变更的旧值和新值（密钥已遮盖）、原因、操作人和时间。",
+                ] },
+              ],
+            },
+            {
+              id: "console-storage",
+              title: "消息存储与保留期",
+              blocks: [
+                { type: "p", text: "关闭较久的会话会移入对象存储中的压缩文件，因此数据库体积保持稳定；历史记录和搜索会透明地读取归档。" },
+                { type: "table", head: ["运行时设置", "默认值", "含义"], rows: [
+                  [[c("archive.hot_days")], "90", "会话关闭多少天后移入归档（7–3650）"],
+                  [[c("archive.retention_months")], "24", "会话关闭多少个月后彻底删除会话、消息、附件和归档；0 表示永久保留（0–600）"],
+                  [[c("archive.client_ip_days")], "90", "会话开始多少天后清除访客 IP 地址，其余访客信息保留；0 表示保留（0–3650）"],
+                ] },
+                { type: "note", tone: "warning", text: "超过保留期的删除无法撤销。" },
+              ],
+            },
           ],
         },
       ],

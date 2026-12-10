@@ -48,6 +48,10 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	service.ConfigurePlatform(verifier)
+	// The operator is claimed once per database; start this test without one.
+	if _, err := db.ExecContext(ctx, `UPDATE tenants SET operator_at = NULL, operator_by = 0 WHERE operator_at IS NOT NULL`); err != nil {
+		t.Fatal(err)
+	}
 
 	suffix := make([]byte, 4)
 	_, _ = rand.Read(suffix)
@@ -246,6 +250,16 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		if operator, _ := service.isOperator(ctx, shopAdmin); operator {
 			t.Fatal("child administrator is an operator")
 		}
+		// A merchant first named without its parent is top-level, but it is not
+		// declared as the platform, so it must not operate the deployment.
+		if operator, _ := service.isOperator(ctx, other); operator {
+			t.Fatal("top-level organization without type platform is an operator")
+		}
+		// Only the first organization declared as platform holds the role.
+		rival := admin(map[string]any{"id": id("rival"), "type": "platform"}, "a4")
+		if operator, _ := service.isOperator(ctx, rival); operator {
+			t.Fatal("a second platform organization became an operator")
+		}
 		service.ConfigureConsole(ConsoleConfig{OperatorTenant: "ops-elsewhere"})
 		defer service.ConfigureConsole(ConsoleConfig{})
 		if operator, _ := service.isOperator(ctx, mallAdmin); operator {
@@ -290,6 +304,23 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		}
 	})
 
+	t.Run("staff an administrator disabled stay disabled", func(t *testing.T) {
+		boss, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "boss", "role": "admin"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		member, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "member"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.disableStaff(ctx, boss, member.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "member"})); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("platform sign-in re-enabled a member the administrator disabled: %v", err)
+		}
+	})
+
 	t.Run("a disabled ancestor refuses sessions", func(t *testing.T) {
 		session, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"}))
 		if err != nil {
@@ -307,11 +338,39 @@ func TestPlatformAssertionsMySQL(t *testing.T) {
 		if _, err := service.platformSession(ctx, signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"})); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("new session under a disabled ancestor: %v", err)
 		}
+		// Paths that do not go through the platform refuse too.
+		if _, err := service.OpenGuest(ctx, id("shop")); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("guest session under a disabled ancestor: %v", err)
+		}
+		if blocked, err := tenantBlocked(ctx, db, tenantID(id("shop"))); err != nil || !blocked {
+			t.Fatalf("child of a disabled organization not blocked: %v %v", blocked, err)
+		}
 		if err := state(false); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := signIn(signer.Sign(map[string]any{"act": "requester", "tenant": merchant, "sub": "u3"})); err != nil {
 			t.Fatalf("restored organization: %v", err)
+		}
+		// With a platform, anonymous chat stays closed until an administrator opens it.
+		if _, err := service.OpenGuest(ctx, id("shop")); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("anonymous guest before the organization opened it: %v", err)
+		}
+		shopAdmin, err := signIn(signer.Sign(map[string]any{"act": "staff", "tenant": merchant, "sub": "guest-admin", "role": "admin"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `UPDATE tenants SET guests_open_at = CURRENT_TIMESTAMP(6), guests_open_by = ? WHERE id = ?`,
+			shopAdmin.id, shopAdmin.tenantID); err != nil {
+			t.Fatal(err)
+		}
+		if access, err := service.guestAccess(ctx, shopAdmin); err != nil || !access.Open || !access.Applies {
+			t.Fatalf("guest access %+v: %v", access, err)
+		}
+		if _, err := service.OpenGuest(ctx, id("shop")); err != nil {
+			t.Fatalf("guest session after opening anonymous chat: %v", err)
+		}
+		if _, err := service.OpenGuest(ctx, id("missing")); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("unknown organization: %v", err)
 		}
 		err = service.platformTenantState(ctx, signer.Sign(map[string]any{"act": "tenant", "tenant": root}))
 		if !errors.Is(err, ErrInvalid) {

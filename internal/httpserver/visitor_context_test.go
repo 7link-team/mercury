@@ -1,8 +1,10 @@
 package httpserver
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -45,6 +47,10 @@ func TestVisitorContextMySQL(t *testing.T) {
 	}
 	defer runtime.Close()
 	service := support.New(db)
+	// This test opens many conversations from one guest to probe validation.
+	quotas := support.DefaultGuestQuotas
+	quotas.Conversations, quotas.AddressConversations = 100, 100
+	service.SetGuestQuotas(quotas)
 	service.SetIDSource(runtime.IDs)
 	tenant, other := strings.ToLower(rand.Text()), strings.ToLower(rand.Text())
 	const password = "sample secure test password"
@@ -190,6 +196,26 @@ func TestVisitorContextMySQL(t *testing.T) {
 	}
 	if requester, _ := got["requester"].(map[string]any); requester["kind"] != "guest" {
 		t.Fatalf("guest requester: %+v", got["requester"])
+	}
+
+	// Visitor IP addresses are cleared after archive.client_ip_days; the rest of the context stays.
+	service.ConfigureArchivePolicy(support.ArchivePolicy{HotDays: 90, ClientIPDays: 90})
+	if _, err := db.ExecContext(context.Background(), `UPDATE conversation_contexts SET created_at = UTC_TIMESTAMP(6) - INTERVAL 91 DAY
+		WHERE conversation_id = ?`, plain.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RetentionRound(context.Background(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	check("GET", "/v1/conversations/"+plain.ID.String()+"/context", agent.Token, "", 200, &got)
+	if got["client_ip"] != nil || got["locale"] != "zh-CN" {
+		t.Fatalf("IP kept past 90 days or other context lost: %+v", got)
+	}
+	got = nil
+	check("GET", "/v1/conversations/"+room.ID.String()+"/context", agent.Token, "", 200, &got)
+	if got["client_ip"] == nil {
+		t.Fatalf("a recent IP address was cleared: %+v", got)
 	}
 
 	// Invalid context creates nothing.

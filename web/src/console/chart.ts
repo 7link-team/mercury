@@ -22,9 +22,15 @@ export function barChart(title: string, series: ConsoleCount[], label: (at: stri
   const peak = series.reduce<ConsoleCount | undefined>((best, point) => !best || point.count > best.count ? point : best, undefined);
   const max = Math.max(1, peak?.count ?? 0);
   const summary = total && peak ? t("chartSummary", { total: num(total), peak: num(peak.count), time: label(peak.at) }) : t("chartEmpty");
-  if (!total) return h("figure", { class: "chart is-empty" }, h("figcaption", {}, h("strong", {}, title), h("span", {}, summary)));
+  if (!series.length) return h("figure", { class: "chart is-empty" }, h("figcaption", {}, h("strong", {}, title), h("span", {}, summary)));
   const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", "aria-label": title + ". " + summary, class: "bars" });
   chart.append(svg("line", { x1: 0, x2: width, y1: height - 0.5, y2: height - 0.5, class: "baseline" }));
+  for (const ratio of [0.5, 1]) {
+    const at = (height - ratio * (height - 6)).toFixed(1);
+    chart.append(svg("line", { x1: 0, x2: width, y1: at, y2: at, class: "grid" }));
+  }
+  // A quiet period still shows its axis, with the series resting on zero.
+  if (!total) chart.append(svg("line", { x1: 0, x2: width, y1: height - 1, y2: height - 1, class: "zero" }));
   const step = width / Math.max(1, series.length);
   const bar = Math.max(1, step - 2);
   series.forEach((point, index) => {
@@ -48,7 +54,7 @@ export function barChart(title: string, series: ConsoleCount[], label: (at: stri
   const last = series.at(-1);
   return h("figure", { class: "chart" },
     h("figcaption", {}, h("strong", {}, title), h("span", {}, summary)),
-    h("div", { class: "chart-plot" }, h("span", { class: "chart-max" }, num(peak?.count ?? 0)), chart),
+    h("div", { class: "chart-plot" }, h("span", { class: "chart-max" }, num(max)), chart),
     first && last ? h("div", { class: "chart-axis", "aria-hidden": "true" }, h("span", {}, label(first.at)), h("span", {}, label(last.at))) : null,
     h("details", { class: "chart-data" }, h("summary", {}, t("showData")),
       table(title, [

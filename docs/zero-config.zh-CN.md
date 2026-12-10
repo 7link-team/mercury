@@ -63,8 +63,8 @@ sequenceDiagram
   IM->>J: 获取公钥（有缓存，遇到未知密钥 ID 时刷新）
   IM->>IM: 校验签名、受众、有效期、是否已用过
   IM->>DB: 沿上级链创建缺少的租户、队列、身份
-  IM-->>SB: {token, expires_at}
-  SB-->>SB: 把令牌交给浏览器或 App
+  IM-->>SB: {token, expires_at, handoff: {code, expires_at}}
+  SB-->>SB: 把一次性交接码交给浏览器（#handoff=code），或把令牌交给 SDK
 ```
 
 每个断言都带的声明：
@@ -80,9 +80,9 @@ sequenceDiagram
 | `act` | 其他声明 | 作用 |
 |---|---|---|
 | `requester` | `sub`、`kind`（标签，如 `customer`、`resident`）、`name`、`org`（此人代表的组织）、`attributes`、`queue`（队列名称） | 请求方会话，1 小时 |
-| `staff` | `sub`、`name`、`role`（`agent` 或 `admin`）、`position`（职位，如 `客服`、`物业管家`）、`queues`（队列名称） | 员工会话，8 小时；打开工作台（`/#staff=<令牌>`），管理员也可打开控制台（`/console.html#staff=<令牌>`） |
-| `revoke` | `target`（`requester` 或 `staff`）、`sub`、`org` | 结束该身份的会话和连接；员工被停用，直到下一次 `staff` 断言 |
-| `tenant` | `disabled`（true 或 false） | 停用或恢复租户 |
+| `staff` | `sub`、`name`、`role`（`agent` 或 `admin`）、`position`（职位，如 `客服`、`物业管家`）、`queues`（队列名称） | 员工会话，8 小时；打开工作台（`/#handoff=<交接码>`），管理员也可打开控制台（`/console.html#handoff=<交接码>`） |
+| `revoke` | `target`（`requester` 或 `staff`）、`sub`、`org` | 结束该身份的会话和连接；员工被停用，直到下一次 `staff` 断言。被 IM 管理员停用的员工保持停用。 |
+| `tenant` | `disabled`（true 或 false） | 停用或恢复租户；停用的租户会封锁其下所有层级的组织 |
 
 ### 自动完成的事
 
@@ -91,15 +91,15 @@ sequenceDiagram
 3. **队列按名称指定**。不存在的队列在该租户里自动创建。旧接口仍然接受 `queue_id`。
 4. **员工来自平台**。第一次 `staff` 断言创建账号；之后的断言更新名称、角色、职位，带 `queues` 时把队列成员关系设为正好这些队列。
 5. **联系上级自动可用**。有上级的组织，其员工在工作台看到 **联系{上级名称}**。他们以请求方身份进入上级的公共等待池，请求方类型是本组织的类型，所属组织是本组织。`IM_REQUESTER_CONFIG` 里的关联仍然优先。
-6. **运营方**是平台创建的顶级组织（没有上级）的管理员。设置了 `IM_OPERATOR_TENANT` 时仍以它为准。
+6. **运营方**是某一个组织的管理员：断言中第一个声明类型为 `platform` 的顶级组织（没有上级），或初始化表单创建的组织。除此之外不按组织在树中的位置推断。设置了 `IM_OPERATOR_TENANT` 时由它明确指定。
 7. **上级管理员**可以在控制台查看任一直属下级：队列、等待、坐席和趋势，不含消息内容。
 8. **语音**：设置 `IM_AGORA_APP_ID` 和 `IM_AGORA_APP_CERTIFICATE` 后，所有租户都能通话。需要多个服务商或版本时，`IM_RTC_CONFIG` 仍然优先。
 
 ### 不接平台时
 
-没有 `IM_PLATFORM_JWKS_URL`、数据库里也没有管理员时，`/console.html` 显示一次性表单：组织名称和标识、管理员登录名和密码。每个副本启动时都在日志里打印同一个 12 位初始化码（`setup_code`）；除非请求直接来自服务器本机（`127.0.0.1` 或 `::1`，且没有转发头），表单会要求填写它。控制台通常经网关访问，所以实际上都需要初始化码。管理员创建后，表单和初始化码一起消失。脚本化安装仍可使用 `bootstrap-admin`。
+没有 `IM_PLATFORM_JWKS_URL`、数据库里也没有管理员时，`/console.html` 显示一次性表单：组织名称和标识、管理员登录名和密码。每个副本启动时都在日志里打印同一个 12 位初始化码（`setup_code`）；表单始终要求填写它，在服务器本机访问也一样。管理员创建后，表单和初始化码一起消失。脚本化安装仍可使用 `bootstrap-admin`。
 
-实现说明（2026-12-09）：设计最初只允许本机回环地址使用表单。网关转发每个请求时都带 `X-Forwarded-For`，容器部署永远看不到这个表单；因此改为 Jenkins、Grafana 采用的初始化码方式。
+实现说明（2026-12-09）：设计最初只允许本机回环地址使用表单。网关转发每个请求时都带 `X-Forwarded-For`，容器部署永远看不到这个表单；因此改为 Jenkins、Grafana 采用的初始化码方式。后来本机访问的豁免也已取消，初始化码始终必填。
 
 ## 范围
 
@@ -131,7 +131,7 @@ sequenceDiagram
 | 组织：停用 | `disabled: true` 的 `tenant` 断言 | `disabled: false` 的 `tenant` 断言 → 正常 |
 | 员工：不存在 | — | 第一次 `staff` 断言 → 正常 |
 | 员工：正常 | `staff` 断言 | `target: staff` 的 `revoke` → 停用 |
-| 员工：停用 | `revoke` | 下一次 `staff` 断言 → 正常 |
+| 员工：停用 | `revoke`，或 IM 管理员停用 | 仅在 `revoke` 之后，下一次 `staff` 断言 → 正常；被 IM 管理员停用的保持停用 |
 
 无效流转：
 

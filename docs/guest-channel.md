@@ -2,6 +2,8 @@
 
 [简体中文](guest-channel.zh-CN.md)
 
+> **Status: design, not implemented.** What ships today is simpler: with a platform (`IM_PLATFORM_JWKS_URL`), each organization's admin turns **Anonymous visitors** on or off in the console (Queue settings, `GET`/`PUT /v1/console/guest-access`); a closed organization answers 404. Without a platform, anonymous visitors are always allowed. This document describes a later extension with site lists, limits and reception hours.
+
 Anonymous visitors open conversations from a website without signing in (`POST /v1/tenants/{slug}/guest-sessions`). Before this change every tenant accepted them, including merchant tenants. Now the channel is closed unless a platform operator opens it for a tenant, and an open channel has its own limits, website list, queue, reception hours and block list.
 
 The supported paths are:

@@ -1,4 +1,6 @@
+import "./theme.css";
 import "./console.css";
+import { themeSwitch } from "./theme";
 import { APIError, type SessionInfo, SupportClient } from "./sdk";
 import { liveView } from "./console/live";
 import { overviewView } from "./console/overview";
@@ -36,6 +38,8 @@ const storage = {
 };
 
 for (const [value, name] of locales) language.append(new Option(name, value));
+const appearance = themeSwitch(document.documentElement.lang);
+language.after(appearance);
 setLocale(initialLocale());
 language.value = document.documentElement.lang;
 language.addEventListener("change", () => {
@@ -51,6 +55,7 @@ function chrome() {
   byID("skip").textContent = t("skip");
   byID("zone").textContent = t("timeZone") + ": " + timeZone();
   byID("language-label").textContent = t("language");
+  appearance.relabel(document.documentElement.lang);
   byID("nav-toggle-label").textContent = nav.classList.contains("open") ? t("closeMenu") : t("menu");
   byID("nav-close").textContent = t("closeMenu");
   nav.setAttribute("aria-label", t("title"));
@@ -282,12 +287,16 @@ document.addEventListener("visibilitychange", () => {
 });
 
 chrome();
-// An integrating platform opens the console for a signed-in administrator with #staff=<token>.
-const handoff = location.hash.startsWith("#staff=") ? new URLSearchParams(location.hash.slice(1)).get("staff") : null;
-if (handoff) {
-  history.replaceState(null, "", location.pathname + location.search);
-  storage.set(handoff);
-}
-const saved = storage.get();
-if (saved) void start(saved);
-else { screen = "login"; show(); }
+// An integrating platform opens the console for a signed-in administrator with
+// #handoff=<code>: a one-time code, valid for a minute, never the session token.
+const fragment = new URLSearchParams(location.hash.slice(1));
+const handoff = fragment.get("handoff");
+if (handoff || fragment.has("staff")) history.replaceState(null, "", location.pathname + location.search);
+void (async () => {
+  if (handoff) {
+    try { storage.set((await new SupportClient().redeemHandoff(handoff)).token); } catch { /* expired or used: sign in instead */ }
+  }
+  const saved = storage.get();
+  if (saved) await start(saved);
+  else { screen = "login"; show(); }
+})();

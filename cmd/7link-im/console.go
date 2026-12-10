@@ -77,6 +77,7 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 	t.chat.ConfigureArchivePolicy(support.ArchivePolicy{
 		HotDays:         values.Int("archive.hot_days", base.archive.HotDays),
 		RetentionMonths: values.Int("archive.retention_months", base.archive.RetentionMonths),
+		ClientIPDays:    values.Int("archive.client_ip_days", base.archive.ClientIPDays),
 	})
 	if t.tenantLabels != nil {
 		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
@@ -153,11 +154,11 @@ func queueDefaultsEnv() (support.QueueDefaults, error) {
 	return defaults, nil
 }
 
-// archivePolicyEnv reads IM_ARCHIVE_HOT_DAYS and IM_ARCHIVE_RETENTION_MONTHS
+// archivePolicyEnv reads IM_ARCHIVE_HOT_DAYS, IM_ARCHIVE_RETENTION_MONTHS and IM_ARCHIVE_CLIENT_IP_DAYS
 // with the same limits as the console.
 func archivePolicyEnv() (support.ArchivePolicy, error) {
 	policy := support.DefaultArchivePolicy
-	for _, name := range []string{"archive.hot_days", "archive.retention_months"} {
+	for _, name := range []string{"archive.hot_days", "archive.retention_months", "archive.client_ip_days"} {
 		definition, _ := runtimesettings.Lookup(name)
 		raw := os.Getenv(definition.Env)
 		if raw == "" {
@@ -167,10 +168,13 @@ func archivePolicyEnv() (support.ArchivePolicy, error) {
 		if err != nil {
 			return policy, fmt.Errorf("%s: %w", definition.Env, err)
 		}
-		if name == "archive.hot_days" {
+		switch name {
+		case "archive.hot_days":
 			policy.HotDays = int(value.(int64))
-		} else {
+		case "archive.retention_months":
 			policy.RetentionMonths = int(value.(int64))
+		default:
+			policy.ClientIPDays = int(value.(int64))
 		}
 	}
 	return policy, nil

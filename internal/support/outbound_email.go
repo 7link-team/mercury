@@ -143,6 +143,13 @@ func (s *Service) deliverOneEmail(ctx context.Context, client *http.Client) (boo
 	if err != nil {
 		return false, err
 	}
+	// Subjects from before line breaks were refused must not reach a mail header.
+	email.Subject = strings.Map(func(r rune) rune {
+		if unsafeRune(r) {
+			return ' '
+		}
+		return r
+	}, email.Subject)
 	lease := rand.Text()
 	if _, err = tx.ExecContext(scanCtx, `UPDATE outbound_email_messages SET attempts = attempts + 1, lease_id = ?,
         available_at = UTC_TIMESTAMP(6) + INTERVAL 45 SECOND

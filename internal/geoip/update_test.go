@@ -312,3 +312,20 @@ func TestUpdaterRunStopsWithContext(t *testing.T) {
 		t.Fatal("Run must check feeds immediately")
 	}
 }
+
+func TestDownloadErrorsHideTheToken(t *testing.T) {
+	request, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:1/download?token=secret-token&file=DB11", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = http.DefaultClient.Do(request)
+	if err == nil {
+		t.Skip("port 1 accepted a connection")
+	}
+	if text := withoutURL(err).Error(); strings.Contains(text, "secret-token") {
+		t.Fatalf("error shows the token: %s", text)
+	}
+	if id := sourceID(request); strings.Contains(id, "secret-token") {
+		t.Fatalf("state shows the token: %s", id)
+	}
+}

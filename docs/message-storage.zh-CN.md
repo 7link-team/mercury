@@ -61,7 +61,7 @@ flowchart LR
   C1 -- "archive job, every minute" --> A
   A -. "read on demand, verified, cached" .-> R["Same API response"]
   CV --- IX
-  A -- "retention_months reached (default never)" --> D["Purge job deletes everything"]
+  A -- "retention_months reached (default 24)" --> D["Purge job deletes everything"]
 ```
 
 | 数据 | 位置 | 保留多久 |
@@ -71,12 +71,13 @@ flowchart LR
 | 更早的消息、附件元数据和邮件 Message-ID | 现有私有存储桶中每个会话一个 gzip JSON 对象，外加一行 `conversation_archives` | 直到保留期结束 |
 | 会话元数据、工单、上下文、联系人、转接、已读记录 | MySQL | 直到保留期结束 |
 | 附件文件 | 存储桶，不变 | 直到保留期结束 |
-| 关闭超过 `retention_months` 个月的会话的全部数据 | 删除 | `archive.retention_months`，默认 0（永久保留） |
+| 关闭超过 `retention_months` 个月的会话的全部数据 | 删除 | `archive.retention_months`，默认 24（0 为永久保留） |
+| 开始超过 `client_ip_days` 天的会话中的访客 IP 地址 | 清除 | `archive.client_ip_days`，默认 90（0 为保留） |
 
 无需任何人工操作：
 
 - 任务随服务启动。
-- 默认值安全：90 天后归档，永久保留。
+- 默认值：90 天后归档，已关闭的会话 24 个月后删除，访客 IP 地址 90 天后清除。个人数据的保存时间不超过客服所需。设为 0 即保留相应数据。
 - 每个副本都可以运行任务；MySQL 命名锁保证同一时间只有一个副本工作。
 - 未配置存储桶时归档任务不运行，所有消息都留在 MySQL。
 
@@ -114,7 +115,7 @@ flowchart LR
    - 分页保持 `after` 和 `limit` 语义。
    - 对象缺失或校验不符时返回 503 并记录错误日志，同时计入 `im_archive_reads_total{result="error"}`；绝不静默丢数据。
    - 已归档会话本就已关闭，写入照常被拒绝。
-6. **保留期清理**（`RunRetention`）。在 `GET_LOCK('im_retention', 0)` 下每 10 分钟启动一次，仅当 `archive.retention_months` > 0 时工作。
+6. **保留期清理**（`RunRetention`）。在 `GET_LOCK('im_retention', 0)` 下每 10 分钟启动一次，仅当 `archive.retention_months` > 0 时工作。有无对象存储都会运行。同一轮中，只要 `archive.client_ip_days` > 0，就清除 `conversation_contexts` 中超过该天数的 `client_ip`。
    - 从最早的开始删除关闭时间早于 `now − retention_months` 的会话：每轮最多 200 个，最长 5 分钟。
    - 有未解决工单或进行中通话的会话不进入扫描，永不删除。
    - 每个会话一个事务：锁定会话行（`FOR UPDATE SKIP LOCKED`），再次确认已过期且没有未解决工单，把归档对象和全部附件对象（来自数据库行和归档）登记到 `object_deletions`，然后先子后父删除所有子行和会话行。
@@ -130,8 +131,9 @@ flowchart LR
    - `IMArchiveBacklog` 告警：积压超过 10,000 并持续 6 小时，附 promtool 测试。
 8. **运行时设置。**
    - `archive.hot_days`：整数，7–3650，默认 90。
-   - `archive.retention_months`：整数，0–600，默认 0。
-   - 两项都在现有设置页的新分组“消息存储”下。帮助中心章节“消息存储与保留期”以三种语言说明。
+   - `archive.retention_months`：整数，0–600，默认 24。
+   - `archive.client_ip_days`：整数，0–3650，默认 90。
+   - 这些设置都在现有设置页的新分组“消息存储”下。帮助中心章节“消息存储与保留期”以三种语言说明。
 
 不包含：
 
@@ -175,23 +177,23 @@ flowchart LR
 |---|---|
 | 实测依据 | 见“实测依据”。 |
 | 范围 | 见“范围”。 |
-| 上线 | 迁移 46 为在线变更，无需维护窗口。归档任务在部署后第一分钟启动，以每分钟 100 个会话消化积压。只有运营人员设置保留期后才开始清除。 |
+| 上线 | 迁移 46 为在线变更，无需维护窗口。归档任务在部署后第一分钟启动，以每分钟 100 个会话消化积压。除非运营人员修改，清除按默认的 24 个月执行；删除无法恢复，如需全部保留，请在升级前设置 `IM_ARCHIVE_RETENTION_MONTHS=0`。 |
 | 流程 | 见“流程”。 |
 | 异常 | 存储桶不可用：归档暂停并计为失败；热数据读取正常；归档读取返回 503；恢复后自动继续。MySQL 锁丢失（连接断开）：本轮结束，下一分钟由其他副本接手。搜索超出预算：返回只匹配标题的结果并带 `partial`。超大会话：一个对象；超过 8 MB 不缓存。 |
 | 审计 | 每个会话的 `archived_at`/`archived_by`（0 = 系统）。`retention_runs` 记录 `started_at`/`started_by`、`finished_at`/`finished_by` 和数量。设置变更照常带原因审计。 |
-| 删除与保留 | 只有保留期清理会物理删除，在 `retention_months` 之后；默认永不。热数据窗口只搬移数据，未先存储并校验的数据一概不删。 |
+| 删除与保留 | 只有保留期清理会物理删除，在 `retention_months` 之后；默认 24 个月。热数据窗口只搬移数据，未先存储并校验的数据一概不删。 |
 | 访问控制 | 归档读取与热数据读取使用同样的检查。设置仅运营人员可改。对象为私有，从不预签名。 |
 | 计算 | 归档到期：`closed_at < UTC_TIMESTAMP(6) − INTERVAL hot_days DAY`。清除到期：`closed_at < UTC_TIMESTAMP(6) − INTERVAL retention_months MONTH`。 |
 | 模式 | 设置页编辑两个值并需填写原因，下一轮生效。 |
 | 字段依赖 | 无。允许保留期短于 `hot_days`：清理会同时删除两层数据。 |
 | 状态操作 | 保留期设置的标签和帮助中心都提示：超过期限的删除不可撤销。 |
-| 校验 | `hot_days` 7–3650；`retention_months` 0–600。 |
+| 校验 | `hot_days` 7–3650；`retention_months` 0–600；`client_ip_days` 0–3650。 |
 | 数据模型 | `object_deletions(id BIGINT PK, kind VARCHAR(16), object_key VARCHAR(255), attempts INT, created_at, created_by)`：清理提交后待删对象的发件箱。`conversation_archives(tenant_id, conversation_id, object_key VARCHAR(255), message_count INT, last_seq BIGINT, bytes BIGINT, sha256 BINARY(32), archived_at DATETIME(6), archived_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, conversation_id), FK → conversations)`。`retention_runs(id BIGINT PK, started_at, started_by, finished_at NULL, finished_by, conversations INT, objects INT, error VARCHAR(500) NULL)`。对象：gzip JSON `{"version":1,"tenant_id","conversation_id","last_seq","messages":[…],"attachments":[…],"inbound_email":[…],"outbound_email":[…]}`。 |
 | 时间审计 | `archived_at`/`archived_by`、`started_at`/`started_by`、`finished_at`/`finished_by`。 |
 | 索引 | `messages` 上删除：`message_id`，以及 `messages_ibfk_2` 及其外键。使用：`conversation_queue`（坐席分支）和 `conversation_waiting`（等待分支和到期扫描）。新增：`conversation_archives` 主键和 `retention_runs` 主键。 |
 | DDL | 只用在线语句（见范围第 1 项）。回滚迁移：重新添加索引和外键；`conversation_archives` 有数据时拒绝回滚。 |
 | 本地化 | 部分搜索提示、设置分组、标签和说明，覆盖 zh-CN、en-US 和 ms-MY。 |
-| 配置 | `archive.hot_days` 和 `archive.retention_months` 为运行时设置，环境变量默认值为 `IM_ARCHIVE_HOT_DAYS` 和 `IM_ARCHIVE_RETENTION_MONTHS`。存储桶复用 `IM_S3_*`。 |
+| 配置 | `archive.hot_days`、`archive.retention_months` 和 `archive.client_ip_days` 为运行时设置，环境变量默认值为 `IM_ARCHIVE_HOT_DAYS`、`IM_ARCHIVE_RETENTION_MONTHS` 和 `IM_ARCHIVE_CLIENT_IP_DAYS`。存储桶复用 `IM_S3_*`。 |
 | 状态 | 见“流程”。 |
 | 核心流程影响 | 消息历史和附件下载增加归档分支。收件箱 SQL 重写，结果不变。发送路径少两条语句。 |
 | 存量数据影响 | 部署后逐步归档关闭超过 90 天的会话。消息内容不变。 |

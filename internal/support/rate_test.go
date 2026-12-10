@@ -22,3 +22,16 @@ func TestTrustedClientAddresses(t *testing.T) {
 		t.Fatal("must reject trusting every IPv4 client")
 	}
 }
+
+func TestLimitSourceGroupsIPv6ByPrefix(t *testing.T) {
+	for in, want := range map[string]string{
+		"198.51.100.4":           "198.51.100.4",
+		"2001:db8:1:2:aaaa::1":   "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff::999": "2001:db8:1:2::/64",
+		"unknown":                "unknown",
+	} {
+		if got := limitSource(in); got != want {
+			t.Errorf("limitSource(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

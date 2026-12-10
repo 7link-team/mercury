@@ -61,7 +61,7 @@ flowchart LR
   C1 -- "archive job, every minute" --> A
   A -. "read on demand, verified, cached" .-> R["Same API response"]
   CV --- IX
-  A -- "retention_months reached (default never)" --> D["Purge job deletes everything"]
+  A -- "retention_months reached (default 24)" --> D["Purge job deletes everything"]
 ```
 
 | Data | Where | How long |
@@ -71,12 +71,13 @@ flowchart LR
 | Older messages, attachment metadata and email Message-IDs | One gzip JSON object per conversation in the existing private bucket, plus a `conversation_archives` row | Until retention ends |
 | Conversation metadata, tickets, contexts, contacts, transfers, reads | MySQL | Until retention ends |
 | Attachment files | Bucket, unchanged | Until retention ends |
-| Everything of conversations closed more than `retention_months` ago | Deleted | `archive.retention_months`, default 0 (keep forever) |
+| Everything of conversations closed more than `retention_months` ago | Deleted | `archive.retention_months`, default 24 (0 keeps forever) |
+| Visitor IP addresses of conversations started more than `client_ip_days` ago | Cleared | `archive.client_ip_days`, default 90 (0 keeps them) |
 
 Nothing needs an operator:
 
 - The jobs start with the service.
-- Defaults are safe: archive after 90 days, keep forever.
+- Defaults: archive after 90 days, delete closed conversations after 24 months, clear visitor IP addresses after 90 days. Personal data is not kept longer than support needs it. Set a value to 0 to keep that data.
 - Every replica may run the jobs; a MySQL named lock lets one work at a time.
 - Without a bucket the archive job stays off and every message stays in MySQL.
 
@@ -114,7 +115,7 @@ Included:
    - Paging keeps the `after` and `limit` semantics.
    - A missing object or a mismatched checksum returns 503 and logs an error, and counts `im_archive_reads_total{result="error"}`; nothing is dropped silently.
    - Archived conversations are already closed, so writes are rejected as today.
-6. **Retention purge** (`RunRetention`). It starts every 10 minutes under `GET_LOCK('im_retention', 0)`, and only when `archive.retention_months` > 0.
+6. **Retention purge** (`RunRetention`). It starts every 10 minutes under `GET_LOCK('im_retention', 0)`, and only when `archive.retention_months` > 0. It runs with or without object storage. In the same round, while `archive.client_ip_days` > 0, it clears `client_ip` in `conversation_contexts` older than that many days.
    - It deletes conversations closed before `now − retention_months`, oldest first: at most 200 per round, and at most 5 minutes per round.
    - Conversations with a ticket that is not resolved, or a live call, are left out of the scan and never deleted.
    - For each conversation, one transaction locks the conversation row (`FOR UPDATE SKIP LOCKED`), checks again that it is expired and has no open ticket, queues its archive object and every attachment object (from the rows and from the archive) in `object_deletions`, and deletes every child row and the conversation row, children first.
@@ -130,8 +131,9 @@ Included:
    - The `IMArchiveBacklog` alert fires when the backlog is above 10,000 for 6 hours, with a promtool test.
 8. **Runtime settings.**
    - `archive.hot_days`: integer, 7–3650, default 90.
-   - `archive.retention_months`: integer, 0–600, default 0.
-   - Both are in the existing settings page under a new "Message storage" group. The help center chapter "Message storage and retention" explains them, in three languages.
+   - `archive.retention_months`: integer, 0–600, default 24.
+   - `archive.client_ip_days`: integer, 0–3650, default 90.
+   - All are in the existing settings page under a new "Message storage" group. The help center chapter "Message storage and retention" explains them, in three languages.
 
 Excluded:
 
@@ -175,23 +177,23 @@ Reasons:
 |---|---|
 | Evidence | See Evidence. |
 | Scope | See Scope. |
-| Rollout | Migration 46 is online and needs no window. The archive job starts in the first minute after deployment and clears the backlog at 100 conversations a minute. Purging starts only after an operator sets a retention period. |
+| Rollout | Migration 46 is online and needs no window. The archive job starts in the first minute after deployment and clears the backlog at 100 conversations a minute. Purging uses the 24-month default unless an operator changes it; set `IM_ARCHIVE_RETENTION_MONTHS=0` before upgrading to keep everything, because deletion cannot be undone. |
 | Workflow | See Workflow. |
 | Exceptions | Bucket down: archiving pauses and is counted as failed; hot reads work; archived reads return 503; it resumes on its own. MySQL lock lost (connection drop): the round ends, and another replica takes over the next minute. Search budget exceeded: subject-only results with `partial`. Very large conversations: one object; objects over 8 MB are not cached. |
 | Audit | `archived_at`/`archived_by` (0 = system) per conversation. `retention_runs` with `started_at`/`started_by`, `finished_at`/`finished_by` and counts. Setting changes are audited with reasons, as today. |
-| Deletion and retention | Physical deletion only by the purge, after `retention_months`; default never. The hot window moves data and deletes nothing that is not stored and verified first. |
+| Deletion and retention | Physical deletion only by the purge, after `retention_months`; default 24 months. The hot window moves data and deletes nothing that is not stored and verified first. |
 | Access control | Archived reads use the same checks as hot reads. Settings are for operators only. Objects are private and never presigned. |
 | Calculations | Due for archiving: `closed_at < UTC_TIMESTAMP(6) − INTERVAL hot_days DAY`. Due for purging: `closed_at < UTC_TIMESTAMP(6) − INTERVAL retention_months MONTH`. |
 | Modes | The settings page edits both values with a reason. A change applies on the next round. |
 | Field dependencies | None. A retention period shorter than `hot_days` is allowed: the purge deletes from both tiers. |
 | State actions | The retention setting's label and the help center warn that deletion after the period is permanent. |
-| Validation | `hot_days` 7–3650; `retention_months` 0–600. |
+| Validation | `hot_days` 7–3650; `retention_months` 0–600; `client_ip_days` 0–3650. |
 | Data model | `object_deletions(id BIGINT PK, kind VARCHAR(16), object_key VARCHAR(255), attempts INT, created_at, created_by)`: the outbox of objects to remove after a purge commits. `conversation_archives(tenant_id, conversation_id, object_key VARCHAR(255), message_count INT, last_seq BIGINT, bytes BIGINT, sha256 BINARY(32), archived_at DATETIME(6), archived_by BIGINT NOT NULL DEFAULT 0, PK (tenant_id, conversation_id), FK → conversations)`. `retention_runs(id BIGINT PK, started_at, started_by, finished_at NULL, finished_by, conversations INT, objects INT, error VARCHAR(500) NULL)`. Object: gzip JSON `{"version":1,"tenant_id","conversation_id","last_seq","messages":[…],"attachments":[…],"inbound_email":[…],"outbound_email":[…]}`. |
 | Time audit | `archived_at`/`archived_by`, `started_at`/`started_by`, `finished_at`/`finished_by`. |
 | Indexes | Dropped on `messages`: `message_id`, and `messages_ibfk_2` with its foreign key. Used: `conversation_queue` (agent branch) and `conversation_waiting` (waiting branch and due scan). New: the `conversation_archives` PK and `retention_runs` PK. |
 | DDL | Online statements only (see Scope 1). Down migration: re-adds the indexes and the foreign key, and refuses while `conversation_archives` has rows. |
 | Localization | The partial-search hint, the settings group, labels and explanations, in zh-CN, en-US and ms-MY. |
-| Configuration | `archive.hot_days` and `archive.retention_months` as runtime settings with the `IM_ARCHIVE_HOT_DAYS` and `IM_ARCHIVE_RETENTION_MONTHS` environment defaults. The bucket reuses `IM_S3_*`. |
+| Configuration | `archive.hot_days`, `archive.retention_months` and `archive.client_ip_days` as runtime settings with the `IM_ARCHIVE_HOT_DAYS`, `IM_ARCHIVE_RETENTION_MONTHS` and `IM_ARCHIVE_CLIENT_IP_DAYS` environment defaults. The bucket reuses `IM_S3_*`. |
 | States | See Workflow. |
 | Core workflow impact | Message history and attachment downloads gain the archive branch. The inbox SQL is rewritten with identical results. The send path drops two statements. |
 | Existing data impact | Conversations closed more than 90 days ago are archived gradually after deployment. Messages do not change in content. |

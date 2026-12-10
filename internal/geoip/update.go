@@ -5,6 +5,8 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -208,7 +211,7 @@ func (u *Updater) Check(ctx context.Context, feed Feed, interval time.Duration) 
 	var failures []error
 	for _, source := range sources {
 		request := source.Request
-		conditional := installed && request.URL.String() == state.URL
+		conditional := installed && sourceID(request) == state.URL
 		if conditional {
 			if state.ETag != "" {
 				request.Header.Set("If-None-Match", state.ETag)
@@ -230,6 +233,23 @@ func (u *Updater) Check(ctx context.Context, feed Feed, interval time.Duration) 
 		return errors.New("no download source")
 	}
 	return errors.Join(failures...)
+}
+
+// withoutURL drops the address from a transport error: url.Error prints the
+// full URL, and an IP2Location URL carries the account token.
+func withoutURL(err error) error {
+	var transport *url.Error
+	if errors.As(err, &transport) {
+		return fmt.Errorf("%s: %w", transport.Op, transport.Err)
+	}
+	return err
+}
+
+// sourceID identifies a download address in the state file without storing
+// a token from its query: the redacted address and a digest of the full one.
+func sourceID(request *http.Request) string {
+	digest := sha256.Sum256([]byte(request.URL.String()))
+	return redact(request) + "#" + hex.EncodeToString(digest[:8])
 }
 
 func redact(request *http.Request) string {
@@ -261,7 +281,7 @@ func (u *Updater) fetch(ctx context.Context, feed Feed, source Source, state fee
 	}
 	response, err := client.Do(request.WithContext(ctx))
 	if err != nil {
-		return false, err
+		return false, withoutURL(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusNotModified && conditional {
@@ -296,7 +316,7 @@ func (u *Updater) fetch(ctx context.Context, feed Feed, source Source, state fee
 		u.Logger.Warn("close replaced GeoIP database", "feed", feed.Name, "error", err)
 	}
 	previous := state.File
-	state = feedState{File: name, URL: request.URL.String(), ETag: response.Header.Get("ETag"),
+	state = feedState{File: name, URL: sourceID(request), ETag: response.Header.Get("ETag"),
 		LastModified: response.Header.Get("Last-Modified"), CheckedAt: now, UpdatedAt: now}
 	if err := u.writeState(feed, state); err != nil {
 		return true, err

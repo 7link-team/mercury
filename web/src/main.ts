@@ -1,4 +1,6 @@
+import "./theme.css";
 import "./style.css";
+import { themeSwitch } from "./theme";
 import { initStaffUI } from "./staff";
 import { initRouting } from "./routing";
 import { initQueues } from "./queues";
@@ -8,7 +10,7 @@ import { AttachmentPanel } from "./attachments";
 import { initKnowledge } from "./knowledge";
 import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
-import { SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
+import { APIError, SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
 import { VisitorPanel, visitorCopy } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
@@ -48,7 +50,11 @@ const statusLabels: Record<string, ConversationLabel> = {
 let connectionLabel: ConversationLabel = "signedOut";
 let errorLabel: ConversationLabel | undefined;
 
+const appearance = themeSwitch(language.value);
+document.querySelector(".mast-end")?.prepend(appearance);
+
 function renderConversationLabels() {
+  appearance.relabel(language.value);
   const tenantLabel = document.getElementById("tenant-name");
   if (tenantLabel?.dataset.name) tenantLabel.textContent = visitorCopy(language.value).tenant + "：" + tenantLabel.dataset.name + " (" + tenantLabel.dataset.slug + ")";
   document.documentElement.lang = language.value;
@@ -357,8 +363,10 @@ platformContact.onclick = async () => {
   clearError();
   try {
     const session = await active.openPlatformSupport();
+    // The new window gets a one-time code, never the session token.
+    const handoff = await new SupportClient(session.token).createHandoff();
     target.opener = null;
-    target.location.href = location.pathname + location.search + "#requester=" + encodeURIComponent(session.token);
+    target.location.href = location.pathname + location.search + "#handoff=" + encodeURIComponent(handoff.code);
   } catch (cause) {
     target.close();
     showError(cause);
@@ -472,14 +480,24 @@ async function openAgent(token: string) {
   start(token, agent.actor_id, true, agent.admin);
 }
 {
-  // Session tokens arrive in the fragment, which is never sent to a server: a
-  // workbench opens platform support with #requester=, and an integrating
-  // platform opens the workbench for its signed-in staff with #staff=.
+  // A page opened for a signed-in person carries a one-time code in the
+  // fragment, which is never sent to a server: a workbench opens platform
+  // support, and an integrating platform opens the workbench for its staff or
+  // the chat for its customers. The code works once, within a minute, so a
+  // link cannot be reused or passed on to put someone in another person's chat.
+  // Session tokens in the fragment (#requester=, #staff=) are no longer accepted.
   const fragment = new URLSearchParams(location.hash.slice(1));
-  const requester = fragment.get("requester"), staff = fragment.get("staff");
-  if (requester || staff) {
+  const code = fragment.get("handoff");
+  if (code || fragment.has("requester") || fragment.has("staff")) {
     history.replaceState(null, "", location.pathname + location.search);
-    void (requester ? openRequester(requester) : openAgent(staff!)).catch(showError);
+    void (async () => {
+      if (!code) throw new Error(labelFor("handoffExpired"));
+      const session = await new SupportClient().redeemHandoff(code).catch((cause) => {
+        throw cause instanceof APIError && cause.status === 401 ? new Error(labelFor("handoffExpired")) : cause;
+      });
+      const who = await new SupportClient(session.token).identity();
+      await (who.role === "agent" ? openAgent(session.token) : openRequester(session.token));
+    })().catch(showError);
   }
 }
 onSubmit("agent", async (data) => {

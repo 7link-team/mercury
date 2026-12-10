@@ -187,6 +187,7 @@ func TestArchiveMySQL(t *testing.T) {
 
 	// Retention off keeps everything; one month deletes the conversation,
 	// its archive and its attachment objects.
+	chat.ConfigureArchivePolicy(support.ArchivePolicy{HotDays: 90})
 	if _, err := chat.RetentionRound(ctx, logger); err != nil {
 		t.Fatal(err)
 	}

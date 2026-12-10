@@ -93,6 +93,10 @@ func (s *Service) MarkSeen(userID string) {
 	}()
 }
 
+// ClientBucket groups requests for per-address limits: the client address,
+// or its /64 for IPv6.
+func (s *Service) ClientBucket(r *http.Request) string { return limitSource(s.ClientIP(r)) }
+
 // ClientIP returns the client address of a request, honoring trusted proxies.
 func (s *Service) ClientIP(r *http.Request) string {
 	return s.clientAddresses.source(r.RemoteAddr, r.Header.Get("X-Forwarded-For"))

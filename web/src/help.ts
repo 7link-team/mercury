@@ -1,21 +1,27 @@
+import "./theme.css";
 import "./help.css";
+import { isDark, onThemeChange, themeSwitch } from "./theme";
 import en from "./help/en-US";
 import ms from "./help/ms-MY";
 import zh from "./help/zh-CN";
 import { architecture } from "./help/architecture";
-import type { Block, Chapter, HelpContent, HelpLocale, Rich, Sample } from "./help/types";
+import type { Block, Chapter, Group, HelpContent, HelpLocale, Rich, Sample } from "./help/types";
 
 /**
  * Public help center. The page is rendered from structured content with DOM
  * APIs only (no innerHTML), so no text is ever interpreted as markup.
  */
 
-/** The architecture chapter (diagrams) follows the B2B2C chapter in every locale. */
+/** The architecture diagrams are the second half of the "How it works" article in every locale. */
 function withArchitecture(help: HelpContent): HelpContent {
-  const at = help.chapters.findIndex(entry => entry.id === "b2b2c") + 1;
-  const chapters = [...help.chapters];
-  chapters.splice(at > 0 ? at : chapters.length, 0, architecture(help.locale));
-  return { ...help, chapters };
+  const extra = architecture(help.locale);
+  const groups = help.groups.map(group => ({
+    ...group,
+    articles: group.articles.map(article => article.id === "how-it-works"
+      ? { ...article, sections: [...article.sections, ...extra.sections] }
+      : article),
+  }));
+  return { ...help, groups };
 }
 
 const contents: Record<HelpLocale, HelpContent> = { "zh-CN": withArchitecture(zh), "en-US": withArchitecture(en), "ms-MY": withArchitecture(ms) };
@@ -121,7 +127,6 @@ function table(head: string[], rows: Rich[][]) {
  */
 let mermaidLoader: Promise<typeof import("mermaid").default> | undefined;
 let diagramCount = 0;
-const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
 const diagramObserver = "IntersectionObserver" in window
   ? new IntersectionObserver(entries => {
     for (const entry of entries) {
@@ -136,7 +141,7 @@ function loadMermaid() {
   mermaidLoader ??= import("mermaid").then(module => module.default);
   return mermaidLoader.then(mermaid => {
     mermaid.initialize({
-      startOnLoad: false, securityLevel: "strict", theme: darkScheme.matches ? "dark" : "neutral",
+      startOnLoad: false, securityLevel: "strict", theme: isDark() ? "dark" : "neutral",
       fontFamily: getComputedStyle(document.body).fontFamily, themeVariables: { fontSize: "14px" },
       flowchart: { htmlLabels: true, useMaxWidth: true }, sequence: { useMaxWidth: true, wrap: true, width: 140, actorMargin: 40 },
     });
@@ -167,7 +172,8 @@ function diagram(source: string, caption: string) {
   return el("figure", { class: "diagram" }, box, el("figcaption", {}, caption));
 }
 
-darkScheme.addEventListener("change", () => {
+// Drawn diagrams carry their colors, so they are drawn again when the scheme changes.
+onThemeChange(() => {
   document.querySelectorAll<HTMLElement>(".diagram-box.is-drawn").forEach(box => { box.classList.remove("is-drawn"); void drawDiagram(box); });
 });
 
@@ -189,31 +195,74 @@ function block(item: Block, ui: HelpContent["ui"]): Node {
   }
 }
 
-function chapter(entry: Chapter, ui: HelpContent["ui"]) {
-  return el("section", { class: "chapter", "aria-labelledby": entry.id },
-    el("h2", { id: entry.id }, entry.title),
-    ...(entry.intro ?? []).map(item => block(item, ui)),
-    ...entry.sections.map(part => el("section", { class: "part", "aria-labelledby": part.id },
-      el("h3", { id: part.id }, part.title),
-      ...part.blocks.map(item => block(item, ui)))),
-    el("p", { class: "to-top" }, el("a", { href: "#top" }, ui.backToTop)));
+/** Links from earlier versions of the single-page help center keep working. */
+const aliases: Record<string, string> = {
+  overview: "introduction", architecture: "how-it-works", b2b2c: "orgs-queues-context", "queue-experience": "visitor",
+  administration: "workbench", clients: "web-sdk",
+};
+
+interface Located { article: Chapter; group: Group; section?: string }
+
+/** Finds the article for an id: an article, one of its sections, or an old chapter id. */
+function locate(help: HelpContent, raw: string): Located {
+  const id = aliases[raw] ?? raw;
+  for (const group of help.groups) {
+    for (const article of group.articles) {
+      if (article.id === id) return { article, group };
+      if (article.sections.some(part => part.id === id)) return { article, group, section: id };
+    }
+  }
+  return { article: help.groups[0].articles[0], group: help.groups[0] };
 }
 
-function contentsList(help: HelpContent) {
-  return el("ol", { class: "toc-list" }, ...help.chapters.map(entry =>
-    el("li", {},
-      el("a", { href: "#" + entry.id, "data-target": entry.id }, entry.title),
-      el("ol", {}, ...entry.sections.map(part => el("li", {}, el("a", { href: "#" + part.id, "data-target": part.id }, part.title)))))));
+function articleView(help: HelpContent, place: Located) {
+  const { ui } = help;
+  const { article, group } = place;
+  const all = help.groups.flatMap(entry => entry.articles);
+  const at = all.indexOf(article);
+  const previous = all[at - 1], next = all[at + 1];
+  const onPage = article.sections.length > 1
+    ? el("nav", { class: "on-page", "aria-label": ui.onThisPage },
+      el("p", { class: "on-page-title" }, ui.onThisPage),
+      el("ol", {}, ...article.sections.map(part => el("li", {}, el("a", { href: "#" + part.id }, part.title)))))
+    : null;
+  return el("article", { class: "chapter", "aria-labelledby": article.id },
+    el("p", { class: "crumb" }, group.title),
+    el("h1", { id: article.id, tabindex: "-1" }, article.title),
+    ...(article.intro ?? []).map(item => block(item, ui)),
+    onPage,
+    ...article.sections.map(part => el("section", { class: "part", "aria-labelledby": part.id },
+      el("h2", { id: part.id }, part.title),
+      ...part.blocks.map(item => block(item, ui)))),
+    el("nav", { class: "pager", "aria-label": ui.previous + " / " + ui.next },
+      previous ? el("a", { class: "pager-previous", href: "#" + previous.id }, el("span", {}, ui.previous), el("strong", {}, previous.title)) : el("span"),
+      next ? el("a", { class: "pager-next", href: "#" + next.id }, el("span", {}, ui.next), el("strong", {}, next.title)) : el("span")));
+}
+
+function menuList(help: HelpContent, current: string) {
+  return el("div", { class: "toc-groups" }, ...help.groups.map(group =>
+    el("section", { class: "toc-group", "aria-labelledby": "menu-" + group.id },
+      el("p", { class: "toc-group-title", id: "menu-" + group.id }, group.title),
+      el("ol", { class: "toc-list" }, ...group.articles.map(article => {
+        const link = el("a", { href: "#" + article.id, "data-target": article.id }, article.title);
+        if (article.id === current) link.setAttribute("aria-current", "page");
+        return el("li", {}, link);
+      })))));
 }
 
 let teardown: (() => void) | undefined;
+
+/** The id in the address: an article, a section, or nothing for the first article. */
+function hashId() { return decodeURIComponent(location.hash.slice(1)); }
 
 function render() {
   teardown?.();
   const help = contents[state.locale];
   const { ui } = help;
+  const place = locate(help, hashId());
+  state.current = place.article.id;
   document.documentElement.lang = state.locale;
-  document.title = ui.title + " · " + ui.brand;
+  document.title = place.article.title + " · " + ui.title + " · " + ui.brand;
 
   const select = el("select", { id: "help-language" }, ...languages.map(([value, label]) => {
     const option = el("option", { value }, label);
@@ -223,14 +272,14 @@ function render() {
   select.addEventListener("change", () => switchLocale(select.value as HelpLocale));
 
   const header = el("header", { class: "help-mast" },
-    el("a", { class: "help-brand", href: "./" }, ui.brand),
+    el("a", { class: "help-brand", href: "#" + help.groups[0].articles[0].id }, ui.brand, el("span", { class: "help-brand-sub" }, ui.title)),
     el("nav", { class: "help-links", "aria-label": ui.brand },
       el("a", { href: "./" }, ui.openApp),
       el("a", { href: "./console.html" }, ui.console),
       el("a", { href: "/docs" }, ui.apiReference)),
-    el("div", { class: "help-language" }, el("label", { for: "help-language" }, ui.language), select));
+    el("div", { class: "help-language" }, el("label", { for: "help-language" }, ui.language), select, themeSwitch(state.locale)));
 
-  const menu = el("details", { class: "toc-menu" }, el("summary", {}, ui.contents), contentsList(help));
+  const menu = el("details", { class: "toc-menu" }, el("summary", {}, ui.contents), menuList(help, place.article.id));
   menu.open = wide.matches;
   const toc = el("nav", { class: "help-toc", "aria-label": ui.contents }, menu);
   toc.addEventListener("click", event => {
@@ -239,73 +288,39 @@ function render() {
   const syncMenu = () => { menu.open = wide.matches; };
   wide.addEventListener("change", syncMenu);
 
-  const main = el("main", { id: "content", class: "help-content", tabindex: "-1" },
-    el("h1", {}, ui.title),
-    el("p", { class: "tagline" }, ui.tagline),
-    ...help.chapters.map(entry => chapter(entry, ui)));
+  const main = el("main", { id: "content", class: "help-content", tabindex: "-1" }, articleView(help, place));
 
   const root = document.getElementById("help")!;
   root.replaceChildren(
     el("a", { class: "skip", href: "#content" }, ui.skip),
-    el("div", { id: "top" }),
     header,
     el("div", { class: "help-layout" }, toc, main));
 
-  // Mark the section being read in the table of contents.
-  const headings = Array.from(main.querySelectorAll<HTMLElement>("h2[id], h3[id]"));
-  const links = new Map(Array.from(toc.querySelectorAll<HTMLAnchorElement>("a[data-target]")).map(link => [link.dataset.target!, link]));
-  let frame = 0;
-  const update = () => {
-    frame = 0;
-    let current = headings[0]?.id ?? "";
-    for (const heading of headings) {
-      if (heading.getBoundingClientRect().top <= 120) current = heading.id;
-      else break;
-    }
-    if (current === state.current && links.get(current)?.hasAttribute("aria-current")) return;
-    state.current = current;
-    for (const [id, link] of links) {
-      if (id === current) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    }
-  };
-  const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-  const observer = "IntersectionObserver" in window ? new IntersectionObserver(schedule, { rootMargin: "0px 0px -60% 0px" }) : undefined;
-  headings.forEach(heading => observer?.observe(heading));
-  window.addEventListener("scroll", schedule, { passive: true });
-  update();
-
-  teardown = () => {
-    observer?.disconnect();
-    window.removeEventListener("scroll", schedule);
-    wide.removeEventListener("change", syncMenu);
-    if (frame) window.cancelAnimationFrame(frame);
-  };
+  teardown = () => { wide.removeEventListener("change", syncMenu); };
+  return place;
 }
 
-function scrollToId(id: string) {
-  const target = id ? document.getElementById(id) : null;
-  // Instant: smooth scrolling would be cut short by layout work right after a render.
+function show(focus: boolean) {
+  const place = render();
+  // Instant: smooth scrolling would be cut short by the layout work of a new article.
+  const target = place.section ? document.getElementById(place.section) : null;
   if (target) target.scrollIntoView({ block: "start", behavior: "instant" });
   else window.scrollTo({ top: 0, behavior: "instant" });
+  if (focus) document.getElementById(place.article.id)?.focus({ preventScroll: true });
 }
 
 function switchLocale(locale: HelpLocale) {
-  const reading = state.current;
-  state = { locale, current: "" };
+  state = { locale, current: state.current };
   store(locale);
   const url = new URL(location.href);
   url.searchParams.set("lang", locale);
   history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  render();
-  // Keep the reader in the same place after the text changes length.
-  if (reading && window.scrollY > 0) scrollToId(reading);
+  show(false);
   document.getElementById("help-language")?.focus({ preventScroll: true });
 }
 
-render();
-if (location.hash) {
-  // The anchor did not exist when the browser parsed the URL; jump to it now and keep it.
-  history.scrollRestoration = "manual";
-  scrollToId(decodeURIComponent(location.hash.slice(1)));
-}
+history.scrollRestoration = "manual";
+// Each menu entry, section link and pager link changes the hash; the page
+// shows that article and moves focus to its title for screen readers.
+window.addEventListener("hashchange", () => show(true));
+show(false);

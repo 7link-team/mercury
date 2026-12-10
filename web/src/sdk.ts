@@ -1,6 +1,14 @@
 import { Centrifuge } from "centrifuge";
 
-export interface Session { token: string; actor_id: string; expires_at: string }
+export interface Session {
+  token: string; actor_id: string; expires_at: string;
+  /** Platform sessions only: a one-time code that opens the page as this person, valid for a minute. */
+  handoff?: Handoff;
+}
+/** Anonymous chat for an organization; `applies` is false without a platform, where anyone may chat. */
+export interface GuestAccess { open: boolean; applies: boolean }
+/** A one-time code for opening a page as a session's owner: `#handoff=<code>`. */
+export interface Handoff { code: string; expires_at: string }
 export interface StaffMember { id: string; login: string; name?: string; position?: string; admin: boolean; enabled: boolean }
 
 /** A staff member as shown to people: display name, then position. */
@@ -170,10 +178,16 @@ export interface ConversationContext extends ClientContext {
 
 const webAddress = (value: string | undefined) => {
   if (!value || value.length > 2048) return undefined;
-  try { return /^https?:$/.test(new URL(value).protocol) ? value : undefined; } catch { return undefined; }
+  try {
+    const address = new URL(value);
+    if (!/^https?:$/.test(address.protocol)) return undefined;
+    // The fragment and credentials can hold tokens; the agent needs neither.
+    address.hash = ""; address.username = ""; address.password = "";
+    return address.href;
+  } catch { return undefined; }
 };
 const clipText = (value: string | undefined, max: number) => {
-  const text = (value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim();
+  const text = (value ?? "").replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").trim();
   return text ? Array.from(text).slice(0, max).join("") : undefined;
 };
 
@@ -275,6 +289,10 @@ export class SupportClient {
   }
 
   identity() { return this.request<SessionInfo>("GET", "/v1/session"); }
+  /** A one-time code that opens a page as this session's owner, valid for a minute. */
+  createHandoff() { return this.request<Handoff>("POST", "/v1/session/handoffs"); }
+  /** Exchanges a one-time hand-off code for a new session of the same person. */
+  redeemHandoff(code: string) { return this.request<Session>("POST", "/v1/session/handoffs/redeem", { code }); }
   /** Opens a platform support session for an agent of a linked merchant tenant. */
   openPlatformSupport() { return this.request<Session>("POST", "/v1/platform-support/sessions"); }
 
@@ -457,6 +475,9 @@ export class SupportClient {
   consoleSettings() { return this.request<ConsoleSetting[]>("GET", "/v1/console/settings"); }
 
   /** Queue policies of the caller's tenant, default queue first. Tenant admins only. */
+  /** Whether anonymous visitors may chat with the administrator's organization. */
+  guestAccess() { return this.request<GuestAccess>("GET", "/v1/console/guest-access"); }
+  setGuestAccess(open: boolean) { return this.request<GuestAccess>("PUT", "/v1/console/guest-access", { open }); }
   queuePolicies() { return this.request<QueuePolicy[]>("GET", "/v1/console/queue-policies"); }
   /** Replaces a queue's overrides; omitted or null fields inherit the platform default. */
   updateQueuePolicy(queue: string, change: QueuePolicyChange) {

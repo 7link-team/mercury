@@ -53,23 +53,25 @@ type consoleState struct {
 // ConfigureConsole enables operator features and the console data sources.
 func (s *Service) ConfigureConsole(config ConsoleConfig) { s.console.config = config }
 
-// isOperator reports whether the caller administers the platform: the tenant
-// named by IM_OPERATOR_TENANT or, without it, a top organization that the
-// platform created.
+// isOperator reports whether the caller administers the deployment: the
+// tenant named by IM_OPERATOR_TENANT or, without it, the organization marked
+// as operator (the setup form's organization, or the first top-level
+// organization a signed platform assertion declares as type "platform").
+// Nothing is inferred from an organization's place in the tree.
 func (s *Service) isOperator(ctx context.Context, caller actor) (bool, error) {
 	if !caller.admin || caller.role != "agent" {
 		return false, nil
 	}
-	var slug, origin string
-	var parent sql.NullInt64
-	err := s.db.QueryRowContext(ctx, "SELECT slug, origin, parent_id FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug, &origin, &parent)
+	var slug string
+	var marked bool
+	err := s.db.QueryRowContext(ctx, "SELECT slug, operator_at IS NOT NULL FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug, &marked)
 	if err != nil {
 		return false, lookupError(err)
 	}
 	if operator := s.console.config.OperatorTenant; operator != "" {
 		return slug == operator, nil
 	}
-	return origin == "platform" && !parent.Valid, nil
+	return marked, nil
 }
 
 func (s *Service) requireOperator(ctx context.Context, caller actor) error {

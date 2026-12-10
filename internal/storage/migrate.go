@@ -8,6 +8,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"time"
 
@@ -53,6 +54,8 @@ func Open(dsn string) (*sql.DB, error) {
 		}
 		config.TLS = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 		config.AllowFallbackToPlaintext = false
+	} else if err := requireTLS(config, os.Getenv("IM_MYSQL_TLS")); err != nil {
+		return nil, err
 	}
 	connector, err := mysql.NewConnector(config)
 	if err != nil {
@@ -150,4 +153,47 @@ func CheckSchema(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	return nil
+}
+
+// requireTLS encrypts and verifies connections to a MySQL server on another
+// host unless the DSN chooses a tls mode itself or IM_MYSQL_TLS is "off".
+// Credentials and conversations must not cross a network in clear text.
+// Loopback and socket connections stay as they are.
+func requireTLS(config *mysql.Config, mode string) error {
+	switch mode {
+	case "", "verify":
+	case "off":
+		return nil
+	default:
+		return errors.New("IM_MYSQL_TLS must be verify or off")
+	}
+	if config.TLSConfig != "" || config.TLS != nil || config.Net != "tcp" {
+		// "preferred" falls back to clear text, so an attacker on the path can force it.
+		if (config.TLSConfig == "false" || config.TLSConfig == "preferred") && config.Net == "tcp" && !loopback(config.Addr) {
+			return errors.New("IM_MYSQL_DSN allows clear text to a remote server; set IM_MYSQL_TLS=off to accept that")
+		}
+		return nil
+	}
+	if loopback(config.Addr) {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(config.Addr)
+	if err != nil {
+		host = config.Addr
+	}
+	config.TLS = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+	config.AllowFallbackToPlaintext = false
+	return nil
+}
+
+func loopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		host = address
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

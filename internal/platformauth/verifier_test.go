@@ -135,3 +135,42 @@ func TestVerifierURLAndOutage(t *testing.T) {
 		t.Fatal("weak RSA key accepted")
 	}
 }
+
+func TestVerifierFetchIgnoresCallerCancel(t *testing.T) {
+	platform := platformtest.New()
+	defer platform.Close()
+	verifier, err := NewVerifier(platform.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A caller that has already hung up must not fail the fetch for the next
+	// caller within the 30-second refetch interval.
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, _ = verifier.Verify(canceled, platform.Sign(nil))
+	if _, err := verifier.Verify(context.Background(), platform.Sign(nil)); err != nil {
+		t.Fatalf("assertion refused after a canceled first request: %v", err)
+	}
+}
+
+func TestVerifierStopsServingStaleKeys(t *testing.T) {
+	platform := platformtest.New()
+	verifier, err := NewVerifier(platform.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := verifier.Warm(ctx); err != nil {
+		t.Fatal(err)
+	}
+	token := platform.Sign(nil)
+	platform.Close()
+	verifier.fetchedAt, verifier.triedAt = time.Now().Add(-20*time.Minute), time.Time{}
+	if _, err := verifier.Verify(ctx, token); err != nil {
+		t.Fatalf("cached key refused while the platform is briefly unreachable: %v", err)
+	}
+	verifier.fetchedAt, verifier.triedAt = time.Now().Add(-2*time.Hour), time.Time{}
+	if _, err := verifier.Verify(ctx, token); err == nil {
+		t.Fatal("cached key still accepted an hour after the platform became unreachable")
+	}
+}
