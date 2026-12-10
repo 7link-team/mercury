@@ -13,7 +13,7 @@ import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
 import { APIError, SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
 import { cardOffer, cardView, launchCard } from "./cards";
-import { VisitorPanel, visitorCopy } from "./visitor";
+import { VisitorPanel } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
 
@@ -80,14 +80,20 @@ const appearance = themeSwitch(language.value);
 // Language, then theme, then help: the same order as the console and help center.
 language.after(appearance);
 
+/** "Organization: Name (slug)", with the colon each language uses. */
+function organizationLine(name: string, slug: string) {
+  return labelFor("tenant") + labelFor("colon") + name + " (" + slug + ")";
+}
+
 function renderConversationLabels() {
   appearance.relabel(language.value);
   const tenantLabel = document.getElementById("tenant-name");
-  if (tenantLabel?.dataset.name) tenantLabel.textContent = visitorCopy(language.value).tenant + "：" + tenantLabel.dataset.name + " (" + tenantLabel.dataset.slug + ")";
+  if (tenantLabel?.dataset.name) tenantLabel.textContent = organizationLine(tenantLabel.dataset.name, tenantLabel.dataset.slug ?? "");
   document.documentElement.lang = language.value;
   document.title = "7link " + labelFor("brand");
   element<HTMLAnchorElement>("help-link").href = "help.html?lang=" + encodeURIComponent(language.value);
   const labels: Record<string, ConversationLabel> = {
+    "#skip": "skip",
     ".brand span": "brand",
     "#help-link": "help",
     "aside h1": "conversations",
@@ -104,6 +110,7 @@ function renderConversationLabels() {
     "#claim": "claim",
     "label[for=text]": "message",
     "#composer button:not([type])": "send",
+    "#composer-hint": "composerHint",
   };
   for (const [selector, key] of Object.entries(labels)) {
     document.querySelector(selector)!.textContent = labelFor(key);
@@ -158,8 +165,41 @@ const loginSection = element("login");
 let loginForm: HTMLFormElement | undefined;
 loginSection.addEventListener("submit", event => { loginForm = event.target as HTMLFormElement; }, true);
 
+/**
+ * The signed-in session and its open conversation, kept for this tab only, so
+ * a reload returns to the same place. Cleared on sign-out and when the server
+ * refuses the token.
+ */
+interface SavedSession { token: string; conversation?: string }
+const sessionKey = "im.session";
+let savedSession: SavedSession | undefined;
+function readSession(): SavedSession | undefined {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(sessionKey) ?? "null");
+    if (value && typeof value === "object" && typeof (value as SavedSession).token === "string") {
+      const { token, conversation } = value as SavedSession;
+      return { token, conversation: typeof conversation === "string" ? conversation : undefined };
+    }
+  } catch { /* unreadable or unavailable: start signed out */ }
+  return undefined;
+}
+function saveSession(value?: SavedSession) {
+  savedSession = value;
+  try {
+    if (value) sessionStorage.setItem(sessionKey, JSON.stringify(value));
+    else sessionStorage.removeItem(sessionKey);
+  } catch { /* storage unavailable: a reload signs out */ }
+}
+/** A conversation to reopen once the restored session's inbox has loaded. */
+let restoreConversation: string | undefined;
+
 function showError(cause: unknown) {
+  const unauthorized = cause instanceof APIError && cause.status === 401;
+  // A session the server no longer accepts must not come back on reload.
+  if (unauthorized) saveSession();
   errorLabel = conversationErrorLabel(cause);
+  // Before signing in, a refused token was never a session of this person.
+  if (unauthorized && !loginSection.hidden) errorLabel = "invalidToken";
   const text = errorLabel ? labelFor(errorLabel) : cause instanceof Error ? cause.message : String(cause);
   if (!loginSection.hidden && loginForm) {
     error.textContent = "";
@@ -173,6 +213,17 @@ function clearError() {
   errorLabel = undefined;
   error.textContent = "";
   if (loginForm) formError(loginForm, "");
+}
+
+/**
+ * On a phone the inbox is stacked above the conversation, so a conversation
+ * that was just created or opened would start below the fold.
+ */
+const stacked = window.matchMedia("(max-width: 690px)");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+function revealConversation() {
+  if (!stacked.matches || !current) return;
+  document.querySelector<HTMLElement>(".chat")?.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
 }
 
 const visitorPanel = new VisitorPanel(element<HTMLDetailsElement>("visitor-panel"), () => language.value);
@@ -247,6 +298,9 @@ function requesterLabel(room?: Pick<InboxItem, "requester">) {
 }
 
 function renderRoom() {
+  if (savedSession && client && !restoreConversation && savedSession.conversation !== current?.id) {
+    saveSession({ token: savedSession.token, conversation: current?.id });
+  }
   callPanel.render();
   lifecycle.render();
   tickets.render();
@@ -341,6 +395,14 @@ async function sync() {
         if (!refreshed) messages = [];
         current = refreshed;
       }
+      if (restoreConversation) {
+        const id = restoreConversation;
+        restoreConversation = undefined;
+        if (!current) {
+          current = rooms.find((room) => room.id === id);
+          revealConversation();
+        }
+      }
       roomList.replaceChildren(...rooms.map((room) => {
         const item = document.createElement("li");
         const button = document.createElement("button");
@@ -395,6 +457,7 @@ async function sync() {
           }
           current = room;
           renderRoom();
+          revealConversation();
           void sync();
         };
         item.append(button);
@@ -471,6 +534,7 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   stopWatching?.();
   actorID = id;
   agent = isAgent;
+  if (savedSession?.token !== token) saveSession({ token });
   const selectedClient = new SupportClient(token);
   client = selectedClient;
   staffUI.setClient(admin ? selectedClient : undefined);
@@ -482,7 +546,7 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   tenantName.hidden = true;
   void selectedClient.identity().then((info) => {
     if (client !== selectedClient) return;
-    tenantName.textContent = visitorCopy(language.value).tenant + "：" + info.tenant.name + " (" + info.tenant.slug + ")";
+    tenantName.textContent = organizationLine(info.tenant.name, info.tenant.slug);
     tenantName.dataset.name = info.tenant.name;
     tenantName.dataset.slug = info.tenant.slug;
     tenantName.hidden = false;
@@ -584,6 +648,9 @@ async function openAgent(token: string) {
   const code = fragment.get("handoff");
   if (code || fragment.has("requester") || fragment.has("staff")) {
     history.replaceState(null, "", location.pathname + location.search);
+    // A window opened from a signed-in tab starts with a copy of its storage;
+    // it belongs to the person the code names, never to the opener.
+    saveSession();
     void (async () => {
       if (!code) throw new Error(labelFor("handoffExpired"));
       const session = await new SupportClient().redeemHandoff(code).catch((cause) => {
@@ -592,6 +659,23 @@ async function openAgent(token: string) {
       const who = await new SupportClient(session.token).identity();
       await (who.role === "agent" ? openAgent(session.token) : openRequester(session.token));
     })().catch(showError);
+  } else {
+    // After a reload, return to the session and conversation this tab had open.
+    const saved = readSession();
+    if (saved) {
+      savedSession = saved;
+      restoreConversation = saved.conversation;
+      void new SupportClient(saved.token).identity().then((who) => {
+        if (client || savedSession?.token !== saved.token) return;
+        if (who.role === "agent") start(saved.token, who.actor_id, true, who.admin);
+        else if (who.role === "guest") start(saved.token, who.actor_id, false, false, who.queue_id ?? "");
+        else { saveSession(); restoreConversation = undefined; }
+      }, (cause) => {
+        if (client || savedSession?.token !== saved.token) return;
+        restoreConversation = undefined;
+        if (cause instanceof APIError && cause.status === 401) saveSession();
+      });
+    }
   }
 }
 onSubmit("agent", async (data) => {
@@ -610,6 +694,7 @@ onSubmit("create", async (data) => {
   createForm.reset();
   messages = [];
   await sync();
+  revealConversation();
 });
 onSubmit("composer", async (data) => {
   if (!client || !current) return;
@@ -620,6 +705,28 @@ onSubmit("composer", async (data) => {
   sendDraft = undefined;
   if (current?.id === id) composer.reset();
   await sync();
+});
+/**
+ * With a keyboard and mouse, Enter sends and Shift+Enter starts a new line, as
+ * in most chat tools. Enter that confirms an input-method candidate (Chinese,
+ * Japanese and others) never sends. On touch screens Enter keeps adding a line,
+ * since the on-screen keyboard has no Shift and the Send button is at hand.
+ */
+const finePointer = window.matchMedia("(pointer: fine)");
+const messageBox = element<HTMLTextAreaElement>("text");
+const composerHint = element("composer-hint");
+function renderComposerHint() {
+  composerHint.hidden = !finePointer.matches;
+  if (finePointer.matches) messageBox.setAttribute("aria-describedby", composerHint.id);
+  else messageBox.removeAttribute("aria-describedby");
+}
+finePointer.addEventListener("change", renderComposerHint);
+renderComposerHint();
+messageBox.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229) return;
+  if (!finePointer.matches) return;
+  event.preventDefault();
+  composer.requestSubmit();
 });
 claim.onclick = async () => {
   if (!client || !current || claim.disabled) return;
@@ -633,6 +740,8 @@ element("logout").onclick = () => {
   stopWatching?.();
   const active = client;
   client = undefined;
+  saveSession();
+  restoreConversation = undefined;
   staffUI.setClient();
   operations.setClient();
   knowledge.setClient();

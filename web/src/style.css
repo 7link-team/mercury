@@ -4,6 +4,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; min-height: 100dvh; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 30; padding: 10px 16px; background: var(--surface-solid); color: var(--ink); border-radius: 999px; }
+.skip:focus { top: 12px; }
+main:focus { outline: none; }
 .mast {
   position: relative; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px;
   min-height: 64px; margin: 12px max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); padding: 8px 10px 8px 20px;
@@ -29,9 +32,9 @@ h1 { margin-bottom: 20px; font-size: 28px; font-weight: 700; letter-spacing: -.0
 h2 { font-size: 21px; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
 form { display: grid; gap: 9px; margin-bottom: 18px; }
 label { font-size: 14px; font-weight: 600; }
-#login details, #staff-management, #queue-management { border: 1px solid var(--line); border-radius: 18px; padding: 0 14px; margin-bottom: 16px; background: var(--soft); }
-#login summary, #staff-management summary, #queue-management summary { min-height: 44px; cursor: pointer; padding: 11px 0; font-weight: 600; }
-#login details form, #staff-management form, #queue-management form { margin-top: 10px; }
+#login details, #staff-management, #routing-schedule, #queue-management { border: 1px solid var(--line); border-radius: 18px; padding: 0 14px; margin-bottom: 16px; background: var(--soft); }
+#login summary, #staff-management summary, #routing-schedule summary, #queue-management summary { min-height: 44px; cursor: pointer; padding: 11px 0; font-weight: 600; }
+#login details form, #staff-management form, #routing-schedule form, #queue-management form { margin-top: 10px; }
 #staff-status:not(:empty), #staff-list, #staff-more { margin: 12px 0; }
 #staff-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 #staff-list button { margin-left: auto; }
@@ -55,6 +58,7 @@ ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 8px; }
 .room strong { overflow-wrap: anywhere; }
 .room-requester { color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
 #inbox-search { margin: 14px 0 0; }
+#rooms { margin-bottom: 16px; }
 #inbox-status:not(:empty), #inbox-more { margin-top: 12px; }
 .unread { width: fit-content; color: var(--on-primary); background: var(--primary); padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
 small, .chat-head p { color: var(--muted); font-size: 13px; }
@@ -106,11 +110,11 @@ dialog::backdrop { background: rgb(20 16 12 / 40%); -webkit-backdrop-filter: blu
 #room-transfer-form { margin: 0; }
 #routing-controls { margin: 16px 0; }
 #routing-status:not(:empty) { margin: 8px 0 12px; }
-#room-target, #queue-management select, #create-queue, #routing-controls select { min-height: 44px; max-width: 100%; font: inherit; color: inherit; }
+#room-target, #queue-management select, #create-queue, #routing-schedule select, #routing-capacity select { min-height: 44px; max-width: 100%; font: inherit; color: inherit; }
 #call-mute[aria-pressed=true] { border-color: var(--focus); background: var(--tint); }
 #tenant-name { margin: -6px 0 14px; color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 #visitor-panel { grid-row: 3; margin: 0; padding: 12px 26px; border-bottom: 1px solid var(--line); font-size: .9rem; }
-#visitor-panel summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 32px; display: flex; align-items: center; }
+#visitor-panel summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: 44px; display: flex; align-items: center; }
 #visitor-panel dl { display: grid; grid-template-columns: minmax(96px, max-content) minmax(0, 1fr); gap: 4px 14px; margin: 8px 0 0; max-height: 34vh; overflow: auto; }
 #visitor-panel dt { color: var(--muted); }
 #visitor-panel dd { margin: 0; overflow-wrap: anywhere; }
@@ -127,6 +131,7 @@ dialog::backdrop { background: rgb(20 16 12 / 40%); -webkit-backdrop-filter: blu
 .bubble p { margin-top: 3px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 #composer { grid-row: 6; grid-template-columns: minmax(0,1fr) auto; align-items: end; padding: 14px 18px; margin: 0; border-top: 1px solid var(--line); background: var(--surface); }
 textarea { resize: vertical; }
+#composer-hint { grid-column: 1 / -1; margin-top: -2px; }
 #attachment-tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #attachment-status { margin: 0; width: 100%; overflow-wrap: anywhere; }
 #attachment-status:empty { display: none; }

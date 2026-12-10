@@ -8,13 +8,14 @@
   <script>try{var t=localStorage.getItem("mercury.theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
+  <a class="skip" href="#main" id="skip">跳到主要内容</a>
   <header class="mast"><a class="brand" href="./">7link <span>客服</span></a><span class="mast-end"><label class="sr-only" for="staff-language" data-account-label="language">界面语言</label><select id="staff-language" class="mast-language"><option value="zh-CN">简体中文</option><option value="en-US">English</option><option value="ms-MY">Bahasa Melayu</option></select><a id="help-link" class="mast-help" href="help.html" target="_blank" rel="noopener">帮助中心</a><span id="status" role="status">尚未连接</span></span></header>
-  <main>
+  <main id="main" tabindex="-1">
     <aside>
       <h1>会话</h1>
       <p id="tenant-name" hidden></p>
       <section id="login">
-        <form id="guest"><label for="tenant">租户标识</label><input id="tenant" name="tenant" required maxlength="63" autocomplete="organization"><button>以访客进入</button></form>
+        <form id="guest"><label for="tenant">组织</label><input id="tenant" name="tenant" required maxlength="63" autocomplete="organization"><button>以访客进入</button></form>
         <details>
           <summary id="requester-entry">使用客户会话令牌</summary>
           <form id="requester">
@@ -24,7 +25,7 @@
           </form>
         </details>
         <form id="staff-login">
-          <label for="staff-tenant" data-account-label="tenant">租户标识</label><input id="staff-tenant" name="tenant" required maxlength="63">
+          <label for="staff-tenant" data-account-label="tenant">组织</label><input id="staff-tenant" name="tenant" required maxlength="63">
           <label for="staff-login-name" data-account-label="username">坐席账号</label><input id="staff-login-name" name="login" required autocomplete="username" maxlength="64">
           <label for="staff-password" data-account-label="password">密码</label><input id="staff-password" name="password" type="password" required autocomplete="current-password" maxlength="256">
           <button data-account-label="signIn">坐席登录</button>
@@ -39,78 +40,18 @@
         <form id="agent"><label for="token">坐席令牌</label><input id="token" type="password" name="token" required autocomplete="off"><button class="outline">进入坐席工作台</button></form>
       </section>
       <button id="logout" class="outline" data-account-label="signOut" hidden>退出登录</button>
-      <details id="staff-management" hidden>
-        <summary data-account-label="manage">管理坐席</summary>
-        <form id="staff-invite">
-          <label for="staff-invite-login" data-account-label="inviteLogin">邀请账号</label><input id="staff-invite-login" name="login" maxlength="64" required>
-          <button data-account-label="createInvite">生成邀请码</button>
-        </form>
-        <label id="issued-label" for="staff-issued" data-account-label="issued" hidden>一次性邀请码</label><input id="staff-issued" readonly hidden>
-        <ul id="staff-list" aria-label="坐席成员" data-account-aria="members"></ul>
-        <button id="staff-more" type="button" class="outline" data-account-label="more" hidden>更多坐席</button>
-        <details id="online-users">
-          <summary data-account-label="online">在线用户</summary>
-          <button id="online-refresh" type="button" class="outline" data-account-label="refresh">刷新</button>
-          <p id="online-summary" role="status"></p>
-          <ul id="online-list" aria-label="在线用户" data-account-aria="online"></ul>
-        </details>
-      </details>
-      <p id="staff-status" role="status"></p>
       <section id="routing-controls" hidden>
         <button id="routing-toggle" type="button" class="outline" aria-pressed="false">开始接待</button>
         <p id="routing-status" role="status"></p>
-        <details id="routing-schedule" hidden>
-          <summary data-routing-text="schedule"></summary>
-          <form id="routing-schedule-form">
-            <label for="schedule-staff" data-routing-text="agent"></label>
-            <select id="schedule-staff" required></select>
-            <fieldset id="schedule-editor" disabled>
-              <label class="sla-toggle"><input id="schedule-enabled" type="checkbox"><span data-routing-text="enforce"></span></label>
-              <div id="schedule-shifts"></div>
-              <button id="schedule-add" type="button" class="outline" data-routing-text="addShift"></button>
-              <button id="schedule-save" data-routing-text="saveSchedule"></button>
-            </fieldset>
-          </form>
-          <p id="schedule-status" role="status"></p>
-        </details>
-        <form id="routing-capacity" hidden>
-          <label for="capacity-staff" data-routing-text="agent">坐席账号</label>
-          <select id="capacity-staff" required></select>
-          <label for="staff-capacity" data-routing-text="capacity">并发容量</label>
-          <input id="staff-capacity" type="number" min="1" max="100" required>
-          <button data-routing-text="save">保存容量</button>
-        </form>
       </section>
-      <details id="queue-management" hidden>
-        <summary data-queue-text="manage">管理队列</summary>
-        <form id="queue-create"><label for="queue-name" data-queue-text="name">队列名称</label><input id="queue-name" name="name" maxlength="100" required><button data-queue-text="create">新增队列</button></form>
-        <form id="queue-assignment">
-          <label for="queue-admin-select" data-queue-text="queue">客服队列</label><select id="queue-admin-select" required></select>
-          <label for="queue-agent" data-queue-text="agent">坐席成员</label><select id="queue-agent" required></select>
-          <button name="action" value="add" data-queue-text="add">加入队列</button>
-          <button name="action" value="remove" class="outline" data-queue-text="remove">移出队列</button>
-        </form>
-        <form id="ticket-sla-policy">
-          <label for="ticket-sla-queue" data-queue-text="slaQueue"></label>
-          <select id="ticket-sla-queue"></select>
-          <label for="ticket-sla-minutes" data-queue-text="slaMinutes"></label>
-          <input id="ticket-sla-minutes" type="number" min="0" max="43200" step="1" required aria-describedby="ticket-sla-help">
-          <label for="first-response-minutes" data-queue-text="firstResponse"></label>
-          <input id="first-response-minutes" type="number" min="0" max="43200" step="1" required aria-describedby="ticket-sla-help">
-          <small id="ticket-sla-help" data-queue-text="slaHelp"></small>
-          <fieldset id="sla-business-calendar" disabled></fieldset>
-          <label class="sla-toggle"><input id="sla-escalate-overdue" type="checkbox"><span data-queue-text="slaEscalate"></span></label>
-          <button id="ticket-sla-save" type="submit" data-queue-text="slaSave" disabled></button>
-        </form>
-        <ul id="queue-members" aria-label="当前队列成员"></ul>
-        <p id="queue-status" role="status"></p>
-      </details>
       <form id="create" hidden><div id="queue-option" hidden><label for="create-queue" data-queue-text="queue">客服队列</label><select id="create-queue" name="queue"></select></div><label for="subject">咨询主题</label><input id="subject" name="subject" required maxlength="160"><button>新建会话</button></form>
       <form id="inbox-search" hidden>
         <label for="inbox-query">搜索会话</label><input id="inbox-query" name="query" type="search" maxlength="100">
         <button class="outline">搜索</button>
       </form>
       <p id="inbox-status" role="status"></p>
+      <ul id="rooms" aria-label="会话列表"></ul>
+      <button id="inbox-more" class="outline" type="button" hidden>加载更多</button>
       <button id="knowledge-open" class="outline" type="button" hidden></button>
       <button id="platform-contact" class="outline" type="button" hidden></button>
       <dialog id="knowledge-dialog" aria-labelledby="knowledge-title">
@@ -154,8 +95,68 @@
         <button id="operations-close" type="button" class="outline"></button>
       </dialog>
       <button id="tickets-open" class="outline" type="button" hidden></button>
-      <ul id="rooms" aria-label="会话列表"></ul>
-      <button id="inbox-more" class="outline" type="button" hidden>加载更多</button>
+      <details id="staff-management" hidden>
+        <summary data-account-label="manage">管理坐席</summary>
+        <form id="staff-invite">
+          <label for="staff-invite-login" data-account-label="inviteLogin">邀请账号</label><input id="staff-invite-login" name="login" maxlength="64" required>
+          <button data-account-label="createInvite">生成邀请码</button>
+        </form>
+        <label id="issued-label" for="staff-issued" data-account-label="issued" hidden>一次性邀请码</label><input id="staff-issued" readonly hidden>
+        <ul id="staff-list" aria-label="坐席成员" data-account-aria="members"></ul>
+        <button id="staff-more" type="button" class="outline" data-account-label="more" hidden>更多坐席</button>
+        <details id="online-users">
+          <summary data-account-label="online">在线用户</summary>
+          <button id="online-refresh" type="button" class="outline" data-account-label="refresh">刷新</button>
+          <p id="online-summary" role="status"></p>
+          <ul id="online-list" aria-label="在线用户" data-account-aria="online"></ul>
+        </details>
+      </details>
+      <p id="staff-status" role="status"></p>
+      <details id="routing-schedule" hidden>
+        <summary data-routing-text="schedule"></summary>
+        <form id="routing-schedule-form">
+          <label for="schedule-staff" data-routing-text="agent"></label>
+          <select id="schedule-staff" required></select>
+          <fieldset id="schedule-editor" disabled>
+            <label class="sla-toggle"><input id="schedule-enabled" type="checkbox"><span data-routing-text="enforce"></span></label>
+            <div id="schedule-shifts"></div>
+            <button id="schedule-add" type="button" class="outline" data-routing-text="addShift"></button>
+            <button id="schedule-save" data-routing-text="saveSchedule"></button>
+          </fieldset>
+        </form>
+        <p id="schedule-status" role="status"></p>
+      </details>
+      <form id="routing-capacity" hidden>
+        <label for="capacity-staff" data-routing-text="agent">坐席账号</label>
+        <select id="capacity-staff" required></select>
+        <label for="staff-capacity" data-routing-text="capacity">并发容量</label>
+        <input id="staff-capacity" type="number" min="1" max="100" required>
+        <button data-routing-text="save">保存容量</button>
+      </form>
+      <details id="queue-management" hidden>
+        <summary data-queue-text="manage">管理队列</summary>
+        <form id="queue-create"><label for="queue-name" data-queue-text="name">队列名称</label><input id="queue-name" name="name" maxlength="100" required><button data-queue-text="create">新增队列</button></form>
+        <form id="queue-assignment">
+          <label for="queue-admin-select" data-queue-text="queue">客服队列</label><select id="queue-admin-select" required></select>
+          <label for="queue-agent" data-queue-text="agent">坐席成员</label><select id="queue-agent" required></select>
+          <button name="action" value="add" data-queue-text="add">加入队列</button>
+          <button name="action" value="remove" class="outline" data-queue-text="remove">移出队列</button>
+        </form>
+        <form id="ticket-sla-policy">
+          <label for="ticket-sla-queue" data-queue-text="slaQueue"></label>
+          <select id="ticket-sla-queue"></select>
+          <label for="ticket-sla-minutes" data-queue-text="slaMinutes"></label>
+          <input id="ticket-sla-minutes" type="number" min="0" max="43200" step="1" required aria-describedby="ticket-sla-help">
+          <label for="first-response-minutes" data-queue-text="firstResponse"></label>
+          <input id="first-response-minutes" type="number" min="0" max="43200" step="1" required aria-describedby="ticket-sla-help">
+          <small id="ticket-sla-help" data-queue-text="slaHelp"></small>
+          <fieldset id="sla-business-calendar" disabled></fieldset>
+          <label class="sla-toggle"><input id="sla-escalate-overdue" type="checkbox"><span data-queue-text="slaEscalate"></span></label>
+          <button id="ticket-sla-save" type="submit" data-queue-text="slaSave" disabled></button>
+        </form>
+        <ul id="queue-members" aria-label="当前队列成员"></ul>
+        <p id="queue-status" role="status"></p>
+      </details>
     </aside>
     <section class="chat" aria-label="当前会话">
       <header class="chat-head"><div><h2 id="title">请选择会话</h2><p id="detail">登录后可开始咨询。</p></div><div class="call-actions"><button id="claim" hidden>领取</button><button id="call-start" class="outline" hidden>语音通话</button><button id="room-transfer" class="outline" hidden>转接</button><button id="ticket-create" class="outline" type="button" hidden></button><button id="room-close" class="outline" hidden>结束会话</button></div></header>
@@ -197,8 +198,9 @@
       <div id="card-offer" hidden></div>
       <form id="composer" hidden>
         <label class="sr-only" for="text">回复内容</label>
-        <textarea id="text" name="text" rows="2" maxlength="4000" placeholder="输入消息" required></textarea>
+        <textarea id="text" name="text" rows="2" maxlength="4000" placeholder="输入消息" required aria-describedby="composer-hint"></textarea>
         <button>发送</button>
+        <small id="composer-hint">按 Enter 发送，Shift+Enter 换行</small>
         <div id="attachment-tools" hidden>
           <input id="attachment-file" type="file" hidden>
           <button id="attachment-choose" class="outline" type="button"></button>
