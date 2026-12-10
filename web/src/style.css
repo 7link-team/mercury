@@ -397,18 +397,48 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 .left-contact q { color: var(--muted); }
 .message-tag { display: inline-block; padding: 0 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-weight: 700; font-size: 11.5px; }
 
-/* Product cards: in a bubble the card carries its own surface, so the bubble steps back. */
-.bubble.has-card { padding: 8px; }
-.bubble.has-card > small { display: block; padding: 2px 8px 6px; }
-.product-card { display: flex; gap: 12px; align-items: flex-start; width: min(340px, 100%); padding: 10px; border: 1px solid var(--line); border-radius: var(--r-small, 14px); background: var(--surface-solid); color: var(--ink); text-align: left; }
-.product-card img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: var(--soft); }
-.product-card-body { display: grid; gap: 3px; min-width: 0; }
-.product-card-body strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.product-card-price { font-weight: 700; color: var(--bad); }
-.product-card dl { display: grid; grid-template-columns: auto 1fr; gap: 0 8px; margin: 2px 0 0; font-size: 13px; color: var(--muted); }
-.product-card dd { margin: 0; overflow-wrap: anywhere; }
-.product-card a { justify-self: start; display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; font-weight: 600; color: var(--link); }
-.product-card-note { font-size: 12px; color: var(--warn); }
+/* Product cards: in a bubble the card carries its own surface, so the bubble steps back.
+   The image on top in a fixed shape, then the title, price, options, "View item" and the footer. */
+.bubble.has-card { padding: 6px; }
+.bubble.has-card > small { display: block; padding: 4px 10px 7px; }
+.product-card { display: flex; flex-direction: column; width: 296px; max-width: 100%; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--r-card); background: var(--surface-solid); color: var(--ink); text-align: start; box-shadow: 0 1px 3px rgb(0 0 0 / 6%); }
+.product-media { display: block; overflow: hidden; background: var(--soft); }
+.product-media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.product-media-placeholder { display: grid; place-items: center; width: 100%; height: 100%; color: var(--muted); }
+.product-media-placeholder svg { width: 38%; max-width: 64px; height: auto; opacity: .65; }
+.product-card-media { aspect-ratio: 4 / 3; }
+.product-card-media-link { display: block; }
+.product-card-media-link:hover img { opacity: .92; }
+.product-card-body { display: grid; gap: 8px; min-width: 0; padding: 12px 14px 12px; }
+.product-card-title { font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+a.product-card-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.product-card-price { font-weight: 700; color: var(--bad); font-variant-numeric: tabular-nums; }
+.product-card .product-card-price { font-size: 20px; font-weight: 800; line-height: 1.2; }
+.product-card-options { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.product-card-options > div { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; padding: 4px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); font-size: 13px; line-height: 1.4; }
+.product-card-options dt { color: var(--muted); }
+.product-card-options dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.product-card-open { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 16px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 14px; font-weight: 700; text-decoration: none; }
+.product-card-open:hover { background: var(--primary-dark); }
+.product-card-open svg { flex: none; width: 16px; height: 16px; }
+.product-card-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 1.45; color: var(--muted); }
+.product-card-id { min-width: 0; overflow-wrap: anywhere; }
+.product-card-id code { font-family: var(--mono); font-size: 12px; color: var(--ink); -webkit-user-select: all; user-select: all; }
+.product-card-verified { font-weight: 700; color: var(--ok); }
+.product-card-verified::before { content: "✓" / ""; margin-inline-end: 4px; }
+.product-card-note { font-weight: 600; color: var(--warn); }
+/* Compact, for the offer above the composer: the image beside the details. */
+.product-card.compact { flex-direction: row; width: 100%; max-width: 560px; }
+.product-card.compact > :first-child { flex: none; width: 96px; margin: 10px 0 10px 10px; }
+.product-card.compact .product-card-media { aspect-ratio: 1; border-radius: 12px; }
+.product-card.compact .product-card-body { flex: 1 1 auto; gap: 6px; padding: 10px 12px; }
+.product-card.compact .product-card-price { font-size: 17px; }
+.product-card.compact .product-card-open { justify-self: start; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.product-card.compact .product-card-open:hover { background: var(--soft); }
+@media (max-width: 690px) {
+  .bubble.has-card { max-width: 88%; }
+  .product-card { width: 320px; }
+}
 
 /* The offer above the composer: the card preview and two actions. */
 #card-offer { margin: 0; padding: 10px 18px 0; background: var(--soft); }
@@ -417,7 +447,7 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 .card-offer .product-card { width: 100%; }
 .card-offer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .card-offer-actions button { min-height: 44px; }
-@media (forced-colors: active) { .product-card, .card-offer { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .product-card, .card-offer, .product-card-open { border: 1px solid CanvasText; } }
 
 /* Tablet and desktop: the drawer tabs repeat the rail, so only phones show them. */
 @media (min-width: 691px) {
@@ -576,7 +606,6 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 
 /* Product catalog: stock and verification on cards, the agent's product picker, variant chips, the customer's variant picker. */
 .product-card-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.product-card-verified, .bubble.own .product-card .product-card-verified { font-size: 12px; font-weight: 700; color: var(--ok); opacity: 1; }
 .stock-badge { display: inline-block; padding: 1px 8px; border: 1px solid var(--warn-line); border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
 .cat-picker { width: min(460px, calc(100% - 24px)); height: min(560px, 70dvh); max-height: min(560px, 70dvh); }
 .cat-view { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -586,7 +615,7 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 .cat-list { gap: 2px; }
 .cat-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 10px; border-radius: 14px; background: transparent; color: var(--ink); font-weight: 400; text-align: start; }
 .cat-item:hover { background: var(--soft); }
-.cat-item img { flex: none; width: 48px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--soft); }
+.cat-item-media { flex: none; width: 56px; height: 56px; border-radius: 12px; }
 .cat-item-body { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
 .cat-item-body strong { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
 .cat-item-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 14px; }
@@ -596,7 +625,8 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 .cat-send { width: 100%; white-space: normal; }
 .variant-chooser { display: grid; gap: 14px; }
 .variant-head { display: flex; gap: 12px; align-items: flex-start; }
-.variant-head img { flex: none; width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: var(--soft); }
+.variant-media { flex: none; width: 96px; height: 96px; border-radius: 14px; }
+.variant-summary .product-card-price { font-size: 18px; font-weight: 800; }
 .variant-summary { display: grid; gap: 3px; min-width: 0; }
 .variant-summary strong { overflow-wrap: anywhere; line-height: 1.35; }
 .variant-state { min-height: 1.4em; }

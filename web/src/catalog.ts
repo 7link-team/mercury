@@ -1,4 +1,4 @@
-import { stockBadge } from "./cards";
+import { productMedia, stockBadge } from "./cards";
 import { conversationErrorLabel, conversationLabel } from "./conversation-copy";
 import { APIError, type Card, type CardField, type CatalogProduct, type CatalogVariant, type InboxItem, type SupportClient } from "./sdk";
 
@@ -76,18 +76,6 @@ export function variantCard(card: Card, product: CatalogProduct, variant: Catalo
   return result;
 }
 
-function productImage(source?: string) {
-  const picture = document.createElement("img");
-  picture.alt = "";
-  picture.loading = "lazy";
-  picture.decoding = "async";
-  picture.referrerPolicy = "no-referrer";
-  if (source) picture.src = source;
-  else picture.hidden = true;
-  picture.onerror = () => { picture.hidden = true; };
-  return picture;
-}
-
 let chooserCount = 0;
 /**
  * The product with its options as chips, one radio group per option. Values
@@ -103,7 +91,7 @@ export function variantChooser(product: CatalogProduct, language: string, initia
   box.className = "variant-chooser";
   const head = document.createElement("div");
   head.className = "variant-head";
-  const picture = productImage();
+  const picture = productMedia("variant-media");
   const summary = document.createElement("div");
   summary.className = "variant-summary";
   const title = document.createElement("strong");
@@ -115,7 +103,7 @@ export function variantChooser(product: CatalogProduct, language: string, initia
   state.id = id + "-state";
   state.setAttribute("aria-live", "polite");
   summary.append(title, price, state);
-  head.append(picture, summary);
+  head.append(picture.element, summary);
   box.append(head);
   const chips: { option: string; value: string; button: HTMLButtonElement; mark: HTMLElement }[] = [];
   for (const [index, option] of product.options.entries()) {
@@ -187,8 +175,7 @@ export function variantChooser(product: CatalogProduct, language: string, initia
       for (const chip of group) chip.button.tabIndex = chip === focus ? 0 : -1;
     }
     const image = variant?.image ?? product.image;
-    if (image && picture.getAttribute("src") !== image) { picture.hidden = false; picture.src = image; }
-    else if (!image) picture.hidden = true;
+    picture.show(image);
     price.textContent = variant?.price ?? product.price ?? "";
     price.hidden = !price.textContent;
     state.replaceChildren();
@@ -380,7 +367,7 @@ export function initProductPicker(options: PickerOptions) {
     const action = document.createElement("span");
     action.className = "cat-item-action";
     action.textContent = item.variants.length ? t("chooseVariant") : t("sendNow");
-    button.append(productImage(item.image), body, action);
+    button.append(productMedia("cat-item-media", item.image).element, body, action);
     button.onclick = () => {
       returnTo = item.id;
       if (item.variants.length) void showDetail(item, variant, described);
