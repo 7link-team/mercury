@@ -632,6 +632,7 @@ const content: HelpContent = {
                 { type: "list", items: [
                   [c("name"), " memberitahu ejen siapa peminta; ", c("attributes"), " membawa sehingga 12 fakta yang disahkan seperti tahap keahlian (label sehingga 32, nilai sehingga 200 aksara). Ejen melihatnya sebagai butiran yang disahkan."],
                   ["Item yang dibincangkan datang daripada pautan sokongan: ", c("?item_type=&item_id=&item_title=&item_url=&item_price="), ". Ia dilaporkan oleh klien, jadi ejen melihatnya sebagai tidak disahkan."],
+                  ["Varian produk (SKU) ialah ", c("item.variant_id"), " (sehingga 128 aksara) dengan ", c("item.variant"), " yang menerangkannya, seperti \"Warna: Merah / Saiz: L\" (sehingga 120), dalam konteks perbualan atau ", c("pageContext({ item })"), " SDK. Ejen juga melihatnya sebagai tidak disahkan."],
                 ] },
                 { type: "code", sample: s.itemLink },
               ],
@@ -650,6 +651,23 @@ const content: HelpContent = {
                 { type: "code", sample: s.cardLink },
                 { type: "p", text: ["Dalam antara muka atau aplikasi anda sendiri, panggil ", c("sendCard"), " (Web SDK), ", c("sendCard"), " (Android) atau ", c("sendCard(conversationId:card:requestKey:)"), " (iOS)."] },
                 { type: "code", sample: s.sendCard },
+              ],
+            },
+            {
+              id: "quick-replies-sync",
+              title: "Balasan pantas daripada katalog anda",
+              blocks: [
+                { type: "p", text: "Ejen memasukkan balasan pantas ke dalam mesej mereka. Pentadbir organisasi menyelenggara balasan kongsi dan setiap ejen boleh menyimpan balasan peribadi. Backend anda juga boleh menyelaraskan balasan kongsi dengan katalog produk atau Soalan Lazim anda, menggunakan kunci anda sendiri." },
+                { type: "list", items: [
+                  ["Buka sesi kakitangan pentadbir (", c("act"), " staff, ", c("role"), " admin) dan panggil ", c("PUT /v1/quick-replies/external"), " dengan tokennya. Sehingga 100 item setiap panggilan, semua atau tiada, 60 panggilan seminit bagi setiap organisasi."],
+                  ["Setiap item mempunyai ", c("external_key"), ", ", c("title"), " (sehingga 80), ", c("texts"), " dalam zh-CN, en-US dan ms-MY (sehingga 2,000 setiap satu, sekurang-kurangnya satu) dan ", c("shortcut"), " pilihan."],
+                  ["Skop: ", c("item_id"), " (dengan ", c("variant_id"), " pilihan), ", c("queue"), " (nama, dicipta jika tiada) atau ", c("queue_id"), ", atau tiada untuk seluruh organisasi. Berikan paling banyak satu."],
+                  ["Kunci yang sama mengemas kini balasan di tempatnya dan mengekalkan kiraan penggunaannya; item yang sama dihantar semula melaporkan ", c("unchanged"), ". Pintasan yang sudah digunakan oleh balasan kongsi lain menjawab 409."],
+                  ["Padam dengan ", c("POST /v1/quick-replies/external/deletions"), " dan sehingga 100 ", c("external_keys"), "; kunci yang tidak dikenali diabaikan, jadi cubaan semula adalah selamat."],
+                  ["Teks boleh mengandungi ", c("{customer_name}"), ", ", c("{agent_name}"), ", ", c("{product_title}"), " dan ", c("{organization_name}"), ". Klien ejen mengisinya apabila balasan dimasukkan; kurungan kerinting lain ditolak."],
+                ] },
+                { type: "p", text: "Apabila ejen membuka perbualan, balasan untuk varian pelanggan disenaraikan dahulu, kemudian produk, kemudian baris gilir, kemudian seluruh organisasi. Dalam setiap tahap, balasan peribadi didahulukan sebelum balasan kongsi, kemudian yang paling kerap digunakan, kemudian mengikut tajuk. Balasan varian tidak pernah dipaparkan untuk varian lain produk yang sama." },
+                { type: "code", sample: s.quickReplySync },
               ],
             },
           ],

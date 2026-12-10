@@ -21,8 +21,8 @@ type Tag struct {
 var Tags = []Tag{
 	{"Integration", "Called by your backend, never by browsers or apps. " +
 		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. " +
-		"Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
-		[]string{"/v1/platform", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
+		"Also opens anonymous guest sessions, accepts inbound email from a mail gateway, and keeps shared quick replies in step with the platform.",
+		[]string{"/v1/platform", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound", "/v1/quick-replies/external"}},
 	{"Sessions", "The current session, sign-out, one-time hand-off codes, and the session an agent opens to contact its parent organization.",
 		[]string{"/v1/session", "/v1/platform-support"}},
 	{"Conversations", "Create, list and read conversations, send messages and attachments, claim, transfer and close.",
@@ -35,6 +35,8 @@ var Tags = []Tag{
 		[]string{"/v1/tickets", "/v1/conversations/{id}/ticket"}},
 	{"Knowledge base", "Draft, publish and search articles used by agents and suggested by the bot.",
 		[]string{"/v1/knowledge"}},
+	{"Quick replies", "Texts agents insert into the composer: shared by the organization or personal, for a product variant, a product, a queue or the whole organization, ranked for a conversation.",
+		[]string{"/v1/quick-replies"}},
 	{"Routing and queues", "Named queues, memberships, agent availability and automatic assignment.",
 		[]string{"/v1/queues", "/v1/routing"}},
 	{"Staff", "Staff sign-in, invitations, capacity, shifts and disabling accounts, and the one-time setup form of a standalone install.",
@@ -118,6 +120,40 @@ const tenantStateCurl = `curl -X POST https://support.example.com/v1/platform/te
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
+const quickReplySyncJava = `// The platform keeps shared quick replies under its own keys. An admin staff session
+// (act staff, role admin) authorizes the call; sending the same items again changes nothing.
+public List<Map<String, Object>> syncQuickReplies(Map<String, Object> tenant, List<Map<String, Object>> items) throws JOSEException {
+    String token = assertion(Map.of("act", "staff", "tenant", tenant, "sub", "quick-reply-sync", "name", "Platform sync", "role", "admin"));
+    SupportSession admin = restClient.post().uri("/v1/platform/sessions")
+            .contentType(MediaType.APPLICATION_JSON).body(Map.of("assertion", token))
+            .retrieve().body(SupportSession.class);
+    // items: [{"external_key": "faq-shipping", "title": "Shipping time", "shortcut": "shipping",
+    //          "texts": {"en-US": "Hi {customer_name}, orders ship within 2 days."}, "item_id": "sku-1001"}]
+    return restClient.put().uri("/v1/quick-replies/external")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + admin.token())
+            .contentType(MediaType.APPLICATION_JSON).body(Map.of("items", items))
+            .retrieve().body(new ParameterizedTypeReference<>() {});
+}`
+
+const quickReplySyncCurl = `# $ADMIN_TOKEN is the token of an admin staff session from POST /v1/platform/sessions.
+curl -X PUT https://support.example.com/v1/quick-replies/external \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"items":[{"external_key":"faq-shipping","title":"Shipping time","shortcut":"shipping",
+       "texts":{"en-US":"Hi {customer_name}, orders ship within 2 days.","zh-CN":"{customer_name}您好，订单 2 天内发货。"},
+       "item_id":"sku-1001","variant_id":"sku-1001-red-l"}]}'`
+
+const quickReplyDeleteJava = `public long deleteQuickReplies(String adminToken, List<String> externalKeys) {
+    Map<?, ?> result = restClient.post().uri("/v1/quick-replies/external/deletions")
+            .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+            .contentType(MediaType.APPLICATION_JSON).body(Map.of("external_keys", externalKeys))
+            .retrieve().body(Map.class);
+    return ((Number) result.get("deleted")).longValue();
+}`
+
+const quickReplyDeleteCurl = `curl -X POST https://support.example.com/v1/quick-replies/external/deletions \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"external_keys":["faq-shipping"]}'`
+
 const guestCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/guest-sessions`
 
 type integration struct {
@@ -155,6 +191,20 @@ var integrations = map[string]integration{
 		summary:     "Open an anonymous guest session",
 		description: "Issues a guest session for anonymous support. It is rate limited per client address. When a platform is configured, only organizations that opened anonymous chat accept guests.",
 		samples:     []map[string]string{{"lang": "Shell", "label": "curl", "source": guestCurl}},
+	},
+	"syncQuickReplies": {
+		summary: "Create or update shared quick replies by your keys",
+		description: "Call with the bearer token of an admin staff session (`act` `staff`, `role` `admin`). Up to 100 items, all or none. " +
+			"Each item has `external_key` (your key, 1–128 of `A-Z a-z 0-9 . _ : / -`), `title` (up to 80), `texts` (`zh-CN`, `en-US`, `ms-MY`, up to 2,000 each, at least one), " +
+			"an optional `shortcut` (lowercase letters, digits and hyphens, up to 32) and at most one scope: `item_id` (with an optional `variant_id`), `queue_id`, or `queue` (a name; created if missing). " +
+			"No scope applies to the whole organization. Placeholders `{customer_name}`, `{agent_name}`, `{product_title}` and `{organization_name}` are replaced by the client when an agent inserts the text. " +
+			"A key that exists is updated in place, keeping its use count; the same items sent again report `unchanged`. A shortcut held by another shared reply answers 409. 60 calls per minute per organization.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": quickReplySyncJava}, {"lang": "Shell", "label": "curl", "source": quickReplySyncCurl}},
+	},
+	"deleteSyncedQuickReplies": {
+		summary:     "Delete shared quick replies by your keys",
+		description: "Call with the bearer token of an admin staff session. Deletes up to 100 replies by `external_key` and returns how many existed. Unknown keys are ignored, so a retry is safe. Shares the sync rate limit.",
+		samples:     []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": quickReplyDeleteJava}, {"lang": "Shell", "label": "curl", "source": quickReplyDeleteCurl}},
 	},
 	"receiveInboundEmail": {
 		summary:     "Accept an inbound email from the mail gateway",

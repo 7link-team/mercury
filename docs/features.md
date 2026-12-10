@@ -14,6 +14,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 - [Realtime controls](#realtime-controls)
 - [Operations console](#operations-console)
 - [Queue experience](#queue-experience)
+- [Quick replies](#quick-replies)
 - [Attachments and voice notes](#attachments-and-voice-notes)
 - [Tickets](#tickets)
 - [SLA](#sla)
@@ -97,7 +98,7 @@ Agents see a visitor panel above the messages (`GET /v1/conversations/{id}/conte
 | Source | Data |
 |---|---|
 | Server, at creation | client IP, User-Agent, Accept-Language |
-| Web SDK | channel (web, H5, desktop, mini program), page URL and title, referrer, locale, time zone, item |
+| Web SDK | channel (web, H5, desktop, mini program), page URL and title, referrer, locale, time zone, item with its variant (`variant_id`, `variant`) |
 | Web client URL | `?tenant=<slug>`, `?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…`, `&item_image=…&item_field=Label:Value` (product cards) |
 | Integrating backend | verified `attributes` |
 
@@ -152,6 +153,28 @@ Changes reach every replica within 5 seconds and are recorded with their reason.
 - Platform defaults are runtime settings (`queue.abandon_minutes`, `queue.message_minutes`, `queue.bot`); tenant admins override them per queue in the console under "Queue settings".
 
 Design: [queue-experience.md](queue-experience.md).
+
+## Quick replies
+
+Texts agents insert into the composer. Organization admins keep shared replies; every agent can keep personal replies that only they see. Agents cannot change shared replies.
+
+| Operation | Endpoint |
+|---|---|
+| List, search or rank for a conversation | `GET /v1/quick-replies` (`conversation_id`, `q`, `owner=personal\|shared`, `cursor`, `limit`) |
+| Read one | `GET /v1/quick-replies/{id}` |
+| Create (also "save as quick reply" from a sent message) | `POST /v1/quick-replies` (`shared` for admins) |
+| Edit with the revision | `PATCH /v1/quick-replies/{id}` (409 on a stale revision) |
+| Delete | `DELETE /v1/quick-replies/{id}` |
+| Count an insertion | `POST /v1/quick-replies/{id}/use` |
+| Platform sync by external key (admin session) | `PUT /v1/quick-replies/external`, `POST /v1/quick-replies/external/deletions` |
+
+- A reply applies to one product variant (`item_id` + `variant_id`), one product (`item_id`), one queue, or the whole organization. Product and variant match the item the client reported in the conversation context.
+- For a conversation the order is variant, product, queue, organization; within each, personal before shared, then use count from the highest, then title. A variant reply never shows for another variant.
+- Title up to 80 characters, text up to 2,000 per language (zh-CN, en-US, ms-MY; at least one), shortcut of lowercase letters, digits and hyphens up to 32, unique per owner. Texts may hold `{customer_name}`, `{agent_name}`, `{product_title}` and `{organization_name}`; the client fills them in when the reply is inserted.
+- The sync takes up to 100 items, all or none, 60 calls a minute per organization; the same items sent twice change nothing.
+- The workbench interface (lightning button and "/" in the composer, a Quick replies tab under Knowledge, "save as quick reply" on sent messages) is planned with the workbench redesign.
+
+Design: [quick-replies.md](quick-replies.md).
 
 ## Attachments and voice notes
 

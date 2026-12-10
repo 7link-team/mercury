@@ -632,6 +632,7 @@ const content: HelpContent = {
                 { type: "list", items: [
                   [c("name"), " tells agents who the requester is; ", c("attributes"), " carries up to 12 verified facts such as membership level (labels up to 32, values up to 200 characters). Agents see them as verified."],
                   ["The item being discussed comes from the support link: ", c("?item_type=&item_id=&item_title=&item_url=&item_price="), ". The client reports it, so agents see it as unverified."],
+                  ["A product variant (SKU) is ", c("item.variant_id"), " (up to 128 characters) with ", c("item.variant"), " describing it, such as \"Colour: Red / Size: L\" (up to 120), in the conversation context or in the SDK's ", c("pageContext({ item })"), ". Agents see it as unverified too."],
                 ] },
                 { type: "code", sample: s.itemLink },
               ],
@@ -650,6 +651,23 @@ const content: HelpContent = {
                 { type: "code", sample: s.cardLink },
                 { type: "p", text: ["In your own interface or app, call ", c("sendCard"), " (Web SDK), ", c("sendCard"), " (Android) or ", c("sendCard(conversationId:card:requestKey:)"), " (iOS)."] },
                 { type: "code", sample: s.sendCard },
+              ],
+            },
+            {
+              id: "quick-replies-sync",
+              title: "Quick replies from your catalogue",
+              blocks: [
+                { type: "p", text: "Agents insert quick replies into their messages. Organization administrators keep shared replies and every agent can keep personal ones. Your backend can also keep shared replies in step with your product catalogue or FAQ, under your own keys." },
+                { type: "list", items: [
+                  ["Open an admin staff session (", c("act"), " staff, ", c("role"), " admin) and call ", c("PUT /v1/quick-replies/external"), " with its token. Up to 100 items per call, all or none, 60 calls a minute per organization."],
+                  ["Each item has ", c("external_key"), ", ", c("title"), " (up to 80), ", c("texts"), " in zh-CN, en-US and ms-MY (up to 2,000 each, at least one) and an optional ", c("shortcut"), "."],
+                  ["Scope: ", c("item_id"), " (with an optional ", c("variant_id"), "), ", c("queue"), " (a name, created if missing) or ", c("queue_id"), ", or none for the whole organization. Give at most one."],
+                  ["The same key updates the reply in place and keeps its use count; the same items sent again report ", c("unchanged"), ". A shortcut already used by another shared reply answers 409."],
+                  ["Delete with ", c("POST /v1/quick-replies/external/deletions"), " and up to 100 ", c("external_keys"), "; unknown keys are ignored, so retries are safe."],
+                  ["Texts may hold ", c("{customer_name}"), ", ", c("{agent_name}"), ", ", c("{product_title}"), " and ", c("{organization_name}"), ". The agent's client fills them in when the reply is inserted; other braces are refused."],
+                ] },
+                { type: "p", text: "When an agent opens a conversation, replies for the customer's variant come first, then the product, then the queue, then the whole organization. Within each level, personal replies come before shared ones, then the most used, then by title. A variant reply never shows for another variant of the same product." },
+                { type: "code", sample: s.quickReplySync },
               ],
             },
           ],

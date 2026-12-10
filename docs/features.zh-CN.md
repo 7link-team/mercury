@@ -14,6 +14,7 @@
 - [实时连接管控](#实时连接管控)
 - [运营控制台](#运营控制台)
 - [排队体验](#排队体验)
+- [快捷回复](#快捷回复)
 - [附件与语音留言](#附件与语音留言)
 - [工单](#工单)
 - [SLA 时限](#sla-时限)
@@ -97,7 +98,7 @@
 | 来源 | 内容 |
 |---|---|
 | 服务端，创建会话时 | 客户端 IP、User-Agent、Accept-Language |
-| Web SDK | 渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区、咨询对象 |
+| Web SDK | 渠道（网页、H5、桌面、小程序）、页面地址与标题、来源页、语言、时区、咨询对象及其规格（`variant_id`、`variant`） |
 | Web 客户端地址参数 | `?tenant=<slug>`、`?item_type=product&item_id=…&item_title=…&item_url=…&item_price=…`、`&item_image=…&item_field=名称:值`（商品卡片） |
 | 集成后端 | 已核实的 `attributes` |
 
@@ -152,6 +153,28 @@
 - 平台默认值是运行时设置（`queue.abandon_minutes`、`queue.message_minutes`、`queue.bot`），租户管理员可在控制台“排队设置”按队列覆盖。
 
 设计见 [queue-experience.zh-CN.md](queue-experience.zh-CN.md)。
+
+## 快捷回复
+
+坐席插入输入框的常用文本。组织管理员维护共享回复；每位坐席可以保存只有自己能看到的个人回复。坐席不能修改共享回复。
+
+| 操作 | 接口 |
+|---|---|
+| 列出、搜索或按会话排序 | `GET /v1/quick-replies`（`conversation_id`、`q`、`owner=personal\|shared`、`cursor`、`limit`） |
+| 读取一条 | `GET /v1/quick-replies/{id}` |
+| 新建（也用于从已发送消息“存为快捷回复”） | `POST /v1/quick-replies`（管理员可设 `shared`） |
+| 按修订号编辑 | `PATCH /v1/quick-replies/{id}`（修订号过期返回 409） |
+| 删除 | `DELETE /v1/quick-replies/{id}` |
+| 记录一次使用 | `POST /v1/quick-replies/{id}/use` |
+| 平台按外部键同步（管理员会话） | `PUT /v1/quick-replies/external`、`POST /v1/quick-replies/external/deletions` |
+
+- 回复适用于某个商品规格（`item_id` + `variant_id`）、某个商品（`item_id`）、某个队列或整个组织。商品和规格按客户端在会话上下文中上报的咨询对象匹配。
+- 打开会话时的顺序：规格、商品、队列、组织；同一级别内个人回复在前，然后按使用次数从多到少，再按标题。某规格的回复不会出现在其他规格上。
+- 标题最多 80 个字符；每种语言（zh-CN、en-US、ms-MY，至少一种）最多 2,000 个字符；快捷指令由小写字母、数字和连字符组成，最多 32 个字符，同一所有者内唯一。文本可包含 `{customer_name}`、`{agent_name}`、`{product_title}`、`{organization_name}`，由客户端在插入时替换。
+- 同步每次最多 100 条，全部成功或全部不写入，每个组织每分钟 60 次；同样的内容发送两次不会改变任何数据。
+- 工作台界面（输入框的闪电按钮和“/”触发、知识库下的“快捷回复”页签、已发送消息上的“存为快捷回复”）随工作台改版一起提供。
+
+设计见 [quick-replies.zh-CN.md](quick-replies.zh-CN.md)。
 
 ## 附件与语音留言
 

@@ -632,6 +632,7 @@ const content: HelpContent = {
                 { type: "list", items: [
                   [c("name"), " 告诉坐席请求方是谁；", c("attributes"), " 携带最多 12 条已验证信息，例如会员等级（标签最多 32 个字符，值最多 200 个字符）。坐席会将其视为已验证信息。"],
                   ["所咨询的商品来自客服链接：", c("?item_type=&item_id=&item_title=&item_url=&item_price="), "。它由客户端上报，因此坐席看到的是未验证信息。"],
+                  ["商品规格（SKU）用会话上下文或 SDK ", c("pageContext({ item })"), " 中的 ", c("item.variant_id"), "（最多 128 个字符）表示，", c("item.variant"), " 是给人看的描述，例如“颜色: 红 / 尺码: L”（最多 120 个字符）。坐席同样看到未验证信息。"],
                 ] },
                 { type: "code", sample: s.itemLink },
               ],
@@ -650,6 +651,23 @@ const content: HelpContent = {
                 { type: "code", sample: s.cardLink },
                 { type: "p", text: ["在自建界面或应用中，调用 ", c("sendCard"), "（Web SDK）、", c("sendCard"), "（Android）或 ", c("sendCard(conversationId:card:requestKey:)"), "（iOS）。"] },
                 { type: "code", sample: s.sendCard },
+              ],
+            },
+            {
+              id: "quick-replies-sync",
+              title: "从商品库同步快捷回复",
+              blocks: [
+                { type: "p", text: "坐席可以把快捷回复插入消息。组织管理员维护共享回复，每位坐席也可以保存个人回复。你的后端还可以按自己的键，让共享回复与商品库或常见问题保持一致。" },
+                { type: "list", items: [
+                  ["打开管理员员工会话（", c("act"), " staff，", c("role"), " admin），用它的令牌调用 ", c("PUT /v1/quick-replies/external"), "。每次最多 100 条，全部成功或全部不写入；每个组织每分钟 60 次。"],
+                  ["每条包含 ", c("external_key"), "、", c("title"), "（最多 80 个字符）、zh-CN、en-US、ms-MY 的 ", c("texts"), "（每种最多 2,000 个字符，至少一种），以及可选的 ", c("shortcut"), "。"],
+                  ["适用范围：", c("item_id"), "（可再加 ", c("variant_id"), "）、", c("queue"), "（队列名称，不存在时创建）或 ", c("queue_id"), "；都不填则适用于整个组织。最多只能给一种。"],
+                  ["同一个键会原地更新回复并保留使用次数；再次发送相同内容时结果为 ", c("unchanged"), "。快捷指令已被其他共享回复占用时返回 409。"],
+                  ["删除用 ", c("POST /v1/quick-replies/external/deletions"), "，最多 100 个 ", c("external_keys"), "；未知的键会被忽略，所以可以放心重试。"],
+                  ["文本可以包含 ", c("{customer_name}"), "、", c("{agent_name}"), "、", c("{product_title}"), " 和 ", c("{organization_name}"), "。坐席的客户端在插入回复时替换它们；其他花括号会被拒绝。"],
+                ] },
+                { type: "p", text: "坐席打开会话时，先列出客户所选规格的回复，然后是该商品、该队列，最后是整个组织的回复。同一级别内，个人回复排在共享回复之前，再按使用次数从多到少、按标题排序。某个规格的回复不会出现在同一商品的其他规格上。" },
+                { type: "code", sample: s.quickReplySync },
               ],
             },
           ],

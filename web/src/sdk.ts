@@ -112,8 +112,65 @@ export interface QueuePolicy {
 }
 export type QueuePolicyChange = Partial<Pick<QueuePolicy, "abandon_minutes" | "message_minutes" | "bot" | "replies">>;
 export const maxAttachmentBytes = 10 * 1024 * 1024;
+/** Where a quick reply applies, from the most specific. */
+export type QuickReplyScope = "variant" | "product" | "queue" | "organization";
+/** A quick reply's text per language; at least one is set, each up to 2,000 characters. */
+export type QuickReplyTexts = Partial<Record<ReplyLocale, string>>;
+/** A quick reply the session can see: shared by the organization, or its own (`shared` false). */
+export interface QuickReply {
+  id: string; shared: boolean; title: string; shortcut?: string; texts: QuickReplyTexts; scope: QuickReplyScope;
+  queue_id?: string; item_id?: string; variant_id?: string;
+  /** Set on replies the platform keeps through the sync API. */
+  external_key?: string;
+  use_count: number; last_used_at?: string; revision: number; created_at: string; updated_at?: string;
+  /** Whether this session may change or delete it: its own replies, and shared ones for administrators. */
+  editable: boolean;
+}
+export interface QuickReplyPage { items: QuickReply[]; next_cursor?: string }
+/**
+ * A new quick reply. `shared` needs an administrator. Give at most one of `queue_id` and `item_id`;
+ * `variant_id` needs `item_id`. Without any, the reply applies to the whole organization.
+ */
+export interface QuickReplyInput {
+  shared?: boolean; title: string; shortcut?: string; texts: QuickReplyTexts; queue_id?: string; item_id?: string; variant_id?: string;
+}
+/** Changed fields of a quick reply. An empty `shortcut`, `queue_id`, `item_id` or `variant_id` clears it. */
+export type QuickReplyChange = Partial<Omit<QuickReplyInput, "shared">>;
+/** `conversation_id` ranks replies for that conversation; `owner` narrows the list for management. */
+export interface QuickReplyQuery { conversation_id?: string; q?: string; owner?: "personal" | "shared"; cursor?: string; limit?: number }
+/** A shared reply the platform keeps under its own key. `queue` is a queue name, created if missing. */
+export interface QuickReplySyncItem {
+  external_key: string; title: string; shortcut?: string; texts: QuickReplyTexts;
+  queue_id?: string; queue?: string; item_id?: string; variant_id?: string;
+}
+export interface QuickReplySyncResult { external_key: string; id: string; outcome: "created" | "updated" | "unchanged" }
+/** Placeholders a quick reply may hold; the client replaces them when the agent inserts the text. */
+export const quickReplyPlaceholders = ["customer_name", "agent_name", "product_title", "organization_name"] as const;
+export type QuickReplyValues = Partial<Record<typeof quickReplyPlaceholders[number], string>>;
+
+/**
+ * The text of a quick reply for a conversation language: that language, then English, then the
+ * first language that is set.
+ */
+export function quickReplyText(reply: Pick<QuickReply, "texts">, locale = "en-US") {
+  const language: ReplyLocale = locale.startsWith("zh") ? "zh-CN" : locale.startsWith("ms") ? "ms-MY" : "en-US";
+  return reply.texts[language] || reply.texts["en-US"] || replyLocales.map((code) => reply.texts[code]).find(Boolean) || "";
+}
+
+/**
+ * Replaces the placeholders of a quick reply with the known values. A placeholder without a
+ * value stays in the text, so the agent sees it before sending.
+ */
+export function fillQuickReply(text: string, values: QuickReplyValues) {
+  return text.replace(/\{(customer_name|agent_name|product_title|organization_name)\}/g,
+    (placeholder, name: keyof QuickReplyValues) => values[name]?.trim() || placeholder);
+}
 export type ContextChannel = "web" | "h5" | "app" | "desktop" | "mini_program";
-export interface ContextItem { type?: "product" | "order" | "service" | "other"; id?: string; title?: string; url?: string; price?: string }
+/** The item a requester asks about. `variant_id` is the product variant (SKU); `variant` describes it, such as "Colour: Red / Size: L". */
+export interface ContextItem {
+  type?: "product" | "order" | "service" | "other"; id?: string; title?: string; url?: string; price?: string;
+  variant_id?: string; variant?: string;
+}
 /** Client-reported context for a new conversation. Agents see it as unverified. */
 export interface ClientContext {
   channel?: ContextChannel; page_url?: string; page_title?: string; referrer?: string; locale?: string; time_zone?: string;
@@ -234,7 +291,8 @@ export function pageContext(extra: ClientContext = {}): ClientContext {
   };
   if (context.item) {
     const item: ContextItem = { ...context.item, title: clipText(context.item.title, 200), id: clipText(context.item.id, 128),
-      price: clipText(context.item.price, 32), url: webAddress(context.item.url) };
+      price: clipText(context.item.price, 32), url: webAddress(context.item.url),
+      variant_id: clipText(context.item.variant_id, 128), variant: clipText(context.item.variant, 120) };
     context.item = Object.values(item).some((value) => value !== undefined) ? item : undefined;
   }
   return Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined)) as ClientContext;
@@ -416,6 +474,39 @@ export class SupportClient {
       { published, revision: article.revision });
   }
 
+  /** Quick replies this session can see, ranked; pass `conversation_id` for the replies that fit a conversation. */
+  quickReplies(query: QuickReplyQuery = {}) {
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(name, String(value));
+    const search = params.toString();
+    return this.request<QuickReplyPage>("GET", "/v1/quick-replies" + (search ? "?" + search : ""));
+  }
+
+  quickReply(id: string) { return this.request<QuickReply>("GET", this.quickReplyPath(id)); }
+
+  /** Creates a quick reply, for example from the text of a sent message. */
+  createQuickReply(input: QuickReplyInput) { return this.request<QuickReply>("POST", "/v1/quick-replies", input); }
+
+  /** Changes a quick reply; a stale `revision` answers 409. */
+  updateQuickReply(reply: Pick<QuickReply, "id" | "revision">, change: QuickReplyChange) {
+    return this.request<QuickReply>("PATCH", this.quickReplyPath(reply.id), { ...change, revision: reply.revision });
+  }
+
+  deleteQuickReply(id: string) { return this.request<{ completed: boolean }>("DELETE", this.quickReplyPath(id)); }
+
+  /** Counts an insertion of the reply; the count ranks replies. */
+  useQuickReply(id: string) { return this.request<QuickReply>("POST", this.quickReplyPath(id) + "/use"); }
+
+  /** Creates or updates shared replies by external key (administrators; up to 100, all or none). */
+  syncQuickReplies(items: QuickReplySyncItem[]) {
+    return this.request<QuickReplySyncResult[]>("PUT", "/v1/quick-replies/external", { items });
+  }
+
+  /** Deletes shared replies by external key (administrators; up to 100); unknown keys are ignored. */
+  deleteSyncedQuickReplies(externalKeys: string[]) {
+    return this.request<{ deleted: number }>("POST", "/v1/quick-replies/external/deletions", { external_keys: externalKeys });
+  }
+
   operationsReport(from: string, to: string, queue: string, afterAgent = "") {
     return this.request<OperationsReport>("GET", "/v1/reports/operations?" +
       new URLSearchParams({ from, to, queue, after_agent: afterAgent }));
@@ -592,6 +683,8 @@ export class SupportClient {
   private setting(name: string) { return "/v1/console/settings/" + encodeURIComponent(name); }
 
   private room(id: string) { return "/v1/conversations/" + encodeURIComponent(id); }
+
+  private quickReplyPath(id: string) { return "/v1/quick-replies/" + encodeURIComponent(id); }
 
   private async request<T>(method: string, path: string, body?: object): Promise<T> {
     const headers = new Headers({ Accept: "application/json" });

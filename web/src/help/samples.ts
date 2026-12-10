@@ -602,6 +602,30 @@ npm install ../path/to/web/sdk        # @sevenlink/support-sdk` };
 export const cardLink: Sample = { lang: "text", code:
 `https://support.example.com/?tenant=shop-7&item_type=product&item_id=sku-1001&item_title=Desk%20lamp&item_price=RM%2059.00&item_image=https%3A%2F%2Fcdn.shop.example.com%2F1001.jpg&item_url=https%3A%2F%2Fshop.example.com%2Fp%2F1001&item_field=Colour%3ABlack&item_field=Size%3AM` };
 
+export const quickReplySync: Sample = { lang: "java", code: `// Add to SupportClient. An admin staff session authorizes the sync; one per batch is enough.
+public java.util.List<Map<String, Object>> syncQuickReplies(Org tenant, java.util.List<Map<String, Object>> items) {
+  SupportSession admin = staff(tenant, "quick-reply-sync", "Catalogue sync", true, null, null);
+  return http.put().uri("/v1/quick-replies/external")
+      .header("Authorization", "Bearer " + admin.token())
+      .contentType(MediaType.APPLICATION_JSON)
+      .body(Map.of("items", items))                    // up to 100; all or none
+      .retrieve()
+      .body(new org.springframework.core.ParameterizedTypeReference<>() {});
+}
+
+// One item per reply, keyed by your own ID. Sending the same items again changes nothing.
+Map<String, Object> item = Map.of(
+    "external_key", "sku-1001/shipping",               // your key, up to 128 of A-Z a-z 0-9 . _ : / -
+    "title", "Shipping time",                          // up to 80
+    "shortcut", "ship",                                // optional: lowercase, digits, hyphens
+    "texts", Map.of(                                   // at least one language, up to 2,000 each
+        "zh-CN", "{customer_name}您好，{product_title} 2 天内发货。",
+        "en-US", "Hi {customer_name}, {product_title} ships within 2 days."),
+    "item_id", "sku-1001",                             // or "queue": "After-sales", or neither for everyone
+    "variant_id", "sku-1001-black");                   // optional, only with item_id
+
+// Removing replies: POST /v1/quick-replies/external/deletions {"external_keys": ["sku-1001/shipping"]}` };
+
 export const sendCard: Sample = { lang: "ts", code: `// Your own interface: offer the item, then send it when the customer agrees.
 await client.sendCard(conversation.id, {
   template: "product",

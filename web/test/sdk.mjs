@@ -21,6 +21,8 @@ test("guest startup omits authentication and encodes the tenant path", async (t)
 
 const schedule = { enabled: true, revision: 2, shifts: [] };
 const article = { id: "article/01", title: "Help", revision: 5, published: false };
+const quickReply = { id: "reply/1", revision: 3 };
+const syncItem = { external_key: "faq/shipping", title: "Shipping", texts: { "en-US": "Ships in 2 days." }, item_id: "sku-1", variant_id: "sku-1-red" };
 const cases = [
   ["identity", [], "GET", "/v1/session"],
   ["openPlatformSupport", [], "POST", "/v1/platform-support/sessions"],
@@ -72,6 +74,17 @@ const cases = [
   ["saveArticle", ["Help", "Details"], "POST", "/v1/knowledge/articles", { title: "Help", body: "Details" }],
   ["saveArticle", ["Help", "Edited", article], "PUT", "/v1/knowledge/articles/article%2F01", { title: "Help", body: "Edited", revision: 5 }],
   ["publishArticle", [article, true], "PUT", "/v1/knowledge/articles/article%2F01/publication", { published: true, revision: 5 }],
+  ["quickReplies", [], "GET", "/v1/quick-replies"],
+  ["quickReplies", [{ conversation_id: "room/01", q: "refund & return", owner: "personal", cursor: "", limit: 5, extra: undefined }], "GET",
+    "/v1/quick-replies?conversation_id=room%2F01&q=refund+%26+return&owner=personal&limit=5"],
+  ["quickReply", ["reply/1"], "GET", "/v1/quick-replies/reply%2F1"],
+  ["createQuickReply", [{ shared: true, title: "Refund", shortcut: "refund", texts: { "zh-CN": "{customer_name}您好" }, item_id: "sku-1" }], "POST", "/v1/quick-replies",
+    { shared: true, title: "Refund", shortcut: "refund", texts: { "zh-CN": "{customer_name}您好" }, item_id: "sku-1" }],
+  ["updateQuickReply", [quickReply, { title: "Refunds", queue_id: "", revision: 99 }], "PATCH", "/v1/quick-replies/reply%2F1", { title: "Refunds", queue_id: "", revision: 3 }],
+  ["deleteQuickReply", ["reply/1"], "DELETE", "/v1/quick-replies/reply%2F1"],
+  ["useQuickReply", ["reply/1"], "POST", "/v1/quick-replies/reply%2F1/use"],
+  ["syncQuickReplies", [[syncItem]], "PUT", "/v1/quick-replies/external", { items: [syncItem] }],
+  ["deleteSyncedQuickReplies", [["faq/shipping", "faq:returns"]], "POST", "/v1/quick-replies/external/deletions", { external_keys: ["faq/shipping", "faq:returns"] }],
   ["operationsReport", ["2026-01-01", "2026-01-02", "queue/1"], "GET", "/v1/reports/operations?from=2026-01-01&to=2026-01-02&queue=queue%2F1&after_agent="],
   ["registerPushDevice", ["device/1", "fcm", "token"], "PUT", "/v1/devices/device%2F1/fcm", { token: "token" }],
   ["unregisterPushDevice", ["device/1", "apns"], "DELETE", "/v1/devices/device%2F1/apns"],
@@ -193,7 +206,8 @@ test("page context reports safe browser details and the discussed item", async (
   define("navigator", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) MicroMessenger/8.0", language: "ms-MY" });
   define("location", { href: "https://user:pw@m.shop.example/p/77?x=1#handoff=one-time-code" });
   define("document", { title: "  Rain\u0007 Jacket\u202e ".padEnd(260, "x"), referrer: "javascript:alert(1)" });
-  const context = pageContext({ item: { type: "product", id: "sku-77", title: "Rain Jacket", url: "data:text/html,x", price: "RM 199" } });
+  const context = pageContext({ item: { type: "product", id: "sku-77", title: "Rain Jacket", url: "data:text/html,x", price: "RM 199",
+    variant_id: " sku-77-red-l ", variant: "Colour: Red\u202e / Size: L".padEnd(140, "x") } });
   assert.equal(context.channel, "h5");
   assert.equal(context.page_url, "https://m.shop.example/p/77?x=1");
   assert.equal(Array.from(context.page_title).length, 200);
@@ -202,7 +216,8 @@ test("page context reports safe browser details and the discussed item", async (
   assert.equal(context.referrer, undefined);
   assert.equal(context.locale, "ms-MY");
   assert.equal(typeof context.time_zone, "string");
-  assert.deepEqual(context.item, { type: "product", id: "sku-77", title: "Rain Jacket", url: undefined, price: "RM 199" });
+  assert.deepEqual(context.item, { type: "product", id: "sku-77", title: "Rain Jacket", url: undefined, price: "RM 199",
+    variant_id: "sku-77-red-l", variant: "Colour: Red / Size: L".padEnd(120, "x") });
   define("navigator", { userAgent: "Mozilla/5.0 (Windows NT 10.0) Electron/33.0", language: "not a locale!" });
   define("location", { href: "file:///C:/app/index.html" });
   define("document", { title: "", referrer: "https://www.example/" });
@@ -217,6 +232,20 @@ test("page context reports safe browser details and the discussed item", async (
   define("navigator", { userAgent: "Mozilla/5.0 (X11; Linux x86_64) Chrome/130", language: "en-US" });
   assert.equal(pageContext({ channel: "app", app_name: "Shop" }).channel, "app");
   assert.equal(pageContext().channel, "web");
+});
+
+test("quick reply texts follow the conversation language and fill known placeholders", async () => {
+  const { quickReplyText, fillQuickReply, quickReplyPlaceholders } = await import("../sdk/dist/sdk.js");
+  const reply = { texts: { "zh-CN": "{customer_name}您好", "en-US": "Hi {customer_name}, I am {agent_name}." } };
+  assert.equal(quickReplyText(reply, "zh-Hans-CN"), "{customer_name}您好");
+  assert.equal(quickReplyText(reply, "ms-MY"), "Hi {customer_name}, I am {agent_name}.");
+  assert.equal(quickReplyText(reply), "Hi {customer_name}, I am {agent_name}.");
+  assert.equal(quickReplyText({ texts: { "ms-MY": "Hai" } }, "zh-CN"), "Hai");
+  assert.equal(quickReplyText({ texts: {} }), "");
+  assert.equal(fillQuickReply("Hi {customer_name}, I am {agent_name} from {organization_name} about {product_title}. {other}",
+    { customer_name: "Ana", agent_name: " ", product_title: "Rain Jacket", organization_name: "Shop 7" }),
+    "Hi Ana, I am {agent_name} from Shop 7 about Rain Jacket. {other}");
+  assert.deepEqual([...quickReplyPlaceholders], ["customer_name", "agent_name", "product_title", "organization_name"]);
 });
 
 test("user agent summaries name the platform, browser, and host app", async () => {

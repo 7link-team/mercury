@@ -138,6 +138,7 @@ func Register(api huma.API, s *Service) {
 	registerReports(api, s)
 	registerInboundEmail(api, s)
 	registerKnowledge(api, s)
+	registerQuickReplies(api, s)
 	registerConsole(api, s)
 	registerQueueExperience(api, s)
 	secured(api, "GET", "/v1/routing", "getAgentRouting", func(ctx context.Context, caller actor, _ *struct{}) (AgentRouting, error) {
@@ -198,7 +199,12 @@ func Register(api huma.API, s *Service) {
 }
 
 func secured[I, O any](api huma.API, method, path, id string, handler func(context.Context, actor, *I) (O, error)) {
-	huma.Register(api, huma.Operation{Method: method, Path: path, OperationID: id, MaxBodyBytes: 32 * 1024,
+	securedBody(api, method, path, id, 32*1024, handler)
+}
+
+// securedBody is secured with another request body limit in bytes.
+func securedBody[I, O any](api huma.API, method, path, id string, maxBody int64, handler func(context.Context, actor, *I) (O, error)) {
+	huma.Register(api, huma.Operation{Method: method, Path: path, OperationID: id, MaxBodyBytes: maxBody,
 		Security: []map[string][]string{{"bearer": {}}},
 		// 429: guest sessions are held to per-minute quotas (see guestOverQuota).
 		Errors: []int{400, 401, 403, 404, 409, 422, 429, 500, 503}},

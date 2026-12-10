@@ -45,6 +45,10 @@ type ContextItem struct {
 	Title string `json:"title,omitempty" maxLength:"200"`
 	URL   string `json:"url,omitempty" maxLength:"2048"`
 	Price string `json:"price,omitempty" maxLength:"32"`
+	// VariantID is the product variant (SKU) the requester asks about.
+	VariantID string `json:"variant_id,omitempty" maxLength:"128"`
+	// Variant describes the variant for people, such as "Colour: Red / Size: L".
+	Variant string `json:"variant,omitempty" maxLength:"120"`
 }
 
 // ClientContext is reported by the client when it creates a conversation.
@@ -161,7 +165,8 @@ func (c *ClientContext) validate() error {
 		default:
 			valid = false
 		}
-		valid = valid && plainText(item.ID, 128) && plainText(item.Title, 200) && webURL(item.URL) && plainText(item.Price, 32)
+		valid = valid && plainText(item.ID, 128) && plainText(item.Title, 200) && webURL(item.URL) && plainText(item.Price, 32) &&
+			plainText(item.VariantID, 128) && plainText(item.Variant, 120)
 	}
 	if !valid {
 		return ErrInvalid
@@ -234,12 +239,13 @@ func (s *Service) recordContext(ctx context.Context, tx *sql.Tx, caller actor, c
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO conversation_contexts (tenant_id, conversation_id, client_ip, country_code, region, city, geo_sources, geo_checked,
 		user_agent, channel, app_name, app_version, app_platform, page_url, page_title, referrer, locale, time_zone,
-		item_type, item_id, item_title, item_url, item_price, created_by)
+		item_type, item_id, item_title, item_url, item_price, item_variant_id, item_variant, created_by)
 		VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
 		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''),
-		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)`,
+		NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)`,
 		caller.tenantID, conversation, ip, country, region, city, sources, checked, userAgent, c.Channel, c.AppName, c.AppVersion, c.AppPlatform,
-		c.PageURL, c.PageTitle, c.Referrer, c.Locale, c.TimeZone, item.Type, item.ID, item.Title, item.URL, item.Price, caller.id)
+		c.PageURL, c.PageTitle, c.Referrer, c.Locale, c.TimeZone, item.Type, item.ID, item.Title, item.URL, item.Price,
+		item.VariantID, item.Variant, caller.id)
 	return err
 }
 
@@ -251,6 +257,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	var result ConversationContext
 	var ip, country, region, city, userAgent, channel, appName, appVersion, appPlatform sql.NullString
 	var pageURL, pageTitle, referrer, locale, timeZone, itemType, itemID, itemTitle, itemURL, itemPrice sql.NullString
+	var variantID, variant sql.NullString
 	var kind, shop, name, label, sources sql.NullString
 	var attributes []byte
 	var createdAt, lastSeen sql.NullTime
@@ -258,7 +265,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	var requesterID guid.ID
 	err := s.db.QueryRowContext(ctx, `SELECT cc.client_ip, cc.country_code, cc.region, cc.city, cc.user_agent, cc.channel,
 		cc.app_name, cc.app_version, cc.app_platform, cc.page_url, cc.page_title, cc.referrer, cc.locale, cc.time_zone,
-		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.created_at,
+		cc.item_type, cc.item_id, cc.item_title, cc.item_url, cc.item_price, cc.item_variant_id, cc.item_variant, cc.created_at,
 		ri.kind, ri.shop, ri.display_name, ri.kind_label, ri.attributes, cc.geo_sources, COALESCE(cc.geo_checked, 0), c.requester_id, a.last_seen_at
 		FROM conversations AS c
 		JOIN actors AS a ON a.tenant_id = c.tenant_id AND a.id = c.requester_id
@@ -270,7 +277,7 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 			SELECT 1 FROM support_queue_members AS m WHERE m.tenant_id = c.tenant_id AND m.queue_id = c.queue_id AND m.agent_id = ?))))`,
 		caller.tenantID, id, caller.id, caller.id).Scan(&ip, &country, &region, &city, &userAgent, &channel,
 		&appName, &appVersion, &appPlatform, &pageURL, &pageTitle, &referrer, &locale, &timeZone,
-		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &createdAt, &kind, &shop, &name, &label, &attributes,
+		&itemType, &itemID, &itemTitle, &itemURL, &itemPrice, &variantID, &variant, &createdAt, &kind, &shop, &name, &label, &attributes,
 		&sources, &checked, &requesterID, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ConversationContext{}, ErrNotFound
@@ -290,8 +297,9 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 			result.Location.Sources = strings.Split(sources.String, ",")
 		}
 	}
-	if itemType.Valid || itemID.Valid || itemTitle.Valid || itemURL.Valid || itemPrice.Valid {
-		result.Item = &ContextItem{Type: itemType.String, ID: itemID.String, Title: itemTitle.String, URL: itemURL.String, Price: itemPrice.String}
+	if itemType.Valid || itemID.Valid || itemTitle.Valid || itemURL.Valid || itemPrice.Valid || variantID.Valid || variant.Valid {
+		result.Item = &ContextItem{Type: itemType.String, ID: itemID.String, Title: itemTitle.String, URL: itemURL.String, Price: itemPrice.String,
+			VariantID: variantID.String, Variant: variant.String}
 	}
 	if createdAt.Valid {
 		result.CreatedAt = &createdAt.Time

@@ -10,7 +10,7 @@
 
 - 创建会话时服务端记录客户端 IP、User-Agent 和 Accept-Language。IP 遵循 `IM_TRUSTED_PROXY_CIDRS`。客户端未上报语言时取 Accept-Language 的首个语言标签，格式不合法则忽略。
 - 可选位置：使用一个或多个 GeoIP 库，可以是静态文件（`IM_GEOIP_DB`），也可以自动下载并保持更新（`IM_GEOIP_DIR`、`IM_GEOIP_SOURCES`），见[多定位库 GeoIP](geoip.zh-CN.md)。未配置时只显示 IP。
-- 客户端在 `POST /v1/conversations` 的 `context` 中上报：渠道、页面地址与标题、来源页、语言、时区、应用名称/版本/平台，以及咨询对象（类型、ID、标题、链接、价格文本）。
+- 客户端在 `POST /v1/conversations` 的 `context` 中上报：渠道、页面地址与标题、来源页、语言、时区、应用名称/版本/平台，以及咨询对象（类型、ID、标题、链接、价格文本，以及随[快捷回复](quick-replies.zh-CN.md)加入的商品规格：`variant_id` 和描述 `variant`）。
 - 请求方会话的 `attributes` 由集成后端核实，例如会员等级。再次签发时传入则整体替换，不传则保留。
 - 坐席接口 `GET /v1/conversations/{id}/context` 和 Web 工作台的访客信息面板。
 - Android 与 iOS SDK：`ClientContext.app` 上报渠道 `app`、设备语言与时区、应用名称与版本和系统版本；`conversationContext` 读取坐席视图。
@@ -25,7 +25,7 @@
 | 依据 | 服务端值来自 HTTP 请求。客户端值未经核实，界面标注为客户端上报。属性由集成后端核实，并在其签名断言中提交。 |
 | 流程 | 上下文在创建会话的同一事务中一次性写入。相同 `request_key` 的重复请求保留原上下文。 |
 | 权限 | 坐席可读取其收件箱可见的会话：分配给自己的，或未分配、未结束且属于其所在队列或默认队列的会话。请求方和其他租户返回 404。 |
-| 校验 | `channel` 取 `web`、`h5`、`app`、`desktop`、`mini_program`。URL 为绝对 http/https，最多 2048 字符。页面与商品标题最多 200 字符。语言最多 35 个字母、数字或连字符。时区为有效 IANA 名称，最多 64 字符。应用名称 64、版本 32、平台 32 字符。商品类型 `product`、`order`、`service`、`other`，ID 128，价格文本 32 字符。属性最多 12 项，名称 1–32、值 1–200 字符。文本须为有效 UTF-8 且不含控制字符。无效值返回 400 且不创建会话。User-Agent 截断为 512 字节。 |
+| 校验 | `channel` 取 `web`、`h5`、`app`、`desktop`、`mini_program`。URL 为绝对 http/https，最多 2048 字符。页面与商品标题最多 200 字符。语言最多 35 个字母、数字或连字符。时区为有效 IANA 名称，最多 64 字符。应用名称 64、版本 32、平台 32 字符。商品类型 `product`、`order`、`service`、`other`，ID 128，价格文本 32 字符，规格 ID 128 字符，规格描述 120 字符且为单行。属性最多 12 项，名称 1–32、值 1–200 字符。文本须为有效 UTF-8 且不含控制字符。无效值返回 400 且不创建会话。User-Agent 截断为 512 字节。 |
 | 数据模型 | `conversation_contexts` 以租户和会话为主键，各值为可空列，含 `created_at` 与 `created_by`（请求方）。`requester_identities.attributes` 为可空 JSON 对象。 |
 | 删除与保留 | 随会话删除（外键级联）。 |
 | 隐私 | IP 与位置属于个人信息，仅本租户坐席可读，接口返回 `Cache-Control: no-store`。不得保存 IP 时设置 `IM_VISITOR_IP=off`，同时停用位置。 |
