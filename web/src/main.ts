@@ -161,10 +161,10 @@ function renderConversationLabels() {
   if (errorLabel) error.textContent = labelFor(errorLabel);
 }
 const inboxCopy = () => ({
-  "zh-CN": ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","对方已读","搜索耗时过长，仅匹配了标题。请换一个更具体的词。"],
-  "en-US": ["Find conversations","Search","Load more","No matching conversations.","unread","Read by recipient","The search took too long, so only subjects were matched. Try a more specific word."],
-  "ms-MY": ["Cari perbualan","Cari","Muat lagi","Tiada perbualan sepadan.","belum dibaca","Dibaca penerima","Carian mengambil masa terlalu lama, jadi hanya subjek dipadankan. Cuba perkataan yang lebih khusus."],
-}[language.value] ?? ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","对方已读","搜索耗时过长，仅匹配了标题。请换一个更具体的词。"]);
+  "zh-CN": ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","已读","搜索耗时过长，仅匹配了标题。请换一个更具体的词。"],
+  "en-US": ["Find conversations","Search","Load more","No matching conversations.","unread","Read","The search took too long, so only subjects were matched. Try a more specific word."],
+  "ms-MY": ["Cari perbualan","Cari","Muat lagi","Tiada perbualan sepadan.","belum dibaca","Dibaca","Carian mengambil masa terlalu lama, jadi hanya subjek dipadankan. Cuba perkataan yang lebih khusus."],
+}[language.value] ?? ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","已读","搜索耗时过长，仅匹配了标题。请换一个更具体的词。"]);
 
 const firstResponseCopy = {
   "zh-CN": { title: "首次响应", escalated: "已升级", running: "计时中", overdue: "已超时", met: "按时响应", breached: "未达标", canceled: "已取消" },
