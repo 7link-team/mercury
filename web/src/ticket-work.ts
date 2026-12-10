@@ -39,8 +39,6 @@ export function initTicketWork(
     try {
       const [ticket, targets] = await Promise.all([client.ticket(id), client.ticketAssignees(id)]);
       if (!current()) return;
-      const title = document.createElement("h3");
-      title.textContent = ticket.subject;
       const sla = document.createElement("p");
       sla.hidden = !ticket.sla;
       if (ticket.sla) {
@@ -164,7 +162,7 @@ export function initTicketWork(
       }
       moreEvents.onclick = () => void loadEvents();
       moreEvents.hidden = true;
-      panel.replaceChildren(title, sla, feedback,
+      panel.replaceChildren(sla, feedback,
         editor(text.assignment, assignee, "assignment"), moreAgents,
         editor(text.priority, priority, "priority"),
         editor(text.note, note, "note"), history, events, moreEvents);

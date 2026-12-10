@@ -21,7 +21,6 @@ async function pages<T>(fetchPage: (after: string) => Promise<T[]>, key: (item: 
 export function initQueues() {
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const language = get<HTMLSelectElement>("staff-language");
-  const manager = get<HTMLDetailsElement>("queue-management");
   const queueSelect = get<HTMLSelectElement>("queue-admin-select");
   const guestSelect = get<HTMLSelectElement>("create-queue");
   const agentSelect = get<HTMLSelectElement>("queue-agent");
@@ -170,12 +169,13 @@ export function initQueues() {
       }
     }
   };
-  manager.ontoggle = () => {
-    if (manager.open && client) {
+  /** Loads queues, members and the SLA policy each time the panel opens. */
+  function show() {
+    if (client && canAdmin) {
       const active = client;
       void manage(active).catch(() => { if (active === client) status.textContent = t().failure; });
     }
-  };
+  }
   queueSelect.onchange = () => {
     if (client) {
       const active = client;
@@ -185,6 +185,7 @@ export function initQueues() {
   language.addEventListener("change", chooseLabels);
 
   return {
+    show,
     setClient(next?: SupportClient, isAgent = false, admin = false, boundQueue = "") {
       bound = boundQueue;
       client = next;
@@ -198,8 +199,6 @@ export function initQueues() {
       canAdmin = admin;
       queues = [];
       status.textContent = "";
-      manager.open = false;
-      manager.hidden = !admin;
       guestOption.hidden = true;
       list.replaceChildren();
       chooseLabels();

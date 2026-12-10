@@ -5,7 +5,6 @@ interface ScheduleLabels {
 }
 
 export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labels: () => ScheduleLabels) {
-  const section = get<HTMLDetailsElement>("routing-schedule");
   const form = get<HTMLFormElement>("routing-schedule-form");
   const select = get<HTMLSelectElement>("schedule-staff");
   const editor = get<HTMLFieldSetElement>("schedule-editor");
@@ -81,7 +80,6 @@ export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labe
   }
 
   select.onchange = () => void load();
-  section.ontoggle = () => { if (section.open) void load(); };
   add.onclick = () => { if (list.children.length < 120) row().focus(); };
   form.onsubmit = async event => {
     event.preventDefault();
@@ -118,13 +116,15 @@ export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labe
     }
   };
 
+  let shown = false;
   return {
     translate,
+    /** Loads the selected agent's shifts when the panel opens. */
+    show() { shown = true; void load(); },
     setClient(next?: SupportClient) {
       version++;
       client = next;
-      section.open = false;
-      section.hidden = !next;
+      shown = false;
       editor.disabled = true;
       select.replaceChildren();
       list.replaceChildren();
@@ -132,7 +132,7 @@ export function initSchedule(get: <T extends HTMLElement>(id: string) => T, labe
     },
     setAgents(options: HTMLOptionElement[]) {
       select.replaceChildren(...options.map(option => option.cloneNode(true)));
-      if (section.open) void load();
+      if (shown) void load();
     },
   };
 }

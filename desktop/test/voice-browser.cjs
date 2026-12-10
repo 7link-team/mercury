@@ -67,6 +67,8 @@ test("language switching preserves an active browser call", { timeout: 60000 }, 
     }));
     await page.goto("http://127.0.0.1:" + frontend.httpServer.address().port);
   }
+  await staff.locator("#staff-entry").click();
+  await staff.locator("#agent-entry").click();
   await staff.locator("#token").fill(agent.token);
   await staff.locator("#agent button").click();
   await guest.locator("#tenant").fill(tenant);

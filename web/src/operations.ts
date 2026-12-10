@@ -7,15 +7,12 @@ const translations = {
 };
 
 export function initOperations(get: <T extends HTMLElement>(id: string) => T, language: HTMLSelectElement) {
-  const open = get<HTMLButtonElement>("operations-open");
   const consoleLink = get<HTMLAnchorElement>("console-link");
-  const dialog = get<HTMLDialogElement>("operations-dialog");
   const form = get<HTMLFormElement>("operations-filters");
   const from = get<HTMLInputElement>("operations-from");
   const to = get<HTMLInputElement>("operations-to");
   const queue = get<HTMLSelectElement>("operations-queue");
   const run = get<HTMLButtonElement>("operations-run");
-  const close = get<HTMLButtonElement>("operations-close");
   const more = get<HTMLButtonElement>("operations-more");
   const status = get("operations-status");
   const totals = get("operations-totals");
@@ -26,17 +23,18 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
   let cursor = "";
   let request = 0;
   let filter: [string, string, string] | undefined;
+  let shown = false;
   const labels = () => translations[language.value as keyof typeof translations] ?? translations["zh-CN"];
 
   function render() {
     const copy = labels();
-    get("operations-title").textContent = open.textContent = copy[0];
+    get("operations-title").textContent = copy[0];
+    get("operations-agents-caption").textContent = copy[11];
     for (const [id, text] of [[from.id, copy[1]], [to.id, copy[2]], [queue.id, copy[3]]]) {
       form.querySelector("label[for='" + id + "']")!.textContent = text + " · UTC".repeat(Number(id !== queue.id));
     }
     run.textContent = copy[4];
     consoleLink.textContent = copy[26];
-    close.textContent = copy[9];
     more.textContent = copy[10];
     if (queue.options[0]) queue.options[0].textContent = copy[5];
     if (queue.options[1]) queue.options[1].textContent = copy[6];
@@ -62,7 +60,9 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
       const metric = document.createElement("dd");
       title.textContent = name;
       metric.textContent = typeof value === "number" ? number.format(value) : value;
-      totals.append(title, metric);
+      const tile = document.createElement("div");
+      tile.append(title, metric);
+      totals.append(tile);
     }
     const header = table.tHead!.rows[0];
     header.replaceChildren();
@@ -101,10 +101,12 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
     }
   }
 
-  open.onclick = async () => {
+  /** The first visit lists the queues and runs the report for the last seven days. */
+  async function show() {
     const active = client;
-    if (!active) return;
-    dialog.showModal();
+    if (!active || shown) return;
+    shown = true;
+    if (!report) form.requestSubmit();
     const generation = request;
     try {
       const options = [new Option(labels()[5], ""), new Option(labels()[6], "default")];
@@ -122,8 +124,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
     } catch {
       if (client === active && generation === request) status.textContent = labels()[8];
     }
-  };
-  close.onclick = () => dialog.close();
+  }
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
@@ -136,14 +137,15 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
   render();
 
   return {
+    show() { void show(); },
     setClient(next?: SupportClient) {
       client = next;
       request++;
-      if (dialog.open) dialog.close();
+      shown = false;
       report = filter = undefined;
       cursor = "";
       status.textContent = "";
-      open.hidden = consoleLink.hidden = !client;
+      consoleLink.hidden = !client;
       queue.replaceChildren(new Option(labels()[5], ""), new Option(labels()[6], "default"));
       run.disabled = more.disabled = false;
       const end = new Date();

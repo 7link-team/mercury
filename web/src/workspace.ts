@@ -1,0 +1,215 @@
+/**
+ * The workbench frame: the icon rail, the main views it switches between, the
+ * shared admin drawer, list/detail panes on phones, the header settings menu
+ * and the sign-in tabs. Modules own their content; this only shows and hides.
+ */
+export type View = "conversations" | "tickets" | "knowledge" | "operations";
+export type Panel = "staff" | "queues" | "schedule" | "capacity";
+type Label = (key: string) => string;
+
+const views: View[] = ["conversations", "tickets", "knowledge", "operations"];
+const panels: Panel[] = ["staff", "queues", "schedule", "capacity"];
+const byID = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Roving focus and arrow keys for a row of tabs; `select` runs on click and on arrows. */
+function tabs(list: HTMLElement, select: (tab: HTMLButtonElement) => void) {
+  const all = () => Array.from(list.querySelectorAll<HTMLButtonElement>("[role=tab]")).filter(tab => !tab.hidden);
+  list.addEventListener("click", event => {
+    const tab = (event.target as HTMLElement).closest<HTMLButtonElement>("[role=tab]");
+    if (tab) select(tab);
+  });
+  list.addEventListener("keydown", event => {
+    const items = all();
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (index < 0 || next === undefined) return;
+    event.preventDefault();
+    const tab = items[(next + items.length) % items.length];
+    select(tab);
+    tab.focus();
+  });
+}
+function mark(list: HTMLElement, chosen: HTMLElement) {
+  list.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach(tab => {
+    tab.setAttribute("aria-selected", String(tab === chosen));
+    tab.tabIndex = tab === chosen ? 0 : -1;
+  });
+}
+export { tabs as initTabs, mark as markTab };
+
+export function initWorkspace(label: Label, hooks: { view(view: View): void; panel(panel: Panel): void }) {
+  const main = byID("main");
+  const rail = byID("rail");
+  const items = Array.from(rail.querySelectorAll<HTMLButtonElement>("[data-rail]"));
+  const drawer = byID<HTMLDialogElement>("admin-drawer");
+  const drawerTabs = byID("drawer-tabs");
+  const phone = window.matchMedia("(max-width: 690px)");
+  let current: View = "conversations";
+  let panel: Panel = "staff";
+  let opener: HTMLElement | undefined;
+  let detailEntry = false;
+
+  function active() {
+    const shown = drawer.open ? panel : current;
+    for (const item of items) {
+      const name = item.dataset.rail!;
+      const on = name === shown || (drawer.open && name === "admin");
+      if (on) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    }
+  }
+
+  function show(view: View) {
+    current = view;
+    main.dataset.view = view;
+    for (const name of views) byID(name + "-view").hidden = name !== view || !main.hasAttribute("data-signed-in");
+    showList();
+    active();
+    hooks.view(view);
+  }
+
+  function open(next: Panel, from?: HTMLElement) {
+    panel = next;
+    drawer.querySelectorAll<HTMLElement>("[data-drawer-panel]").forEach(section => { section.hidden = section.dataset.drawerPanel !== next; });
+    const tab = drawerTabs.querySelector<HTMLElement>(`[data-drawer="${next}"]`)!;
+    mark(drawerTabs, tab);
+    byID("drawer-title").textContent = label(next);
+    if (!drawer.open) {
+      opener = from ?? (document.activeElement as HTMLElement | null) ?? undefined;
+      drawer.showModal();
+    }
+    active();
+    hooks.panel(next);
+  }
+
+  drawer.addEventListener("close", () => {
+    active();
+    opener?.focus();
+    opener = undefined;
+  });
+  // A click on the backdrop (outside the sheet) closes it, as in most side sheets.
+  drawer.addEventListener("click", event => { if (event.target === drawer) drawer.close(); });
+  byID("drawer-close").onclick = () => drawer.close();
+  tabs(drawerTabs, tab => open(tab.dataset.drawer as Panel));
+
+  for (const item of items) {
+    item.onclick = () => {
+      const name = item.dataset.rail!;
+      if (name === "admin") open(panel, item);
+      else if ((panels as string[]).includes(name)) open(name as Panel, item);
+      else show(name as View);
+    };
+  }
+
+  /** Phones show one pane at a time: the list, or the item opened from it. */
+  function showDetail() {
+    if (document.body.dataset.pane === "detail") return;
+    document.body.dataset.pane = "detail";
+    if (phone.matches) {
+      history.pushState({ pane: "detail" }, "");
+      detailEntry = true;
+    }
+  }
+  function showList() {
+    if (document.body.dataset.pane === "list") return;
+    document.body.dataset.pane = "list";
+    if (detailEntry) {
+      detailEntry = false;
+      if (history.state?.pane === "detail") history.back();
+    }
+  }
+  window.addEventListener("popstate", () => {
+    detailEntry = false;
+    document.body.dataset.pane = "list";
+  });
+  for (const id of ["chat-back", "ticket-back", "article-back"]) byID(id).onclick = () => showList();
+
+  // Header settings: inline on wide screens, a small menu on phones.
+  const prefsToggle = byID<HTMLButtonElement>("prefs-toggle");
+  const prefs = byID("mast-prefs");
+  const mast = prefs.closest<HTMLElement>(".mast")!;
+  function prefsOpen(open: boolean, restore = false) {
+    mast.toggleAttribute("data-prefs-open", open);
+    prefsToggle.setAttribute("aria-expanded", String(open));
+    if (open) prefs.querySelector<HTMLElement>("select, button, a")?.focus();
+    else if (restore) prefsToggle.focus();
+  }
+  prefsToggle.onclick = () => prefsOpen(!mast.hasAttribute("data-prefs-open"));
+  document.addEventListener("click", event => {
+    const target = event.target as Node;
+    if (mast.hasAttribute("data-prefs-open") && !prefs.contains(target) && !prefsToggle.contains(target)) prefsOpen(false);
+  });
+  mast.addEventListener("keydown", event => {
+    if (event.key === "Escape" && mast.hasAttribute("data-prefs-open")) { event.preventDefault(); prefsOpen(false, true); }
+  });
+  phone.addEventListener("change", () => { if (!phone.matches) prefsOpen(false); });
+
+  function relabel() {
+    rail.setAttribute("aria-label", label("workspace"));
+    for (const item of items) item.querySelector(".rail-label")!.textContent = label(item.dataset.rail!);
+    drawerTabs.querySelectorAll<HTMLElement>("[data-drawer]").forEach(tab => { tab.textContent = label(tab.dataset.drawer!); });
+    if (drawer.open) byID("drawer-title").textContent = label(panel);
+    byID("drawer-close").querySelector(".sr-only")!.textContent = label("close");
+    byID("drawer-close").title = label("close");
+    for (const id of ["chat-back", "ticket-back", "article-back"]) {
+      byID(id).querySelector(".sr-only")!.textContent = label("back");
+      byID(id).title = label("back");
+    }
+    prefsToggle.querySelector(".sr-only")!.textContent = label("preferences");
+    prefsToggle.title = label("preferences");
+  }
+
+  return {
+    relabel,
+    show,
+    showDetail,
+    showList,
+    view: () => current,
+    /** Signed in as an agent shows the rail; admins also get the admin items. */
+    setRole(signedIn: boolean, agent = false, admin = false) {
+      if (drawer.open) drawer.close();
+      main.toggleAttribute("data-signed-in", signedIn);
+      rail.hidden = !agent;
+      rail.querySelectorAll<HTMLElement>("[data-admin]").forEach(item => { item.hidden = !admin; });
+      byID("login").hidden = signedIn;
+      show("conversations");
+    },
+  };
+}
+
+/** Sign-in as tabs: guest, customer token and staff (with invitation and agent-token forms). */
+export function initLoginTabs(label: Label) {
+  const list = document.querySelector<HTMLElement>("#login [role=tablist]")!;
+  const staff = byID("login-staff");
+  function select(tab: HTMLButtonElement) {
+    mark(list, tab);
+    list.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach(other => {
+      byID(other.getAttribute("aria-controls")!).hidden = other !== tab;
+    });
+  }
+  tabs(list, select);
+  function staffView(view: string, focus = false) {
+    staff.querySelectorAll<HTMLFormElement>("[data-staff-view]").forEach(form => { form.hidden = form.dataset.staffView !== view; });
+    staff.querySelectorAll<HTMLButtonElement>("[data-staff-show]").forEach(link => { link.hidden = link.dataset.staffShow === view; });
+    if (focus) staff.querySelector<HTMLInputElement>(`[data-staff-view="${view}"] input`)?.focus();
+  }
+  staff.querySelectorAll<HTMLButtonElement>("[data-staff-show]").forEach(link => {
+    link.onclick = () => staffView(link.dataset.staffShow!, true);
+  });
+  // An activated invitation leads straight back to signing in.
+  byID("staff-accept").addEventListener("reset", () => staffView("signin"));
+  staffView("signin");
+  return {
+    relabel() {
+      byID("login-title").textContent = label("signInTitle");
+      byID("guest-entry").textContent = label("loginGuest");
+      byID("requester-entry").textContent = label("loginCustomer");
+      byID("staff-entry").textContent = label("loginStaff");
+      byID("guest-hint").textContent = label("guestHint");
+      byID("requester-hint").textContent = label("requesterHint");
+      byID("staff-hint").textContent = label("staffHint");
+      byID("signin-entry").textContent = label("backToSignIn");
+      byID("agent-entry").textContent = label("useAgentToken");
+    },
+  };
+}

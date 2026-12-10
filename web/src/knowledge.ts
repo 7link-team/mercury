@@ -1,58 +1,91 @@
 import { APIError, type Article, type SupportClient } from "./sdk";
 
 const messages = {
-  "zh-CN": ["知识库","搜索文章","搜索","加载更多","新建草稿","标题","正文","保存草稿","发布","撤回","插入回复","关闭","没有匹配的文章","操作失败","文章版本已变化，请重新打开","草稿已保存","发布状态已更新","回复超过长度限制","阅读已发布内容"],
-  "en-US": ["Knowledge base","Search articles","Search","Load more","New draft","Title","Body","Save draft","Publish","Withdraw","Insert reply","Close","No matching articles","Action failed","The article changed. Open it again.","Draft saved","Publication updated","The reply exceeds the length limit","Read published copy"],
-  "ms-MY": ["Pangkalan pengetahuan","Cari artikel","Cari","Muat lagi","Draf baharu","Tajuk","Kandungan","Simpan draf","Terbitkan","Tarik balik","Masukkan balasan","Tutup","Tiada artikel sepadan","Tindakan gagal","Artikel berubah. Buka semula.","Draf disimpan","Penerbitan dikemas kini","Balasan melebihi had panjang","Baca salinan terbitan"],
+  "zh-CN": ["知识库","搜索文章","搜索","加载更多","新建草稿","标题","正文","保存草稿","发布","撤回","插入回复","关闭","没有匹配的文章","操作失败","文章版本已变化，请重新打开","草稿已保存","发布状态已更新","回复超过长度限制","阅读已发布内容","已发布","草稿","请选择文章","返回结果","从左侧列表选择一篇文章查看。","从左侧列表选择文章查看或编辑，或新建草稿。","正在加载"],
+  "en-US": ["Knowledge base","Search articles","Search","Load more","New draft","Title","Body","Save draft","Publish","Withdraw","Insert reply","Close","No matching articles","Action failed","The article changed. Open it again.","Draft saved","Publication updated","The reply exceeds the length limit","Read published copy","Published","Draft","Select an article","Back to results","Select an article from the list to read it.","Select an article to read or edit it, or start a new draft.","Loading"],
+  "ms-MY": ["Pangkalan pengetahuan","Cari artikel","Cari","Muat lagi","Draf baharu","Tajuk","Kandungan","Simpan draf","Terbitkan","Tarik balik","Masukkan balasan","Tutup","Tiada artikel sepadan","Tindakan gagal","Artikel berubah. Buka semula.","Draf disimpan","Penerbitan dikemas kini","Balasan melebihi had panjang","Baca salinan terbitan","Diterbitkan","Draf","Pilih artikel","Kembali ke hasil","Pilih artikel daripada senarai untuk membacanya.","Pilih artikel untuk membaca atau mengeditnya, atau mulakan draf baharu.","Sedang memuatkan"],
 };
 
-export function initKnowledge(get: <T extends HTMLElement>(id: string) => T, language: HTMLSelectElement,
-  canInsert: () => boolean, insert: (body: string) => boolean) {
-  const button = (name: string) => get<HTMLButtonElement>("knowledge-" + name);
-  const form = (name: string) => get<HTMLFormElement>("knowledge-" + name);
-  const dialog = get<HTMLDialogElement>("knowledge-dialog");
-  const preview = get("knowledge-preview");
-  const editor = form("editor");
-  const list = get("knowledge-results");
-  const status = get("knowledge-status");
-  const name = get<HTMLInputElement>("knowledge-name");
-  const body = get<HTMLTextAreaElement>("knowledge-body");
-  const search = get<HTMLInputElement>("knowledge-query");
+interface Options {
+  /** Whether a published article can go into the reply now. */
+  canInsert(): boolean;
+  /** Adds the body to the reply; false when it would be too long. */
+  insert(body: string): boolean;
+  /** Called after an article is opened, so a phone can show it. */
+  opened?(): void;
+  /** Called after an article went into the reply. */
+  inserted?(): void;
+  /** Called by the close button. */
+  close?(): void;
+}
+
+/**
+ * Knowledge search, reading and (for administrators) drafting. One instance
+ * runs the side panel next to a conversation (ids "kb-…") and another the
+ * knowledge view (ids "knowledge-…"); parts a layout leaves out are inert.
+ */
+export function initKnowledge(prefix: string, language: HTMLSelectElement, options: Options) {
+  const part = <T extends HTMLElement>(name: string, tag = "div") =>
+    (document.getElementById(prefix + name) ?? document.createElement(tag)) as T;
+  const button = (name: string) => part<HTMLButtonElement>(name, "button");
+  const preview = part("preview", "article");
+  const editor = part<HTMLFormElement>("editor", "form");
+  const list = part("results", "ul");
+  const status = part("status", "p");
+  const name = part<HTMLInputElement>("name", "input");
+  const body = part<HTMLTextAreaElement>("body", "textarea");
+  const search = part<HTMLInputElement>("query", "input");
+  const heading = part("heading", "h2");
+  const state = part("state", "p");
   let client: SupportClient | undefined;
   let admin = false;
   let generation = 0;
   let busy = false;
+  let loaded = false;
   let cursor = "";
   let query = "";
   let entries: Article[] = [];
   let draft: Article | undefined;
   let published: Article | undefined;
+  let editing = false;
   const copy = () => messages[language.value as keyof typeof messages] ?? messages["zh-CN"];
 
   function render() {
     const labels = copy();
-    get("knowledge-title").textContent = button("open").textContent = labels[0];
-    get("knowledge-query-label").textContent = labels[1];
-    get("knowledge-name-label").textContent = labels[5];
-    get("knowledge-body-label").textContent = labels[6];
-    const names = ["search","more","new","save","publish","withdraw","insert","close"];
-    const indices = [2,3,4,7,8,9,10,11];
+    part("title", "h2").textContent = labels[0];
+    part("query-label", "label").textContent = labels[1];
+    search.placeholder = labels[1];
+    part("name-label", "label").textContent = labels[5];
+    part("body-label", "label").textContent = labels[6];
+    const names = ["more","save","publish","withdraw","insert","back","live"];
+    const indices = [3,7,8,9,10,22,18];
     names.forEach((key, index) => {
       button(key).textContent = labels[indices[index]];
       button(key).disabled = busy;
     });
-    button("open").hidden = !client;
-    button("new").hidden = !admin;
+    for (const key of ["new", "close"]) {
+      const control = button(key);
+      const text = labels[key === "new" ? 4 : 11];
+      const hidden = control.querySelector(".sr-only");
+      if (hidden) hidden.textContent = text; else control.textContent = text;
+      control.title = text;
+      control.disabled = busy && key === "new";
+    }
+    button("new").hidden = !admin || !client;
     button("more").hidden = !cursor;
     button("publish").hidden = !draft;
     button("publish").disabled = busy || !draft || name.value.trim() !== draft.title || body.value.trim() !== draft.body;
     button("withdraw").hidden = !draft?.published;
-    button("insert").hidden = !published || !canInsert();
+    button("live").hidden = !draft?.published;
+    button("insert").hidden = !published || !options.canInsert();
+    heading.textContent = editing ? (draft?.title || labels[4]) : published ? published.title : labels[21];
+    state.textContent = editing ? (draft ? labels[draft.published ? 19 : 20] : labels[20]) : published ? labels[19] : labels[admin ? 24 : 23];
     list.querySelectorAll("button").forEach(control => { control.disabled = busy; });
   }
 
   function showDraft(article?: Article) {
     draft = article;
+    editing = true;
     editor.hidden = false;
     name.value = article?.title ?? "";
     body.value = article?.body ?? "";
@@ -79,62 +112,74 @@ export function initKnowledge(get: <T extends HTMLElement>(id: string) => T, lan
 
   function showPublished(article: Article) {
     published = article;
+    editing = false;
     preview.querySelector("h3")!.textContent = article.title;
     preview.querySelector("p")!.textContent = article.body ?? "";
     preview.hidden = false;
   }
 
+  function selectedID() { return editing ? draft?.id : published?.id; }
+
   function drawEntries() {
+    const labels = copy();
     list.replaceChildren(...entries.map(article => {
       const entry = document.createElement("li");
       const view = document.createElement("button");
       view.type = "button";
-      view.className = "outline";
-      view.textContent = article.title;
+      view.className = "item";
+      view.setAttribute("aria-pressed", String(article.id === selectedID()));
+      const title = document.createElement("strong");
+      title.textContent = article.title;
+      view.append(title);
+      if (admin) {
+        const tag = document.createElement("small");
+        tag.className = article.published ? "tag tag-ok" : "tag";
+        tag.textContent = labels[article.published ? 19 : 20];
+        view.append(tag);
+      }
       view.onclick = () => void perform(async (active, current) => {
         const result = await active.article(article.id, admin);
         if (!current()) return;
         if (admin) showDraft(result);
         else showPublished(result);
+        drawEntries();
+        options.opened?.();
       });
       entry.append(view);
-      if (admin && article.published) {
-        const live = document.createElement("button");
-        live.type = "button";
-        live.className = "outline";
-        live.textContent = copy()[18];
-        live.onclick = () => void perform(async (active, current) => {
-          const result = await active.article(article.id);
-          if (current()) { editor.hidden = true; draft = undefined; showPublished(result); }
-        });
-        entry.append(live);
-      }
       return entry;
     }));
   }
 
   async function searchPage(active: SupportClient, current: () => boolean, append: boolean) {
+    if (!append) status.textContent = copy()[25];
     const page = await active.knowledge(query, append ? cursor : "", admin);
     if (!current()) return;
+    status.textContent = "";
     entries = append ? [...entries, ...page] : page;
     cursor = page.length === 50 ? page.at(-1)!.id : "";
+    loaded = true;
     drawEntries();
     if (!entries.length) status.textContent = copy()[12];
   }
 
-  button("open").onclick = () => {
-    dialog.showModal();
-    query = search.value;
-    void perform((active, current) => searchPage(active, current, false));
-  };
-  button("close").onclick = () => dialog.close();
-  form("search-form").onsubmit = event => {
+  part<HTMLFormElement>("search-form", "form").onsubmit = event => {
     event.preventDefault();
     query = search.value;
     void perform((active, current) => searchPage(active, current, false));
   };
+  // Clearing the search box lists every article again.
+  search.addEventListener("input", () => {
+    if (!search.value && query) { query = ""; void perform((active, current) => searchPage(active, current, false)); }
+  });
   button("more").onclick = () => void perform((active, current) => searchPage(active, current, true));
-  button("new").onclick = () => { showDraft(); render(); name.focus(); };
+  button("new").onclick = () => { showDraft(); drawEntries(); render(); options.opened?.(); name.focus(); };
+  button("close").onclick = () => options.close?.();
+  button("back").onclick = () => {
+    published = undefined;
+    preview.hidden = true;
+    render();
+    list.querySelector<HTMLElement>("button")?.focus();
+  };
   editor.addEventListener("input", render);
   editor.onsubmit = event => {
     event.preventDefault();
@@ -156,26 +201,42 @@ export function initKnowledge(get: <T extends HTMLElement>(id: string) => T, lan
   });
   button("publish").onclick = () => publish(true);
   button("withdraw").onclick = () => publish(false);
+  button("live").onclick = () => {
+    const id = draft?.id;
+    if (!id) return;
+    void perform(async (active, current) => {
+      const result = await active.article(id);
+      if (current()) { editor.hidden = true; draft = undefined; showPublished(result); drawEntries(); }
+    });
+  };
   button("insert").onclick = () => {
-    if (!published?.body || !canInsert()) return;
-    if (insert(published.body)) dialog.close();
+    if (!published?.body || !options.canInsert()) return;
+    if (options.insert(published.body)) options.inserted?.();
     else status.textContent = copy()[17];
   };
   language.addEventListener("change", () => { drawEntries(); render(); });
   render();
 
-  return { setClient(next?: SupportClient, manager = false) {
-    client = next;
-    admin = manager;
-    generation++;
-    busy = false;
-    cursor = query = search.value = "";
-    entries = [];
-    draft = published = undefined;
-    editor.hidden = preview.hidden = true;
-    list.replaceChildren();
-    status.textContent = "";
-    if (dialog.open) dialog.close();
-    render();
-  } };
+  return {
+    render,
+    /** Lists articles the first time the panel or view is shown. */
+    show() {
+      if (loaded || busy) return;
+      query = search.value;
+      void perform((active, current) => searchPage(active, current, false));
+    },
+    setClient(next?: SupportClient, manager = false) {
+      client = next;
+      admin = manager;
+      generation++;
+      busy = loaded = editing = false;
+      cursor = query = search.value = "";
+      entries = [];
+      draft = published = undefined;
+      editor.hidden = preview.hidden = true;
+      list.replaceChildren();
+      status.textContent = "";
+      render();
+    },
+  };
 }

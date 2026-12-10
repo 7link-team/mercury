@@ -16,6 +16,7 @@ import { cardOffer, cardView, launchCard } from "./cards";
 import { VisitorPanel } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
+import { initLoginTabs, initWorkspace } from "./workspace";
 
 function element<T extends HTMLElement>(id: string) {
   const value = document.getElementById(id);
@@ -80,6 +81,26 @@ const appearance = themeSwitch(language.value);
 // Language, then theme, then help: the same order as the console and help center.
 language.after(appearance);
 
+const workspaceLabel = (key: string) => labelFor(key as ConversationLabel);
+const workspace = initWorkspace(workspaceLabel, {
+  view(view) {
+    if (view === "tickets") tickets.show();
+    else if (view === "knowledge") knowledgeView.show();
+    else if (view === "operations") operations.show();
+  },
+  panel(panel) {
+    if (panel === "staff") staffUI.show();
+    else if (panel === "queues") queueUI.show();
+    else if (panel === "schedule") routingUI.showSchedule();
+  },
+});
+const loginTabs = initLoginTabs(workspaceLabel);
+/** Connection state for the header: words for wide screens and assistive technology, a dot on phones. */
+function renderConnection() {
+  status.textContent = labelFor(connectionLabel);
+  status.dataset.state = connectionLabel;
+}
+
 /** "Organization: Name (slug)", with the colon each language uses. */
 function organizationLine(name: string, slug: string) {
   return labelFor("tenant") + labelFor("colon") + name + " (" + slug + ")";
@@ -98,13 +119,13 @@ function renderConversationLabels() {
   element<HTMLAnchorElement>("help-link").href = "help.html?lang=" + encodeURIComponent(language.value);
   const labels: Record<string, ConversationLabel> = {
     "#skip": "skip",
-    ".brand span": "brand",
+    ".brand-name span": "brand",
     "#help-link": "help",
-    "aside h1": "conversations",
+    "#conversations-title": "conversations",
     "label[for=tenant]": "tenant",
     "#guest button": "guest",
-    "#requester-entry": "requesterEntry",
     "#platform-contact": "platformContact",
+    "#kb-toggle .sr-only": "knowledge",
     "label[for=requester-token]": "requesterToken",
     "#requester button": "requesterLogin",
     "label[for=token]": "agentToken",
@@ -129,7 +150,10 @@ function renderConversationLabels() {
   createOpen.title = labelFor("create");
   element("messages").setAttribute("aria-label", labelFor("log"));
   element<HTMLInputElement>("text").placeholder = labelFor("input");
-  status.textContent = labelFor(connectionLabel);
+  element("kb-toggle").title = labelFor("knowledge");
+  workspace.relabel();
+  loginTabs.relabel();
+  renderConnection();
   if (errorLabel) error.textContent = labelFor(errorLabel);
 }
 const inboxCopy = () => ({
@@ -192,7 +216,8 @@ const callPanel = new CallPanel({
   playback: element("call-play"),
 }, () => current?.agent_id && !current.closed_at && current.channel !== "email" ? current.id : undefined,
 () => actorID, () => language.value);
-const tickets = initTickets(element, () => ({ client, current, agent, actorID }), () => language.value, showError);
+const tickets = initTickets(element, () => ({ client, current, agent, actorID }), () => language.value, showError,
+  { show: () => workspace.show("tickets"), detail: () => workspace.showDetail() });
 const lifecycle = initLifecycle(() => ({ client, current, agent, actorID }), () => void sync(), (room) => {
   if (current?.id === room.id) { current = { ...current, ...room }; renderRoom(); }
 });
@@ -253,18 +278,41 @@ function clearError() {
   if (loginForm) formError(loginForm, "");
 }
 
-/**
- * On a phone the inbox is stacked above the conversation, so a conversation
- * that was just created or opened would start below the fold.
- */
-const stacked = window.matchMedia("(max-width: 690px)");
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+/** On a phone the list and the conversation are separate screens; opening one shows it. */
 function revealConversation() {
-  if (!stacked.matches || !current) return;
-  document.querySelector<HTMLElement>(".chat")?.scrollIntoView({ block: "start", behavior: reducedMotion.matches ? "auto" : "smooth" });
+  if (current) workspace.showDetail();
 }
 
-const visitorPanel = new VisitorPanel(element<HTMLDetailsElement>("visitor-panel"), () => language.value);
+// Errors before signing in show on the sign-in card; afterwards under the conversation.
+const chatSection = document.querySelector<HTMLElement>(".chat")!;
+const loginCard = document.querySelector<HTMLElement>(".login-card")!;
+loginCard.append(error);
+
+const visitorDetails = element<HTMLDetailsElement>("visitor-panel");
+const visitorPanel = new VisitorPanel(visitorDetails, () => language.value);
+// Wide screens dock the visitor details beside the conversation, always open.
+const docked = window.matchMedia("(min-width: 1280px)");
+const dockVisitor = () => { if (docked.matches) visitorDetails.open = true; };
+docked.addEventListener("change", dockVisitor);
+dockVisitor();
+visitorDetails.querySelector("summary")!.addEventListener("click", event => { if (docked.matches) event.preventDefault(); });
+
+/** The knowledge side panel: docked beside the conversation on wide screens, a sheet otherwise. */
+const kbPanel = element("kb-panel");
+const kbToggle = element<HTMLButtonElement>("kb-toggle");
+function knowledgePanel(open: boolean, focus = true) {
+  kbPanel.hidden = !open;
+  kbToggle.setAttribute("aria-expanded", String(open));
+  if (open) {
+    knowledgeSide.show();
+    knowledgeSide.render();
+    if (focus) element("kb-query").focus();
+  } else if (focus && !kbToggle.hidden) kbToggle.focus();
+}
+kbToggle.onclick = () => knowledgePanel(kbPanel.hidden);
+kbPanel.addEventListener("keydown", event => {
+  if (event.key === "Escape") { event.preventDefault(); knowledgePanel(false); }
+});
 const tenantName = element("tenant-name");
 const launch = new URLSearchParams(location.search);
 if (launch.get("tenant")) element<HTMLInputElement>("tenant").value = launch.get("tenant")!.trim().slice(0, 63);
@@ -348,6 +396,9 @@ function renderRoom() {
   element("detail").textContent = current ? [current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting"), requesterLabel(current)].filter(Boolean).join(" · ") : labelFor("selectHint");
   const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
   claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
+  kbToggle.hidden = !agent || !current;
+  if (kbToggle.hidden && !kbPanel.hidden) knowledgePanel(false, false);
+  knowledgeSide.render();
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
   renderCardOffer(canWrite && current?.channel !== "email");
@@ -537,15 +588,23 @@ async function sync() {
 const staffUI = initStaffUI(start);
 const queueUI = initQueues();
 const operations = initOperations(element, language);
-const knowledge = initKnowledge(element, language, () => !!current && !current.closed_at && current.agent_id === actorID,
-  (body) => {
+const knowledgeSide = initKnowledge("kb-", language, {
+  canInsert: () => !!current && !current.closed_at && current.agent_id === actorID,
+  insert(body) {
     const composer = element<HTMLTextAreaElement>("text");
     const combined = composer.value ? composer.value + "\n\n" + body : body;
     if (combined.length > composer.maxLength) return false;
     composer.value = combined;
     queueMicrotask(() => composer.focus());
     return true;
-  });
+  },
+  // A sheet covers the reply, so it gets out of the way; the docked panel stays.
+  inserted: () => { if (!docked.matches) knowledgePanel(false, false); },
+  close: () => knowledgePanel(false),
+});
+const knowledgeView = initKnowledge("knowledge-", language, {
+  canInsert: () => false, insert: () => false, opened: () => workspace.showDetail(),
+});
 const routingUI = initRouting();
 
 const platformContact = element<HTMLButtonElement>("platform-contact");
@@ -579,7 +638,9 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   client = selectedClient;
   staffUI.setClient(admin ? selectedClient : undefined);
   operations.setClient(admin ? selectedClient : undefined);
-  knowledge.setClient(isAgent ? selectedClient : undefined, admin);
+  knowledgeSide.setClient(isAgent ? selectedClient : undefined);
+  knowledgeView.setClient(isAgent ? selectedClient : undefined, admin);
+  knowledgePanel(false, false);
   queueUI.setClient(selectedClient, isAgent, admin, boundQueue);
   platformContact.hidden = true;
   visitorPanel.setClient(isAgent ? selectedClient : undefined);
@@ -604,7 +665,8 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   routingUI.setClient(isAgent ? selectedClient : undefined, admin);
   callPanel.setClient(selectedClient);
   void attachments.connect(selectedClient);
-  element("login").hidden = true;
+  workspace.setRole(true, isAgent, admin);
+  chatSection.append(error);
   element("logout").hidden = false;
   createOpen.hidden = agent;
   searchForm.hidden = false;
@@ -613,7 +675,7 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   stopWatching = selectedClient.watch(() => { void sync(); void callPanel.refresh(); }, (state) => {
     if (client !== selectedClient) return;
     connectionLabel = statusLabels[state] ?? "disconnected";
-    status.textContent = labelFor(connectionLabel);
+    renderConnection();
   });
   void sync();
 }
@@ -783,7 +845,9 @@ element("logout").onclick = () => {
   restoreConversation = undefined;
   staffUI.setClient();
   operations.setClient();
-  knowledge.setClient();
+  knowledgeSide.setClient();
+  knowledgeView.setClient();
+  knowledgePanel(false, false);
   queueUI.setClient();
   routingUI.setClient();
   platformContact.hidden = true;
@@ -806,13 +870,14 @@ element("logout").onclick = () => {
   inboxMore.hidden = true;
   inboxStatus.textContent = "";
   roomList.replaceChildren();
-  element("login").hidden = false;
+  workspace.setRole(false);
+  loginCard.append(error);
   element("logout").hidden = true;
   createOpen.hidden = true;
   if (createDialog.open) createDialog.close();
   clearError();
   connectionLabel = "signedOut";
-  status.textContent = labelFor(connectionLabel);
+  renderConnection();
   renderRoom();
 };
 // Every module labels itself on change, so a page that starts in another

@@ -80,7 +80,7 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   await screen.locator("#logout").click();
   await screen.locator("#staff-language").selectOption("en-US");
   await screen.setViewportSize({ width: 375, height: 760 });
-  await screen.getByText("Use a customer session token", { exact: true }).click();
+  await screen.locator("#requester-entry").click();
   const requesterToken = screen.getByLabel("Customer session token");
   await requesterToken.fill("expired-token");
   await requesterToken.press("Enter");

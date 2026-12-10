@@ -123,6 +123,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const online = (page) => page.locator("#status").getByText("实时在线").waitFor();
   const staff = async (tenant) => {
     const page = await open();
+    await page.locator("#staff-entry").click();
     await page.locator("#staff-tenant").fill(tenant);
     await page.locator("#staff-login-name").fill("owner");
     await page.locator("#staff-password").fill(password);
@@ -180,11 +181,11 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   // The customer's open page keeps a realtime connection, so the agent sees them online.
   await visitor.locator(".presence.is-online").waitFor();
   // Admins list who is connected across replicas.
-  await platformAgent.locator("#staff-management > summary").click();
+  await platformAgent.locator("#rail [data-rail=staff]").click();
   await platformAgent.locator("#online-users > summary").click();
   await platformAgent.locator("#online-list").getByText(/用户 · Ana Lim — \d+ 个连接/).waitFor();
   assert.match(await platformAgent.locator("#online-summary").innerText(), /人在线 · \d+ 个连接 · 1 个节点/);
-  await platformAgent.locator("#staff-management > summary").click();
+  await platformAgent.locator("#drawer-close").click();
 
   // B. Merchant agent -> platform agent from the workbench.
   const contact = shopAgent.locator("#platform-contact");

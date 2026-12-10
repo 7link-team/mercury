@@ -46,8 +46,8 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
   const signIn = byID<HTMLFormElement>("staff-login");
   const accept = byID<HTMLFormElement>("staff-accept");
   const invite = byID<HTMLFormElement>("staff-invite");
-  const manager = byID<HTMLDetailsElement>("staff-management");
-  const status = byID("staff-status");
+  const loginStatus = byID("staff-status");
+  const status = byID("staff-manage-status");
   const code = byID<HTMLInputElement>("staff-issued");
   const list = byID("staff-list");
   const more = byID<HTMLButtonElement>("staff-more");
@@ -154,7 +154,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       const button = form.querySelector("button");
       if (button?.disabled) return;
       if (button) button.disabled = true;
-      status.textContent = "";
+      status.textContent = loginStatus.textContent = "";
       formError(form, "");
       try { await action(new FormData(form)); }
       catch (cause) {
@@ -175,7 +175,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
   wire(accept, async (data) => {
     await new SupportClient().acceptInvitation(String(data.get("token")).trim(), String(data.get("password")));
     accept.reset();
-    status.textContent = locale().ready;
+    loginStatus.textContent = locale().ready;
   });
   wire(invite, async (data) => {
     const active = client;
@@ -186,11 +186,12 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
     code.hidden = byID("issued-label").hidden = false;
     invite.reset();
   });
-  manager.ontoggle = () => {
-    if (!manager.open || loading) return;
+  /** Lists the staff again each time the panel opens. */
+  function show() {
+    if (!client || loading) return;
     people = []; cursor = ""; hasMore = false;
     render(); void load();
-  };
+  }
   more.onclick = () => void load();
   online.ontoggle = () => { if (online.open) void loadOnline(); };
   onlineRefresh.onclick = () => void loadOnline();
@@ -207,6 +208,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
   };
 
   return {
+    show,
     setClient(next?: SupportClient) {
       client = next;
       people = [];
@@ -216,8 +218,6 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       code.value = "";
       status.textContent = "";
       code.hidden = byID("issued-label").hidden = true;
-      manager.open = false;
-      manager.hidden = !client;
       online.open = false;
       snapshot = undefined;
       onlineError = "";
