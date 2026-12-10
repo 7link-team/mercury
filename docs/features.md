@@ -158,6 +158,7 @@ Changes reach every replica within 5 seconds and are recorded with their reason.
 ## Queue experience
 
 - While a requester waits, a labelled bot posts a welcome with queue position, number waiting and estimated wait, and suggests published knowledge-base articles.
+- Automatic replies in Chinese, English and Malay, in the language the conversation started in (English when none or another language). Each organization words its own welcome and no-agent text, per queue if needed; the system default and then the built-in text cover what it leaves empty.
 - The requester can leave an email or phone number instead of waiting.
 - A job closes waits whose requester went offline and offers a leave-message after a long wait.
 - Platform defaults are runtime settings (`queue.abandon_minutes`, `queue.message_minutes`, `queue.bot`); tenant admins override them per queue in the console under "Queue settings".

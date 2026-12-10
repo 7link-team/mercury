@@ -58,6 +58,15 @@ type Definition struct {
 
 func bound(value float64) *float64 { return &value }
 
+// ReplyLocales are the languages of the automatic-reply settings.
+var ReplyLocales = []string{"zh-CN", "en-US", "ms-MY"}
+
+// directional reports text-direction marks, which can make a text read
+// differently from what was stored.
+func directional(r rune) bool {
+	return r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 || r == 0x200E || r == 0x200F || r == 0x061C
+}
+
 var digits = regexp.MustCompile(`^[0-9]{1,20}$`)
 
 // Catalog lists every runtime setting in display order.
@@ -95,6 +104,16 @@ func Catalog() []Definition {
 			Default: int64(15), Limits: Limits{Min: bound(0), Max: bound(1440)}, Applies: "next_check"},
 		Definition{Name: "queue.bot", Group: "queue", Type: Boolean, Env: "IM_QUEUE_BOT",
 			Default: true, Applies: "new_messages", parseEnv: onOff},
+	)
+	// System-wide automatic replies; organizations and queues can word their own.
+	for _, reply := range []string{"welcome", "offline"} {
+		for _, locale := range ReplyLocales {
+			definitions = append(definitions, Definition{Name: "queue." + reply + "." + locale, Group: "queue", Type: Text,
+				Env:     "IM_QUEUE_" + strings.ToUpper(reply) + "_" + strings.ToUpper(strings.ReplaceAll(locale, "-", "_")),
+				Default: "", Limits: Limits{MaxLength: 500}, Applies: "new_conversations"})
+		}
+	}
+	definitions = append(definitions,
 		Definition{Name: "archive.hot_days", Group: "archive", Type: Integer, Env: "IM_ARCHIVE_HOT_DAYS",
 			Default: int64(90), Limits: Limits{Min: bound(7), Max: bound(3650)}, Applies: "next_check"},
 		Definition{Name: "archive.retention_months", Group: "archive", Type: Integer, Env: "IM_ARCHIVE_RETENTION_MONTHS",
@@ -216,6 +235,12 @@ func (d Definition) Parse(raw json.RawMessage) (any, error) {
 		}
 		return parsed.String(), nil
 	case Text:
+		if d.Limits.MaxLength > 0 && utf8.RuneCountInString(value) > d.Limits.MaxLength {
+			return nil, invalid("expected at most %d characters", d.Limits.MaxLength)
+		}
+		if strings.ContainsFunc(value, directional) {
+			return nil, invalid("text-direction characters are not allowed")
+		}
 		if value != "" && d.Limits.Pattern != "" && !regexp.MustCompile(d.Limits.Pattern).MatchString(value) {
 			return nil, invalid("expected 1 to 20 digits")
 		}

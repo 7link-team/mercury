@@ -225,10 +225,11 @@ func TestQueueExperienceMySQL(t *testing.T) {
 	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"abandon_minutes":2000}`, 422, nil)
 	check("PUT", "/v1/console/queue-policies/123", owner.Token, `{"abandon_minutes":5}`, 404, nil)
 	check("PUT", "/v1/console/queue-policies/default", alice.Token, `{"abandon_minutes":5}`, 403, nil)
-	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"abandon_minutes":0,"bot":false,"welcome":"  Selamat datang  "}`, 200, nil)
+	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"abandon_minutes":0,"bot":false,"replies":{"welcome":{"ms-MY":"  Selamat datang  "}}}`, 200, nil)
 	policies = nil
 	check("GET", "/v1/console/queue-policies", owner.Token, "", 200, &policies)
-	if p := policies[0]; p.Effective.AbandonMinutes != 0 || p.Effective.Bot || p.Welcome == nil || *p.Welcome != "Selamat datang" || p.Effective.MessageMinutes != 15 {
+	if p := policies[0]; p.Effective.AbandonMinutes != 0 || p.Effective.Bot || p.Replies.Welcome.MsMY != "Selamat datang" || p.Replies.Welcome.EnUS != "" ||
+		p.Effective.Replies.Welcome.EnUS != "Hello and welcome! We are finding an agent for you." || p.Effective.MessageMinutes != 15 {
 		t.Fatalf("policy after edit: %+v", p)
 	}
 	dave := guest()
@@ -237,6 +238,49 @@ func TestQueueExperienceMySQL(t *testing.T) {
 	if len(bots(messages(dave.Token, fourth.ID.String()))) != 0 {
 		t.Fatal("bot off: no welcome")
 	}
+
+	// Automatic replies follow the conversation's language through the queue,
+	// the organization default, the system default and the built-in text.
+	service.ConfigureQueueDefaults(support.QueueDefaults{AbandonMinutes: 10, MessageMinutes: 15, Bot: true,
+		Replies: support.Replies{Welcome: support.ReplyText{EnUS: "System welcome"}, Offline: support.ReplyText{EnUS: "System offline"}}})
+	check("PUT", "/v1/console/queue-policies/default", owner.Token,
+		`{"replies":{"welcome":{"zh-CN":"组织欢迎语","ms-MY":"Selamat datang organisasi"},"offline":{"zh-CN":"组织暂无客服"}}}`, 200, nil)
+	var vip support.Queue
+	check("POST", "/v1/queues", owner.Token, `{"name":"VIP"}`, 200, &vip)
+	check("PUT", "/v1/console/queue-policies/"+vip.ID.String(), owner.Token, `{"replies":{"welcome":{"zh-CN":"VIP 欢迎语\n第二行"}}}`, 200, nil)
+	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"replies":{"welcome":{"en-US":"Hi \u202edlrow"}}}`, 400, nil)
+	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{"replies":{"welcome":{"en-US":"Hi \u0007"}}}`, 400, nil)
+	welcomeFor := func(locale, queue, want, offline string) {
+		t.Helper()
+		requester := guest()
+		body := `{"request_key":"r-` + locale + queue + `","subject":"Hello","context":{"locale":"` + locale + `"}`
+		if queue != "" {
+			body += `,"queue_id":"` + queue + `"`
+		}
+		var c support.Conversation
+		check("POST", "/v1/conversations", requester.Token, body+"}", 200, &c)
+		got := bots(messages(requester.Token, c.ID.String()))
+		if len(got) != 1 || !strings.Contains(got[0].Body, want) {
+			t.Fatalf("welcome in %q for queue %q: want %q, got %+v", locale, queue, want, got)
+		}
+		if q := got[0].Bot.Queue; q != nil && !q.AgentsAvailable && !strings.Contains(got[0].Body, offline) {
+			t.Fatalf("no-agent text in %q: want %q, got %q", locale, offline, got[0].Body)
+		}
+	}
+	check("PUT", "/v1/console/queue-policies/default", owner.Token,
+		`{"bot":true,"replies":{"welcome":{"zh-CN":"组织欢迎语","ms-MY":"Selamat datang organisasi"},"offline":{"zh-CN":"组织暂无客服"}}}`, 200, nil)
+	welcomeFor("zh-CN", "", "组织欢迎语", "组织暂无客服")
+	welcomeFor("ms", "", "Selamat datang organisasi", "Tiada ejen tersedia")
+	welcomeFor("fr-FR", "", "System welcome", "System offline")
+	welcomeFor("zh-Hans-CN", vip.ID.String(), "VIP 欢迎语\n第二行", "组织暂无客服")
+	welcomeFor("en-US", vip.ID.String(), "System welcome", "System offline")
+	policies = nil
+	check("GET", "/v1/console/queue-policies", owner.Token, "", 200, &policies)
+	if len(policies) != 2 || policies[1].Inherited.Replies.Welcome.ZhCN != "组织欢迎语" || policies[1].Effective.Replies.Welcome.ZhCN != "VIP 欢迎语\n第二行" ||
+		policies[0].Inherited.Replies.Welcome.EnUS != "System welcome" {
+		t.Fatalf("inherited replies: %+v", policies)
+	}
+	service.ConfigureQueueDefaults(support.QueueDefaults{AbandonMinutes: 10, MessageMinutes: 15, Bot: true})
 
 	// An agent claiming a conversation closes the queue state.
 	check("PUT", "/v1/console/queue-policies/default", owner.Token, `{}`, 200, nil)

@@ -250,6 +250,7 @@ const content: HelpContent = {
                   [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " berhenti merekod alamat IP pelawat, masa jalan"]],
                   [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "tiada", "Lokasi anggaran pelawat, masa jalan"],
                   [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Nilai lalai giliran, masa jalan"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "kosong", "Balasan automatik sistem mengikut bahasa; kosong menggunakan teks terbina dalam, masa jalan"],
                   [[c("IM_REALTIME_*")], "lihat konsol", "Had WebSocket bagi setiap pengguna dan alamat, masa jalan"],
                   [[c("IM_METRICS_ADDR")], "mati", "Pendengar Prometheus pada alamat peribadi"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " dan ", c("/openapi.json")]],
@@ -959,7 +960,8 @@ const content: HelpContent = {
               id: "queue-settings",
               title: "Tetapan giliran dan pelawat tanpa nama",
               blocks: [
-                { type: "p", text: "Pentadbir mengatasi nilai lalai giliran bagi setiap giliran: tawaran meninggalkan mesej, pengabaian, bot dihidupkan atau dimatikan, dan teks alu-aluan. 0 mematikan pemasa. Dengan platform, suis Pelawat tanpa nama menentukan sama ada orang yang belum log masuk boleh bersembang." },
+                { type: "p", text: "Pentadbir menetapkan lalai organisasi dan mengatasinya bagi setiap giliran: tawaran meninggalkan mesej, pengabaian, bot dihidupkan atau dimatikan, dan balasan automatik. 0 mematikan pemasa. Dengan platform, suis Pelawat tanpa nama menentukan sama ada orang yang belum log masuk boleh bersembang." },
+                { type: "p", text: "Alu-aluan dan teks tiada ejen boleh ditulis dalam bahasa Cina, Inggeris dan Melayu. Pelawat menerima bahasa perbualan mereka bermula; bahasa lain menerima bahasa Inggeris. Bahasa yang dibiarkan kosong menggunakan lalai organisasi, kemudian lalai sistem daripada tetapan masa jalan, kemudian teks terbina dalam. Aplikasi menghantar bahasa sebagai context.locale semasa memulakan perbualan: bahasa yang dipilih pengguna, jika tiada, bahasa peranti." },
                 { type: "table", head: ["Tetapan masa jalan", "Lalai", "Maksud"], rows: [
                   [[c("queue.abandon_minutes")], "10", "Tutup perbualan yang menunggu selepas peminta berada di luar talian selama tempoh ini (0–1440)"],
                   [[c("queue.message_minutes")], "15", "Tawarkan untuk meninggalkan mesej selepas menunggu selama tempoh ini (0–1440)"],

@@ -53,7 +53,9 @@ export const queuePolicy: Sample = { lang: "http", code: `PUT /v1/console/queue-
 Authorization: Bearer <tenant admin token>
 Content-Type: application/json
 
-{"abandon_minutes": 10, "message_minutes": null, "bot": true, "welcome": "Hi! An agent will be with you shortly."}` };
+{"abandon_minutes": 10, "message_minutes": null, "bot": true,
+ "replies": {"welcome": {"en-US": "Hi! An agent will be with you shortly.", "zh-CN": "您好！客服马上为您服务。"},
+             "offline": {"en-US": "Our team is offline. Leave a message and we will reply by email."}}}` };
 
 export const platformEnv: Sample = { lang: "sh", code: `# The only integration setting on the IM side: where your public keys are.
 IM_PLATFORM_JWKS_URL=https://platform.example.com/.well-known/jwks.json` };

@@ -2248,6 +2248,9 @@
           "effective": {
             "$ref": "#/components/schemas/QueuePolicyValues"
           },
+          "inherited": {
+            "$ref": "#/components/schemas/QueuePolicyValues"
+          },
           "message_minutes": {
             "format": "int64",
             "type": [
@@ -2261,11 +2264,8 @@
           "queue": {
             "type": "string"
           },
-          "welcome": {
-            "type": [
-              "string",
-              "null"
-            ]
+          "replies": {
+            "$ref": "#/components/schemas/Replies"
           }
         },
         "required": [
@@ -2274,8 +2274,9 @@
           "abandon_minutes",
           "message_minutes",
           "bot",
-          "welcome",
-          "effective"
+          "replies",
+          "effective",
+          "inherited"
         ],
         "type": "object"
       },
@@ -2306,12 +2307,8 @@
               "null"
             ]
           },
-          "welcome": {
-            "maxLength": 500,
-            "type": [
-              "string",
-              "null"
-            ]
+          "replies": {
+            "$ref": "#/components/schemas/Replies"
           }
         },
         "type": "object"
@@ -2329,12 +2326,16 @@
           "message_minutes": {
             "format": "int64",
             "type": "integer"
+          },
+          "replies": {
+            "$ref": "#/components/schemas/Replies"
           }
         },
         "required": [
           "abandon_minutes",
           "message_minutes",
-          "bot"
+          "bot",
+          "replies"
         ],
         "type": "object"
       },
@@ -2518,6 +2519,36 @@
         "required": [
           "token"
         ],
+        "type": "object"
+      },
+      "Replies": {
+        "additionalProperties": false,
+        "properties": {
+          "offline": {
+            "$ref": "#/components/schemas/ReplyText"
+          },
+          "welcome": {
+            "$ref": "#/components/schemas/ReplyText"
+          }
+        },
+        "type": "object"
+      },
+      "ReplyText": {
+        "additionalProperties": false,
+        "properties": {
+          "en-US": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "ms-MY": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "zh-CN": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "RequesterDetails": {

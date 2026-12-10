@@ -66,8 +66,8 @@ func TestOpenAPIConventions(t *testing.T) {
 	if err := json.Unmarshal(body, &document); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(document.Info.Description, "/help.html#spring-boot") {
-		t.Error("the overview must link to the Spring Boot guide")
+	if !strings.Contains(document.Info.Description, "/help.html#integration-principle") {
+		t.Error("the overview must link to the integration guide in the help center")
 	}
 	described := map[string]bool{}
 	for _, tag := range document.Tags {

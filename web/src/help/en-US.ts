@@ -250,6 +250,7 @@ const content: HelpContent = {
                   [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " stops recording visitor IP addresses, runtime"]],
                   [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "none", "Approximate visitor location, runtime"],
                   [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Queue defaults, runtime"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "empty", "System automatic replies per language; empty uses the built-in text, runtime"],
                   [[c("IM_REALTIME_*")], "see the console", "WebSocket limits per user and address, runtime"],
                   [[c("IM_METRICS_ADDR")], "off", "Prometheus listener on a private address"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " and ", c("/openapi.json")]],
@@ -959,7 +960,8 @@ const content: HelpContent = {
               id: "queue-settings",
               title: "Queue settings and anonymous visitors",
               blocks: [
-                { type: "p", text: "Administrators override the queue defaults per queue: leave-message offer, abandonment, bot on or off, and a welcome text. 0 turns a timer off. With a platform, the Anonymous visitors switch decides whether people who are not signed in may chat." },
+                { type: "p", text: "Administrators set the organization default and override it per queue: leave-message offer, abandonment, bot on or off, and the automatic replies. 0 turns a timer off. With a platform, the Anonymous visitors switch decides whether people who are not signed in may chat." },
+                { type: "p", text: "The welcome and the no-agent text can be written in Chinese, English and Malay. A visitor gets the language their conversation started in; any other language gets English. A language left empty uses the organization default, then the system default from runtime settings, then the built-in text. Apps pass the language as context.locale when they start a conversation: the language the user chose, otherwise the device language." },
                 { type: "table", head: ["Runtime setting", "Default", "Meaning"], rows: [
                   [[c("queue.abandon_minutes")], "10", "Close a waiting conversation after the requester has been offline this long (0–1440)"],
                   [[c("queue.message_minutes")], "15", "Offer to leave a message after this long waiting (0–1440)"],

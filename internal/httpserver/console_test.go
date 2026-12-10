@@ -321,6 +321,12 @@ func TestConsoleMySQL(t *testing.T) {
 		overview.Tenants[0].AgentsConnected != 1 || overview.Tenants[0].Online != 3 || overview.Tenants[0].MessagesLastHour != 2 {
 		t.Fatalf("overview tenants: %+v", overview.Tenants)
 	}
+	// A tenant without open conversations has nobody waiting.
+	var quiet support.PlatformOverview
+	check("GET", "/v1/console/overview?q="+operatorSlug, operator.Token, "", 200, &quiet)
+	if len(quiet.Tenants) != 1 || quiet.Tenants[0].Waiting != 0 || quiet.Tenants[0].Active != 0 {
+		t.Fatalf("quiet tenant: %+v", quiet.Tenants)
+	}
 	if !overview.Realtime || len(overview.Replicas) != 2 || overview.Totals.Connections != 7 || overview.Totals.Tenants < 2 ||
 		len(overview.GeoIP) != 1 || overview.Totals.MessagesPerSecond < 0.2 {
 		t.Fatalf("overview: %+v", overview)

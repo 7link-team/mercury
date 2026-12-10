@@ -23,8 +23,10 @@
    - **留言提示。** 排队时间达到队列的留言时长后，机器人发送一次留言提示，带 `leave_message` 操作。
 3. **留言。** `POST /v1/conversations/{id}/leave-message` 保存联系方式（称呼、邮箱、电话、问题说明），并把会话标记为留言（`left_message_at`）。会话留在原队列，照常分配，不会因访客放弃而被结束。坐席会看到“留言”标记，并在访客信息里看到联系方式。
 4. **放弃排队。** 定时任务结束访客离线时间达到队列放弃时长的排队会话。注册了推送设备的访客除外，因为坐席回复时他们会收到通知。结束原因为 `abandoned`，机器人发送一条结束说明。
-5. **队列策略。** `queue_policies` 保存按队列的覆盖值（包括默认队列）：放弃时长、留言时长、机器人开关和欢迎语。未设置的字段继承运行时设置里的平台默认值。租户管理员在控制台新页面“排队设置”中编辑。
-6. **控制台指标。** 实时看板新增最近 24 小时访客放弃数、放弃率和留言数。
+5. **队列策略。** `queue_policies` 保存每个组织的覆盖值：放弃时长、留言时长、机器人开关和自动回复。`default` 行是“本组织默认”，对未分配队列的会话生效，也作为各队列未填写项的取值。组织未填写的项使用运行时设置里的系统默认值。租户管理员在控制台“排队设置”页面编辑。
+6. **多语言自动回复。** 欢迎语和“无人工客服在线”提示（无人在线时附在欢迎语后）可以分别填写中文、英文、马来文。每种语言依次取第一个有内容的：队列、本组织默认、系统默认（运行时设置中的 `queue.welcome.*` 和 `queue.offline.*`）、内置文案。其他机器人提示（排队位置、客服已接入、留言提示、结束说明）始终使用内置文案。
+7. **会话语言。** 会话语言在发起时确定。客户端在 `context.locale` 中传入：用户自己选择的语言，否则为应用或设备语言。未传入时使用 `Accept-Language` 的第一个语言。不是中文（`zh*`）或马来文（`ms*`），或没有任何语言时，一律按英文。访客页传入页面上选中的语言，初始值依次取链接参数 `lang`、上次的选择、浏览器语言，最后为英文。
+8. **控制台指标。** 实时看板新增最近 24 小时访客放弃数、放弃率和留言数。
 
 不包含：
 
@@ -37,7 +39,7 @@
 
 - 迁移 45 新增列和表。在定时任务运行前，现有未结束的会话不受影响。
 - 平台默认值：离线 10 分钟后结束排队，排队 15 分钟后提示留言，机器人开启。运营人员可在运行时设置中修改。放弃时长或留言时长设为 0 即关闭该功能。
-- `support` 包的默认值是全部关闭（`QueueDefaults{}`）。服务启动时总会用运行时设置，或 `IM_QUEUE_ABANDON_MINUTES`、`IM_QUEUE_MESSAGE_MINUTES`、`IM_QUEUE_BOT` 环境变量调用 `ConfigureQueueDefaults`。嵌入该包但不调用它的代码行为不变。
+- `support` 包的默认值是全部关闭（`QueueDefaults{}`）。服务启动时总会用运行时设置，或 `IM_QUEUE_ABANDON_MINUTES`、`IM_QUEUE_MESSAGE_MINUTES`、`IM_QUEUE_BOT` 环境变量，以及系统自动回复 `IM_QUEUE_WELCOME_ZH_CN`、`IM_QUEUE_WELCOME_EN_US`、`IM_QUEUE_WELCOME_MS_MY`、`IM_QUEUE_OFFLINE_ZH_CN`、`IM_QUEUE_OFFLINE_EN_US`、`IM_QUEUE_OFFLINE_MS_MY`（留空使用内置文案）调用 `ConfigureQueueDefaults`。嵌入该包但不调用它的代码行为不变。
 - 放弃排队依赖实时在线状态（Redis）。没有 Redis 时任务不运行，控制台也没有放弃数据。
 - 现有的排队会话（例如演示数据里已等待 15 小时的会话），在访客离线且没有推送设备时，会在任务第一次运行时被结束为访客放弃。这是预期行为，并会记录日志。
 
@@ -102,7 +104,8 @@ GET /v1/conversations/{id}/articles/{article}   （访客；仅限机器人在�
 
 GET  /v1/console/queue-policies              （租户管理员）
 PUT  /v1/console/queue-policies/{queue}      （租户管理员；queue 为 "default" 或队列 ID）
-{"abandon_minutes": 10, "message_minutes": null, "bot": true, "welcome": "…"}
+{"abandon_minutes": 10, "message_minutes": null, "bot": true,
+ "replies": {"welcome": {"zh-CN": "…", "en-US": "…"}, "offline": {"en-US": "…"}}}
 ```
 
 消息新增两个字段：

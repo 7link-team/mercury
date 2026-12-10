@@ -27,6 +27,100 @@ type QueueDefaults struct {
 	AbandonMinutes int
 	MessageMinutes int
 	Bot            bool
+	// Replies are the system-wide wording; empty languages use the built-in text.
+	Replies Replies
+}
+
+// replyLocales are the languages automatic replies are written in.
+var replyLocales = []string{"zh-CN", "en-US", "ms-MY"}
+
+// ReplyText is one automatic reply in each language. An empty language uses
+// the next level: queue, organization default, system default, built-in text.
+type ReplyText struct {
+	ZhCN string `json:"zh-CN,omitempty" maxLength:"500" required:"false"`
+	EnUS string `json:"en-US,omitempty" maxLength:"500" required:"false"`
+	MsMY string `json:"ms-MY,omitempty" maxLength:"500" required:"false"`
+}
+
+// Get returns the text for a language from replyLocales.
+func (t ReplyText) Get(locale string) string {
+	switch locale {
+	case "zh-CN":
+		return t.ZhCN
+	case "ms-MY":
+		return t.MsMY
+	}
+	return t.EnUS
+}
+
+// Set stores the text for a language from replyLocales.
+func (t *ReplyText) Set(locale, value string) {
+	switch locale {
+	case "zh-CN":
+		t.ZhCN = value
+	case "ms-MY":
+		t.MsMY = value
+	default:
+		t.EnUS = value
+	}
+}
+
+// Replies are the automatic replies an organization or the system words itself.
+// Welcome greets a new waiting conversation; Offline is added to it when no
+// agent is available. Other bot notes keep the built-in text.
+type Replies struct {
+	Welcome ReplyText `json:"welcome" required:"false"`
+	Offline ReplyText `json:"offline" required:"false"`
+}
+
+func (r *Replies) texts() []*ReplyText { return []*ReplyText{&r.Welcome, &r.Offline} }
+
+// Empty reports whether no language of any reply is set.
+func (r Replies) Empty() bool {
+	for _, text := range r.texts() {
+		if *text != (ReplyText{}) {
+			return false
+		}
+	}
+	return true
+}
+
+// Normalize trims every text and reports whether all are valid: at most 500
+// characters, line breaks allowed, no other control or text-direction characters.
+func (r *Replies) Normalize() bool {
+	for _, text := range r.texts() {
+		for _, locale := range replyLocales {
+			value := strings.TrimSpace(strings.ReplaceAll(text.Get(locale), "\r\n", "\n"))
+			if !noteText(value, 500) || strings.ContainsFunc(value, func(c rune) bool { return c != '\n' && unsafeRune(c) }) {
+				return false
+			}
+			text.Set(locale, value)
+		}
+	}
+	return true
+}
+
+// fill copies every language that r leaves empty from fallback.
+func (r Replies) fill(fallback Replies) Replies {
+	own, from := r.texts(), fallback.texts()
+	for i, text := range own {
+		for _, locale := range replyLocales {
+			if text.Get(locale) == "" {
+				text.Set(locale, from[i].Get(locale))
+			}
+		}
+	}
+	return r
+}
+
+// builtInReplies are the built-in welcome and no-agent texts.
+func builtInReplies() Replies {
+	var replies Replies
+	for _, locale := range replyLocales {
+		replies.Welcome.Set(locale, botCopy[locale]["welcome"])
+		replies.Offline.Set(locale, botCopy[locale]["none"])
+	}
+	return replies
 }
 
 // Until ConfigureQueueDefaults is called the queue features are off, so a
@@ -49,52 +143,116 @@ func (s *Service) queueDefaults() QueueDefaults {
 	return defaultQueueDefaults
 }
 
-// QueuePolicy is a queue's effective policy and its own overrides. Queue
-// "default" covers conversations without a queue.
+// QueuePolicy is a queue's own overrides with the values in force. Queue
+// "default" is the organization default: it covers conversations without a
+// queue and every field a queue leaves empty.
 type QueuePolicy struct {
 	Queue          string  `json:"queue"`
 	Name           string  `json:"name"`
 	AbandonMinutes *int    `json:"abandon_minutes"`
 	MessageMinutes *int    `json:"message_minutes"`
 	Bot            *bool   `json:"bot"`
-	Welcome        *string `json:"welcome"`
-	// Effective values after inheriting the platform defaults.
+	Replies        Replies `json:"replies"`
+	// Effective values after inheriting the organization and system defaults.
 	Effective QueuePolicyValues `json:"effective"`
+	// Inherited values apply to every field this policy leaves empty.
+	Inherited QueuePolicyValues `json:"inherited"`
 }
 
 // QueuePolicyValues are the values in force for a queue.
 type QueuePolicyValues struct {
-	AbandonMinutes int  `json:"abandon_minutes"`
-	MessageMinutes int  `json:"message_minutes"`
-	Bot            bool `json:"bot"`
+	AbandonMinutes int     `json:"abandon_minutes"`
+	MessageMinutes int     `json:"message_minutes"`
+	Bot            bool    `json:"bot"`
+	Replies        Replies `json:"replies"`
 }
 
 type rowQuery interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// policy reads a queue's overrides and fills in the platform defaults.
-func (s *Service) policy(ctx context.Context, q rowQuery, tenant, queue guid.ID) (QueuePolicyValues, string, error) {
-	defaults := s.queueDefaults()
-	values := QueuePolicyValues{AbandonMinutes: defaults.AbandonMinutes, MessageMinutes: defaults.MessageMinutes, Bot: defaults.Bot}
-	var abandon, message sql.NullInt64
-	var bot sql.NullBool
-	var welcome sql.NullString
-	err := q.QueryRowContext(ctx, `SELECT abandon_minutes, message_minutes, bot, welcome FROM queue_policies
-		WHERE tenant_id = ? AND queue_id = ?`, tenant, int64(queue)).Scan(&abandon, &message, &bot, &welcome)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return values, "", err
-	}
+// policyLayer is one stored queue_policies row; nil fields inherit.
+type policyLayer struct {
+	abandon, message *int
+	bot              *bool
+	replies          Replies
+}
+
+func (l *policyLayer) scan(abandon, message sql.NullInt64, bot sql.NullBool, replies []byte) error {
 	if abandon.Valid {
-		values.AbandonMinutes = int(abandon.Int64)
+		value := int(abandon.Int64)
+		l.abandon = &value
 	}
 	if message.Valid {
-		values.MessageMinutes = int(message.Int64)
+		value := int(message.Int64)
+		l.message = &value
 	}
 	if bot.Valid {
-		values.Bot = bot.Bool
+		value := bot.Bool
+		l.bot = &value
 	}
-	return values, welcome.String, nil
+	if len(replies) > 0 {
+		return json.Unmarshal(replies, &l.replies)
+	}
+	return nil
+}
+
+// over applies the layer's own values on top of inherited ones.
+func (l policyLayer) over(inherited QueuePolicyValues) QueuePolicyValues {
+	values := inherited
+	if l.abandon != nil {
+		values.AbandonMinutes = *l.abandon
+	}
+	if l.message != nil {
+		values.MessageMinutes = *l.message
+	}
+	if l.bot != nil {
+		values.Bot = *l.bot
+	}
+	values.Replies = l.replies.fill(inherited.Replies)
+	return values
+}
+
+// systemPolicy is the system default with built-in texts for empty languages.
+func (s *Service) systemPolicy() QueuePolicyValues {
+	defaults := s.queueDefaults()
+	return QueuePolicyValues{AbandonMinutes: defaults.AbandonMinutes, MessageMinutes: defaults.MessageMinutes, Bot: defaults.Bot,
+		Replies: defaults.Replies.fill(builtInReplies())}
+}
+
+func readPolicyLayer(ctx context.Context, q rowQuery, tenant, queue guid.ID) (policyLayer, error) {
+	var layer policyLayer
+	var abandon, message sql.NullInt64
+	var bot sql.NullBool
+	var replies []byte
+	err := q.QueryRowContext(ctx, `SELECT abandon_minutes, message_minutes, bot, replies FROM queue_policies
+		WHERE tenant_id = ? AND queue_id = ?`, tenant, int64(queue)).Scan(&abandon, &message, &bot, &replies)
+	if errors.Is(err, sql.ErrNoRows) {
+		return layer, nil
+	}
+	if err != nil {
+		return layer, err
+	}
+	return layer, layer.scan(abandon, message, bot, replies)
+}
+
+// policy resolves a queue's values: the queue, then the organization default,
+// then the system default, then the built-in texts.
+func (s *Service) policy(ctx context.Context, q rowQuery, tenant, queue guid.ID) (QueuePolicyValues, error) {
+	values := s.systemPolicy()
+	organization, err := readPolicyLayer(ctx, q, tenant, 0)
+	if err != nil {
+		return values, err
+	}
+	values = organization.over(values)
+	if queue.Zero() {
+		return values, nil
+	}
+	own, err := readPolicyLayer(ctx, q, tenant, queue)
+	if err != nil {
+		return values, err
+	}
+	return own.over(values), nil
 }
 
 // QueueStatus is what a requester sees while waiting.
@@ -281,7 +439,7 @@ func (s *Service) leaveMessage(ctx context.Context, caller actor, id guid.ID, co
 		return QueueStatus{}, err
 	}
 	c.LeftMessageAt = &now
-	policy, _, err := s.policy(ctx, tx, caller.tenantID, c.QueueID)
+	policy, err := s.policy(ctx, tx, caller.tenantID, c.QueueID)
 	if err != nil {
 		return QueueStatus{}, err
 	}
@@ -371,18 +529,19 @@ func (s *Service) postBot(ctx context.Context, tx *sql.Tx, tenant guid.ID, c *Co
 	if err != nil {
 		return Message{}, err
 	}
-	welcome := ""
+	replies := builtInReplies()
 	if content.Type == "welcome" {
-		_, welcome, err = s.policy(ctx, tx, tenant, c.QueueID)
+		policy, err := s.policy(ctx, tx, tenant, c.QueueID)
 		if err != nil {
 			return Message{}, err
 		}
+		replies = policy.Replies
 	}
 	payload, err := json.Marshal(content)
 	if err != nil {
 		return Message{}, err
 	}
-	message := Message{Kind: "bot", Bot: &content, AuthorID: author, Body: botText(locale, content, welcome), created: true}
+	message := Message{Kind: "bot", Bot: &content, AuthorID: author, Body: botText(locale, content, replies), created: true}
 	if message.ID, err = s.nextBusinessID(); err != nil {
 		return Message{}, err
 	}
@@ -454,21 +613,20 @@ var botCopy = map[string]map[string]string{
 	},
 }
 
-func botText(locale string, content BotContent, welcome string) string {
+// botText writes a bot message in the conversation's language; replies hold
+// the welcome and no-agent texts already resolved for every language.
+func botText(locale string, content BotContent, replies Replies) string {
 	text := botCopy[locale]
 	var b strings.Builder
 	b.WriteString(text["prefix"])
 	switch content.Type {
 	case "welcome":
-		if welcome == "" {
-			welcome = text["welcome"]
-		}
-		b.WriteString(welcome)
+		b.WriteString(replies.Welcome.Get(locale))
 		if q := content.Queue; q != nil {
 			b.WriteString("\n")
 			switch {
 			case !q.AgentsAvailable || q.EstimatedWaitSeconds == nil:
-				b.WriteString(text["none"])
+				b.WriteString(replies.Offline.Get(locale))
 			case *q.EstimatedWaitSeconds > 7200:
 				fmt.Fprintf(&b, text["long"], q.Position)
 			default:
@@ -489,7 +647,7 @@ func botText(locale string, content BotContent, welcome string) string {
 
 // welcome posts the bot welcome with the queue figures for a new waiting conversation.
 func (s *Service) welcome(ctx context.Context, tx *sql.Tx, tenant guid.ID, c *Conversation) error {
-	policy, _, err := s.policy(ctx, tx, tenant, c.QueueID)
+	policy, err := s.policy(ctx, tx, tenant, c.QueueID)
 	if err != nil || !policy.Bot {
 		return err
 	}
@@ -504,7 +662,7 @@ func (s *Service) welcome(ctx context.Context, tx *sql.Tx, tenant guid.ID, c *Co
 
 // joined posts the agent-joined note in the transaction that assigns the conversation.
 func (s *Service) joined(ctx context.Context, tx *sql.Tx, tenant guid.ID, c *Conversation) error {
-	policy, _, err := s.policy(ctx, tx, tenant, c.QueueID)
+	policy, err := s.policy(ctx, tx, tenant, c.QueueID)
 	if err != nil || !policy.Bot {
 		return err
 	}
@@ -556,7 +714,7 @@ func (s *Service) suggestionDue(ctx context.Context, tenant, conversation guid.I
 	if err != nil || c.ClosedAt != nil || !c.AgentID.Zero() {
 		return false, err
 	}
-	policy, _, err := s.policy(ctx, s.db, tenant, c.QueueID)
+	policy, err := s.policy(ctx, s.db, tenant, c.QueueID)
 	if err != nil || !policy.Bot {
 		return false, err
 	}
@@ -605,7 +763,7 @@ func (s *Service) suggestTx(ctx context.Context, tenant, conversation guid.ID, t
 	if c.ClosedAt != nil || !c.AgentID.Zero() {
 		return nil
 	}
-	policy, _, err := s.policy(ctx, tx, tenant, c.QueueID)
+	policy, err := s.policy(ctx, tx, tenant, c.QueueID)
 	if err != nil || !policy.Bot {
 		return err
 	}
@@ -739,7 +897,7 @@ func (s *Service) cachedPolicy(ctx context.Context, cache policyCache, tenant, q
 	if policy, ok := cache[key]; ok {
 		return policy, nil
 	}
-	policy, _, err := s.policy(ctx, s.db, tenant, queue)
+	policy, err := s.policy(ctx, s.db, tenant, queue)
 	if err == nil {
 		cache[key] = policy
 	}
@@ -870,15 +1028,15 @@ func (s *Service) abandonOne(ctx context.Context, row waitingRow, policy QueuePo
 	return true, tx.Commit()
 }
 
-// queuePolicies lists the tenant's queues with their policies, default queue first.
+// queuePolicies lists the tenant's queues with their policies, organization default first.
 func (s *Service) queuePolicies(ctx context.Context, caller actor) ([]QueuePolicy, error) {
 	if !caller.admin || caller.role != "agent" {
 		return nil, ErrForbidden
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT 0 AS id, '' AS name, p.abandon_minutes, p.message_minutes, p.bot, p.welcome, 0 AS sort
+	rows, err := s.db.QueryContext(ctx, `SELECT 0 AS id, '' AS name, p.abandon_minutes, p.message_minutes, p.bot, p.replies, 0 AS sort
 		FROM (SELECT 1) AS one LEFT JOIN queue_policies AS p ON p.tenant_id = ? AND p.queue_id = 0
 		UNION ALL
-		SELECT q.id, q.name, p.abandon_minutes, p.message_minutes, p.bot, p.welcome, 1
+		SELECT q.id, q.name, p.abandon_minutes, p.message_minutes, p.bot, p.replies, 1
 		FROM support_queues AS q LEFT JOIN queue_policies AS p ON p.tenant_id = q.tenant_id AND p.queue_id = q.id
 		WHERE q.tenant_id = ?
 		ORDER BY sort, name LIMIT 501`, caller.tenantID, caller.tenantID)
@@ -886,7 +1044,8 @@ func (s *Service) queuePolicies(ctx context.Context, caller actor) ([]QueuePolic
 		return nil, err
 	}
 	defer rows.Close()
-	defaults := s.queueDefaults()
+	system := s.systemPolicy()
+	organization := system
 	policies := []QueuePolicy{}
 	for rows.Next() {
 		var id int64
@@ -894,42 +1053,35 @@ func (s *Service) queuePolicies(ctx context.Context, caller actor) ([]QueuePolic
 		var policy QueuePolicy
 		var abandon, message sql.NullInt64
 		var bot sql.NullBool
-		var welcome sql.NullString
-		if err := rows.Scan(&id, &policy.Name, &abandon, &message, &bot, &welcome, &sort); err != nil {
+		var replies []byte
+		if err := rows.Scan(&id, &policy.Name, &abandon, &message, &bot, &replies, &sort); err != nil {
 			return nil, err
 		}
-		policy.Queue = "default"
+		var layer policyLayer
+		if err := layer.scan(abandon, message, bot, replies); err != nil {
+			return nil, err
+		}
+		policy.Queue, policy.Inherited = "default", system
 		if id != 0 {
-			policy.Queue = guid.ID(id).String()
+			policy.Queue, policy.Inherited = guid.ID(id).String(), organization
 		}
-		policy.Effective = QueuePolicyValues{AbandonMinutes: defaults.AbandonMinutes, MessageMinutes: defaults.MessageMinutes, Bot: defaults.Bot}
-		if abandon.Valid {
-			value := int(abandon.Int64)
-			policy.AbandonMinutes, policy.Effective.AbandonMinutes = &value, value
-		}
-		if message.Valid {
-			value := int(message.Int64)
-			policy.MessageMinutes, policy.Effective.MessageMinutes = &value, value
-		}
-		if bot.Valid {
-			value := bot.Bool
-			policy.Bot, policy.Effective.Bot = &value, value
-		}
-		if welcome.Valid {
-			value := welcome.String
-			policy.Welcome = &value
+		policy.AbandonMinutes, policy.MessageMinutes, policy.Bot, policy.Replies = layer.abandon, layer.message, layer.bot, layer.replies
+		policy.Effective = layer.over(policy.Inherited)
+		if id == 0 {
+			organization = policy.Effective
 		}
 		policies = append(policies, policy)
 	}
 	return policies, rows.Err()
 }
 
-// QueuePolicyChange replaces a queue's overrides; null fields inherit the defaults.
+// QueuePolicyChange replaces a queue's overrides; null fields and empty
+// languages inherit the organization default, then the system default.
 type QueuePolicyChange struct {
-	AbandonMinutes *int    `json:"abandon_minutes" required:"false" minimum:"0" maximum:"1440" nullable:"true"`
-	MessageMinutes *int    `json:"message_minutes" required:"false" minimum:"0" maximum:"1440" nullable:"true"`
-	Bot            *bool   `json:"bot" required:"false" nullable:"true"`
-	Welcome        *string `json:"welcome" required:"false" maxLength:"500" nullable:"true"`
+	AbandonMinutes *int     `json:"abandon_minutes" required:"false" minimum:"0" maximum:"1440" nullable:"true"`
+	MessageMinutes *int     `json:"message_minutes" required:"false" minimum:"0" maximum:"1440" nullable:"true"`
+	Bot            *bool    `json:"bot" required:"false" nullable:"true"`
+	Replies        *Replies `json:"replies" required:"false"`
 }
 
 func (s *Service) putQueuePolicy(ctx context.Context, caller actor, queueKey string, change QueuePolicyChange) error {
@@ -941,14 +1093,17 @@ func (s *Service) putQueuePolicy(ctx context.Context, caller actor, queueKey str
 			return ErrInvalid
 		}
 	}
-	if change.Welcome != nil {
-		trimmed := strings.TrimSpace(*change.Welcome)
-		if trimmed == "" {
-			change.Welcome = nil
-		} else if !noteText(trimmed, 500) {
+	var replies any
+	if change.Replies != nil {
+		if !change.Replies.Normalize() {
 			return ErrInvalid
-		} else {
-			change.Welcome = &trimmed
+		}
+		if !change.Replies.Empty() {
+			encoded, err := json.Marshal(change.Replies)
+			if err != nil {
+				return err
+			}
+			replies = string(encoded)
 		}
 	}
 	var queue guid.ID
@@ -962,10 +1117,10 @@ func (s *Service) putQueuePolicy(ctx context.Context, caller actor, queueKey str
 		}
 		queue = id
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO queue_policies (tenant_id, queue_id, abandon_minutes, message_minutes, bot, welcome, updated_at, updated_by)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO queue_policies (tenant_id, queue_id, abandon_minutes, message_minutes, bot, replies, updated_at, updated_by)
 		VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), ?) AS new
 		ON DUPLICATE KEY UPDATE abandon_minutes = new.abandon_minutes, message_minutes = new.message_minutes,
-		bot = new.bot, welcome = new.welcome, updated_at = new.updated_at, updated_by = new.updated_by`,
-		caller.tenantID, int64(queue), change.AbandonMinutes, change.MessageMinutes, change.Bot, change.Welcome, caller.id)
+		bot = new.bot, replies = new.replies, updated_at = new.updated_at, updated_by = new.updated_by`,
+		caller.tenantID, int64(queue), change.AbandonMinutes, change.MessageMinutes, change.Bot, replies, caller.id)
 	return err
 }

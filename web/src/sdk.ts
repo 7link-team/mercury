@@ -93,13 +93,24 @@ export interface QueueStatus {
 /** Contact details left instead of waiting; an email or a phone is required. */
 export interface LeftContact { name?: string; email?: string; phone?: string; note?: string }
 export interface SuggestedArticle { id: string; title: string; body: string }
-export interface QueuePolicyValues { abandon_minutes: number; message_minutes: number; bot: boolean }
-/** A queue's overrides (null inherits the platform default) and the values in force. Queue "default" has no queue. */
+/** Languages automatic replies are written in. */
+export const replyLocales = ["zh-CN", "en-US", "ms-MY"] as const;
+export type ReplyLocale = typeof replyLocales[number];
+/** One automatic reply per language; an empty language uses the next level. */
+export type ReplyText = Partial<Record<ReplyLocale, string>>;
+/** Welcome for a new waiting conversation, and the text added when no agent is available. */
+export interface Replies { welcome: ReplyText; offline: ReplyText }
+export interface QueuePolicyValues { abandon_minutes: number; message_minutes: number; bot: boolean; replies: Replies }
+/**
+ * A queue's own overrides (null or empty inherits) with the values in force. Queue "default" is the
+ * organization default: it covers conversations without a queue and every field a queue leaves empty.
+ * `inherited` is what applies to the fields this policy leaves empty.
+ */
 export interface QueuePolicy {
-  queue: string; name: string; abandon_minutes: number | null; message_minutes: number | null; bot: boolean | null; welcome: string | null;
-  effective: QueuePolicyValues;
+  queue: string; name: string; abandon_minutes: number | null; message_minutes: number | null; bot: boolean | null; replies: Replies;
+  effective: QueuePolicyValues; inherited: QueuePolicyValues;
 }
-export type QueuePolicyChange = Partial<Pick<QueuePolicy, "abandon_minutes" | "message_minutes" | "bot" | "welcome">>;
+export type QueuePolicyChange = Partial<Pick<QueuePolicy, "abandon_minutes" | "message_minutes" | "bot" | "replies">>;
 export const maxAttachmentBytes = 10 * 1024 * 1024;
 export type ContextChannel = "web" | "h5" | "app" | "desktop" | "mini_program";
 export interface ContextItem { type?: "product" | "order" | "service" | "other"; id?: string; title?: string; url?: string; price?: string }

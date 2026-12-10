@@ -635,7 +635,7 @@ func (s *Service) platformOverview(ctx context.Context, caller actor, query stri
 		return PlatformOverview{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT t.id, t.slug, t.display_name,
-		COUNT(CASE WHEN c.agent_id IS NULL THEN 1 END) AS waiting, COUNT(c.agent_id) AS active
+		COUNT(CASE WHEN c.id IS NOT NULL AND c.agent_id IS NULL THEN 1 END) AS waiting, COUNT(c.agent_id) AS active
 		FROM tenants AS t LEFT JOIN conversations AS c ON c.tenant_id = t.id AND c.closed_at IS NULL
 		WHERE t.slug LIKE ? GROUP BY t.id, t.slug, t.display_name
 		ORDER BY COUNT(c.id) DESC, t.slug LIMIT ?`, strings.ToLower(query)+"%", overviewCandidateRows)

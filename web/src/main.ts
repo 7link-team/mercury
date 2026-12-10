@@ -42,6 +42,30 @@ const searchForm = element<HTMLFormElement>("inbox-search");
 const inboxStatus = element("inbox-status");
 const inboxMore = element<HTMLButtonElement>("inbox-more");
 const language = element<HTMLSelectElement>("staff-language");
+const pageLanguages = ["zh-CN", "en-US", "ms-MY"];
+/**
+ * The page language: a `lang` link parameter, then the visitor's earlier
+ * choice, then the closest browser language, then English. Conversations
+ * started here report it, so automatic replies use the same language.
+ */
+function initialLanguage(): string {
+  const match = (tag: string | null | undefined) => {
+    const lower = (tag ?? "").toLowerCase();
+    return lower.startsWith("zh") ? "zh-CN" : lower.startsWith("ms") ? "ms-MY" : lower.startsWith("en") ? "en-US" : "";
+  };
+  const linked = match(new URLSearchParams(location.search).get("lang"));
+  if (linked) return linked;
+  try {
+    const saved = localStorage.getItem("im.language");
+    if (saved && pageLanguages.includes(saved)) return saved;
+  } catch { /* storage unavailable */ }
+  for (const tag of navigator.languages ?? [navigator.language]) {
+    const found = match(tag);
+    if (found) return found;
+  }
+  return "en-US";
+}
+language.value = initialLanguage();
 const labelFor = (key: ConversationLabel) => conversationLabel(language.value, key);
 const statusLabels: Record<string, ConversationLabel> = {
   "实时连接中": "connecting",
@@ -498,7 +522,9 @@ inboxMore.onclick = () => {
   pages++;
   void sync();
 };
-language.addEventListener("change", () => {
+language.addEventListener("change", event => {
+  // Remember only a language the person picked, not the one detected at start.
+  if (event.isTrusted) try { localStorage.setItem("im.language", language.value); } catch { /* not remembered */ }
   renderConversationLabels();
   renderInboxLabels();
   renderRoom();
@@ -563,7 +589,7 @@ onSubmit("create", async (data) => {
   const subject = String(data.get("subject")).trim();
   const queue = String(data.get("queue") ?? "");
   if (createDraft?.subject !== subject || createDraft.queue !== queue) createDraft = { subject, queue, key: crypto.randomUUID() };
-  current = await client.create(subject, createDraft.key, queue, pageContext({ item: launchItem() }));
+  current = await client.create(subject, createDraft.key, queue, pageContext({ item: launchItem(), locale: language.value }));
   if (query) { query = ""; pages = 1; searchForm.reset(); }
   createDraft = undefined;
   createForm.reset();
@@ -625,4 +651,7 @@ element("logout").onclick = () => {
   status.textContent = labelFor(connectionLabel);
   renderRoom();
 };
-renderConversationLabels();
+// Every module labels itself on change, so a page that starts in another
+// language than the HTML relabels once.
+if (language.value !== "zh-CN") language.dispatchEvent(new Event("change"));
+else renderConversationLabels();

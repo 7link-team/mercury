@@ -250,6 +250,7 @@ const content: HelpContent = {
                   [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " 时不记录访客 IP 地址，运行时"]],
                   [[c("IM_GEOIP_DIR"), "、", c("IM_GEOIP_SOURCES"), "、", c("IM_GEOIP_DB")], "无", "访客的大致位置，运行时"],
                   [[c("IM_QUEUE_ABANDON_MINUTES"), "、", c("IM_QUEUE_MESSAGE_MINUTES"), "、", c("IM_QUEUE_BOT")], "10、15、on", "队列默认值，运行时"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), "、", c("IM_QUEUE_WELCOME_EN_US"), "、", c("IM_QUEUE_WELCOME_MS_MY"), "、", c("IM_QUEUE_OFFLINE_*")], "空", "按语言的系统自动回复，留空使用内置文案，运行时"],
                   [[c("IM_REALTIME_*")], "见控制台", "按用户和地址的 WebSocket 限制，运行时"],
                   [[c("IM_METRICS_ADDR")], "关闭", "内网地址上的 Prometheus 监听"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " 和 ", c("/openapi.json")]],
@@ -959,7 +960,8 @@ const content: HelpContent = {
               id: "queue-settings",
               title: "队列设置与匿名访客",
               blocks: [
-                { type: "p", text: "管理员可按队列覆盖队列默认值：留言提示、已放弃判定、机器人开关和欢迎语。设为 0 即关闭对应计时。接入平台时，“匿名访客”开关决定未登录的人能否聊天。" },
+                { type: "p", text: "管理员设置“本组织默认”，并可按队列覆盖：留言提示、已放弃判定、机器人开关和自动回复。设为 0 即关闭对应计时。接入平台时，“匿名访客”开关决定未登录的人能否聊天。" },
+                { type: "p", text: "欢迎语和无人在线提示可以分别填写中文、英文、马来文。访客收到会话发起时语言对应的回复，其他语言一律用英文。某种语言留空时，依次使用本组织默认、运行时设置中的系统默认、内置文案。应用在发起会话时通过 context.locale 传入语言：用户自己选择的语言，否则为设备语言。" },
                 { type: "table", head: ["运行时设置", "默认值", "含义"], rows: [
                   [[c("queue.abandon_minutes")], "10", "请求方离线达到该时长后关闭等待中的会话（0–1440）"],
                   [[c("queue.message_minutes")], "15", "等待达到该时长后提示留言（0–1440）"],

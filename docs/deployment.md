@@ -78,7 +78,8 @@ To build from source, replace `--no-build` with `--build` and skip the image var
 ## Upgrades
 
 - Take a MySQL backup before upgrading. To roll back, restore that backup before starting the previous version.
-- Retention is now on by default: closed conversations older than 24 months are deleted and visitor IP addresses older than 90 days cleared. Deletion cannot be undone. To keep everything, set `IM_ARCHIVE_RETENTION_MONTHS=0` (and `IM_ARCHIVE_CLIENT_IP_DAYS=0`) before upgrading.
+- New installations delete closed conversations after 24 months and clear visitor IP addresses after 90 days. An upgraded database that already holds conversations keeps everything, as before: the upgrade records 0 for both in the console, with an entry in the change history. Deletion cannot be undone, so it starts only when an operator sets a period on the console settings page.
+- The queue policy `welcome` text became `replies` with a welcome and a no-agent text per language. An existing welcome is copied to every language. The old column stays until the next release so a rolling upgrade keeps working.
 - Migrations 31 to 39 convert IDs to Snowflake IDs. Stop all replicas, run the migrations, then start the new version. Legacy URLs and keys keep working:
 
 | Migration | Converts |

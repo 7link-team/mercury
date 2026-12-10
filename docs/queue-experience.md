@@ -23,8 +23,10 @@ Included:
    - **Leave-message offer.** After the queue's leave-message time, the bot posts the offer once, with a `leave_message` action.
 3. **Leave a message.** `POST /v1/conversations/{id}/leave-message` stores the contact (name, email, phone, note) and marks the conversation as a message (`left_message_at`). It stays in its queue and is routed as before. It is never closed as abandoned. Agents see a "Message" badge and the contact details in the visitor panel.
 4. **Abandoned waits.** A job closes waiting conversations whose requester has been offline for the queue's abandon time. Requesters with a registered push device are exempt, because they are notified when an agent replies. The close reason is `abandoned`, and the bot posts a closing note.
-5. **Queue policies.** `queue_policies` holds per-queue overrides, including one for the default queue: abandon minutes, leave-message minutes, bot on or off, and a welcome text. Unset fields inherit the platform defaults from runtime settings. Tenant admins edit them on a new console page, "Queue settings".
-6. **Console figures.** The live dashboard adds abandoned conversations in 24 hours, the abandonment rate, and messages left.
+5. **Queue policies.** `queue_policies` holds overrides per organization: abandon minutes, leave-message minutes, bot on or off, and automatic replies. The `default` row is the organization default. It covers conversations without a queue and every field a queue leaves empty. Fields the organization leaves empty use the system defaults from runtime settings. Tenant admins edit them on the console page "Queue settings".
+6. **Automatic replies in each language.** The welcome and the no-agent text (added to the welcome when no agent is available) can be written in Chinese, English and Malay. For each language, the reply comes from the first of: the queue, the organization default, the system default (`queue.welcome.*` and `queue.offline.*` in runtime settings), and the built-in text. Other bot notes (queue position, agent joined, leave-message offer, closing note) always use the built-in text.
+7. **Conversation language.** A conversation's language is fixed when it starts. The client sends `context.locale`: the language the person chose, otherwise the app's or device's language. Without it, the first `Accept-Language` tag is used. Anything that is not Chinese (`zh*`) or Malay (`ms*`), or no language at all, means English. The visitor page sends the language picked on the page; it starts from a `lang` link parameter, then the earlier choice, then the browser language, then English.
+8. **Console figures.** The live dashboard adds abandoned conversations in 24 hours, the abandonment rate, and messages left.
 
 Excluded:
 
@@ -37,7 +39,7 @@ Excluded:
 
 - Migration 45 adds the columns and tables. Nothing changes for existing open conversations until the jobs run.
 - Platform defaults: abandon after 10 minutes offline, offer a leave-message after 15 minutes waiting, bot on. An operator can change them in runtime settings. Setting the abandon time or the leave-message time to 0 turns that feature off.
-- The `support` package defaults to all features off (`QueueDefaults{}`). The server always calls `ConfigureQueueDefaults` at start with the runtime settings, or the `IM_QUEUE_ABANDON_MINUTES`, `IM_QUEUE_MESSAGE_MINUTES` and `IM_QUEUE_BOT` environment values. Code that embeds the package without that call behaves as before.
+- The `support` package defaults to all features off (`QueueDefaults{}`). The server always calls `ConfigureQueueDefaults` at start with the runtime settings, or the `IM_QUEUE_ABANDON_MINUTES`, `IM_QUEUE_MESSAGE_MINUTES` and `IM_QUEUE_BOT` environment values, and the system replies from `IM_QUEUE_WELCOME_ZH_CN`, `IM_QUEUE_WELCOME_EN_US`, `IM_QUEUE_WELCOME_MS_MY`, `IM_QUEUE_OFFLINE_ZH_CN`, `IM_QUEUE_OFFLINE_EN_US` and `IM_QUEUE_OFFLINE_MS_MY` (empty uses the built-in text). Code that embeds the package without that call behaves as before.
 - Abandonment needs realtime presence (Redis). Without it, the job does not run and the console shows no abandon figures.
 - Existing waiting conversations, such as the demo ones that have waited 15 hours, are closed as abandoned by the first job run once their requester is offline and has no push device. This is intended, and it is logged.
 
@@ -102,7 +104,8 @@ GET /v1/conversations/{id}/articles/{article}   (requester; only for articles th
 
 GET  /v1/console/queue-policies              (tenant admin)
 PUT  /v1/console/queue-policies/{queue}      (tenant admin; queue "default" or an ID)
-{"abandon_minutes": 10, "message_minutes": null, "bot": true, "welcome": "…"}
+{"abandon_minutes": 10, "message_minutes": null, "bot": true,
+ "replies": {"welcome": {"zh-CN": "…", "en-US": "…"}, "offline": {"en-US": "…"}}}
 ```
 
 Messages gain two fields:

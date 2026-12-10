@@ -355,7 +355,13 @@ p.notice:empty { display: none; }
 .queue-values dd { margin: 0; min-width: 0; }
 .queue-values strong { font-weight: 600; }
 .inherited { color: var(--muted); }
-.queue-welcome { white-space: pre-wrap; }
+.reply-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.reply-set { display: grid; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--line-strong); border-radius: 12px; min-width: 0; }
+.reply-set legend { padding: 0 6px; font-weight: 600; }
+.reply-field { display: grid; gap: 4px; }
+.reply-field label { font-size: 13px; color: var(--muted); }
+.reply-field textarea { width: 100%; resize: vertical; }
+.reply-field textarea::placeholder { white-space: pre-line; }
 .editor textarea { width: 100%; resize: vertical; }
 .editor-fields .field:last-child { grid-column: 1 / -1; }
 @media (max-width: 767px) {

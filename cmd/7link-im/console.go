@@ -73,6 +73,7 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 		AbandonMinutes: values.Int("queue.abandon_minutes", base.queue.AbandonMinutes),
 		MessageMinutes: values.Int("queue.message_minutes", base.queue.MessageMinutes),
 		Bot:            values.Bool("queue.bot", base.queue.Bot),
+		Replies:        replySettings(base.queue.Replies, values),
 	})
 	t.chat.ConfigureArchivePolicy(support.ArchivePolicy{
 		HotDays:         values.Int("archive.hot_days", base.archive.HotDays),
@@ -128,8 +129,18 @@ func geoSettings(base baseline, values runtimesettings.Values) (geoip.Config, ti
 	return config, interval
 }
 
+// replySettings overlays console reply texts on the environment's.
+func replySettings(base support.Replies, values runtimesettings.Values) support.Replies {
+	replies := base
+	for _, locale := range runtimesettings.ReplyLocales {
+		replies.Welcome.Set(locale, values.String("queue.welcome."+locale, base.Welcome.Get(locale)))
+		replies.Offline.Set(locale, values.String("queue.offline."+locale, base.Offline.Get(locale)))
+	}
+	return replies
+}
+
 // queueDefaultsEnv reads IM_QUEUE_ABANDON_MINUTES, IM_QUEUE_MESSAGE_MINUTES
-// and IM_QUEUE_BOT with the same limits as the console.
+// and IM_QUEUE_BOT, and the IM_QUEUE_WELCOME_* and IM_QUEUE_OFFLINE_* texts, with the same limits as the console.
 func queueDefaultsEnv() (support.QueueDefaults, error) {
 	defaults := support.QueueDefaults{AbandonMinutes: 10, MessageMinutes: 15, Bot: true}
 	for _, name := range []string{"queue.abandon_minutes", "queue.message_minutes", "queue.bot"} {
@@ -149,6 +160,24 @@ func queueDefaultsEnv() (support.QueueDefaults, error) {
 			defaults.MessageMinutes = int(value.(int64))
 		case "queue.bot":
 			defaults.Bot = value.(bool)
+		}
+	}
+	for _, locale := range runtimesettings.ReplyLocales {
+		for _, reply := range []*support.ReplyText{&defaults.Replies.Welcome, &defaults.Replies.Offline} {
+			name := "queue.welcome." + locale
+			if reply == &defaults.Replies.Offline {
+				name = "queue.offline." + locale
+			}
+			definition, _ := runtimesettings.Lookup(name)
+			raw := os.Getenv(definition.Env)
+			if raw == "" {
+				continue
+			}
+			value, err := definition.ParseEnv(raw)
+			if err != nil {
+				return defaults, fmt.Errorf("%s: %w", definition.Env, err)
+			}
+			reply.Set(locale, value.(string))
 		}
 	}
 	return defaults, nil
