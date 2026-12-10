@@ -246,7 +246,8 @@ try {
     objectRequest("DELETE", sourceBucket, objectPath);
   }
   if (sourceBinary !== binary && legacyKnowledge) {
-    const beforeMigration = spawnSync(binary, [], { ...cli, env: environment(target), encoding: "utf8" });
+    // Start-up migrates on its own; with that switched off the old schema is refused.
+    const beforeMigration = spawnSync(binary, [], { ...cli, env: { ...environment(target), IM_AUTO_MIGRATE: "off" }, encoding: "utf8" });
     assert.equal(beforeMigration.status, 1);
     assert.ok(beforeMigration.stderr.includes("run 7link-im migrate"), beforeMigration.stderr);
   }
