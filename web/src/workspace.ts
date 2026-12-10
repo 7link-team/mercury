@@ -122,7 +122,7 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
     detailEntry = false;
     document.body.dataset.pane = "list";
   });
-  for (const id of ["chat-back", "ticket-back", "article-back"]) byID(id).onclick = () => showList();
+  for (const id of ["chat-back", "ticket-back", "article-back", "qrm-back"]) byID(id).onclick = () => showList();
 
   // Header settings: inline on wide screens, a small menu on phones.
   const prefsToggle = byID<HTMLButtonElement>("prefs-toggle");
@@ -152,7 +152,7 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
     if (drawer.open) byID("drawer-title").textContent = label(panel);
     byID("drawer-close").querySelector(".sr-only")!.textContent = label("close");
     byID("drawer-close").title = label("close");
-    for (const id of ["chat-back", "ticket-back", "article-back"]) {
+    for (const id of ["chat-back", "ticket-back", "article-back", "qrm-back"]) {
       byID(id).querySelector(".sr-only")!.textContent = label("back");
       byID(id).title = label("back");
     }

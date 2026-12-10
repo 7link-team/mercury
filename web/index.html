@@ -154,14 +154,23 @@
         <div id="card-offer" hidden></div>
         <form id="composer" hidden>
           <label class="sr-only" for="text">回复内容</label>
-          <span id="attachment-tools" class="composer-tools" hidden>
+          <span class="composer-tools">
+          <span id="attachment-tools" class="tool-group" hidden>
             <input id="attachment-file" type="file" hidden>
             <button id="attachment-choose" class="icon-button ghost" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg><span class="sr-only"></span></button>
             <button id="attachment-record" class="icon-button ghost" type="button"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span class="sr-only"></span></button>
           </span>
+            <button id="qr-open" class="icon-button ghost" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="qr-picker" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></svg><span class="sr-only"></span></button>
+          </span>
           <textarea id="text" name="text" rows="1" maxlength="4000" placeholder="输入消息" required aria-describedby="composer-hint"></textarea>
           <button id="composer-send" class="icon-button" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg><span class="sr-only">发送</span></button>
           <small id="composer-hint" class="sr-only">按 Enter 发送，Shift+Enter 换行</small>
+          <div id="qr-picker" class="qr-picker" role="dialog" aria-labelledby="qr-picker-title" hidden>
+            <div class="qr-picker-head"><strong id="qr-picker-title"></strong><button id="qr-picker-close" type="button" class="icon-button ghost"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="sr-only"></span></button></div>
+            <span class="search-field" id="qr-search-field"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="qr-search" type="search" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="qr-list" enterkeyhint="done"></span>
+            <ul id="qr-list" class="qr-list" role="listbox" aria-labelledby="qr-picker-title"></ul>
+            <div id="qr-picker-state" class="qr-picker-state" role="status"></div>
+          </div>
           <div class="attachment-draft">
             <p id="attachment-status" role="status" aria-live="polite"></p>
             <button id="attachment-send" type="button" hidden></button>
@@ -210,20 +219,47 @@
 
     <section id="knowledge-view" class="view" aria-labelledby="knowledge-title" hidden>
       <div class="list-pane">
-        <div class="list-head"><h1 id="knowledge-title"></h1><button id="knowledge-new" class="icon-button" type="button" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="sr-only"></span></button></div>
-        <form id="knowledge-search-form" role="search"><label id="knowledge-query-label" for="knowledge-query" class="sr-only"></label><span class="search-field"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="knowledge-query" type="search" maxlength="100" enterkeyhint="search"></span></form>
-        <div class="list-scroll">
-          <p id="knowledge-status" role="status"></p>
-          <ul id="knowledge-results" class="item-list"></ul>
-          <button id="knowledge-more" class="outline" type="button" hidden></button>
+        <div class="list-head"><h1 id="knowledge-title"></h1><button id="knowledge-new" class="icon-button" type="button" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="sr-only"></span></button><button id="qrm-new" class="icon-button" type="button" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="sr-only"></span></button></div>
+        <div id="knowledge-tabs" class="segmented" role="tablist" aria-labelledby="knowledge-title">
+          <button type="button" role="tab" id="knowledge-tab-articles" data-knowledge-tab="articles" aria-controls="knowledge-articles" aria-selected="true"></button>
+          <button type="button" role="tab" id="knowledge-tab-replies" data-knowledge-tab="replies" aria-controls="knowledge-replies" aria-selected="false" tabindex="-1"></button>
+        </div>
+        <div id="knowledge-articles" class="tab-pane" role="tabpanel" aria-labelledby="knowledge-tab-articles">
+          <form id="knowledge-search-form" role="search"><label id="knowledge-query-label" for="knowledge-query" class="sr-only"></label><span class="search-field"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="knowledge-query" type="search" maxlength="100" enterkeyhint="search"></span></form>
+          <div class="list-scroll">
+            <p id="knowledge-status" role="status"></p>
+            <ul id="knowledge-results" class="item-list"></ul>
+            <button id="knowledge-more" class="outline" type="button" hidden></button>
+          </div>
+        </div>
+        <div id="knowledge-replies" class="tab-pane" role="tabpanel" aria-labelledby="knowledge-tab-replies" hidden>
+          <form id="qrm-search-form" role="search"><label id="qrm-query-label" for="qrm-query" class="sr-only"></label><span class="search-field"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="qrm-query" type="search" maxlength="100" enterkeyhint="search"></span></form>
+          <div id="qrm-owner" class="segmented qr-owner" role="group">
+            <button type="button" data-owner="" aria-pressed="true"></button>
+            <button type="button" data-owner="personal" aria-pressed="false"></button>
+            <button type="button" data-owner="shared" aria-pressed="false"></button>
+          </div>
+          <div class="list-scroll">
+            <p id="qrm-status" role="status"></p>
+            <ul id="qrm-results" class="item-list"></ul>
+            <button id="qrm-more" class="outline" type="button" hidden></button>
+          </div>
         </div>
       </div>
       <section class="detail-pane" aria-labelledby="knowledge-heading">
-        <header class="chat-head">
+        <header class="chat-head" data-knowledge-part="articles">
           <button id="article-back" type="button" class="icon-button ghost back-button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span class="sr-only"></span></button>
           <div class="chat-title"><h2 id="knowledge-heading"></h2><p id="knowledge-state"></p></div>
         </header>
-        <div class="detail-scroll">
+        <header class="chat-head" data-knowledge-part="replies">
+          <button id="qrm-back" type="button" class="icon-button ghost back-button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span class="sr-only"></span></button>
+          <div class="chat-title"><h2 id="qrm-heading"></h2><p id="qrm-state"></p></div>
+        </header>
+        <div class="detail-scroll" data-knowledge-part="replies">
+          <p id="qrm-notice" class="qr-notice" role="status"></p>
+          <form id="qrm-editor" class="article-editor qr-form" novalidate hidden></form>
+        </div>
+        <div class="detail-scroll" data-knowledge-part="articles">
           <form id="knowledge-editor" class="article-editor" hidden>
             <label id="knowledge-name-label" for="knowledge-name"></label>
             <input id="knowledge-name" maxlength="160" required>
@@ -258,6 +294,13 @@
         <button id="operations-more" type="button" class="outline" hidden></button>
       </div>
     </section>
+
+    <dialog id="qr-save-dialog" class="qr-dialog" aria-labelledby="qr-save-title">
+      <form id="qr-save-form" class="qr-form" novalidate></form>
+    </dialog>
+    <dialog id="qr-delete-dialog" class="qr-dialog qr-confirm" aria-labelledby="qr-delete-text">
+      <form method="dialog"><p id="qr-delete-text"></p><div class="dialog-actions"><button id="qr-delete-confirm" value="delete" class="danger-button"></button><button id="qr-delete-cancel" value="cancel" class="outline" autofocus></button></div></form>
+    </dialog>
 
     <dialog id="admin-drawer" class="drawer" aria-labelledby="drawer-title">
       <div class="side-head"><h2 id="drawer-title"></h2><button id="drawer-close" type="button" class="icon-button ghost"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="sr-only"></span></button></div>

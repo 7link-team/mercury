@@ -9,6 +9,7 @@ import { initLifecycle } from "./lifecycle";
 import { CallPanel } from "./call-panel";
 import { AttachmentPanel } from "./attachments";
 import { initKnowledge } from "./knowledge";
+import { initQuickReplies } from "./quick-replies";
 import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
 import { APIError, SupportClient, pageContext, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
@@ -465,6 +466,7 @@ function renderRoom() {
   renderChatMenu();
   if (kbToggle.hidden && !kbPanel.hidden) knowledgePanel(false, false);
   knowledgeSide.render();
+  quickReplies.render();
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
   renderCardOffer(canWrite && current?.channel !== "email");
@@ -489,6 +491,11 @@ function renderRoom() {
       bubble.classList.add("has-card");
       bubble.append(cardView(message.card, language.value, agent && message.author_id !== actorID));
     } else if (message.body) bubble.append(text);
+    // Agents can keep their own sent text as a quick reply.
+    if (agent && !bot && message.author_id === actorID && message.kind !== "card" && message.body && !message.attachment && current?.channel !== "email") {
+      bubble.classList.add("has-action");
+      bubble.append(quickReplies.saveAction(message.body));
+    }
     if (bot && message.bot && current && !agent) {
       const room = current.id;
       bubble.append(...botExtras(message.bot, language.value, (article, target) => {
@@ -671,6 +678,14 @@ const knowledgeSide = initKnowledge("kb-", language, {
 const knowledgeView = initKnowledge("knowledge-", language, {
   canInsert: () => false, insert: () => false, opened: () => workspace.showDetail(),
 });
+const quickReplies = initQuickReplies({
+  language,
+  conversation: () => agent ? current : undefined,
+  canWrite: () => !!current && !current.closed_at && current.agent_id === actorID && current.channel !== "email",
+  organizationName: () => tenantName.dataset.name ?? "",
+  showKnowledge: () => workspace.show("knowledge"),
+  showDetail: () => workspace.showDetail(),
+});
 const routingUI = initRouting();
 
 const platformContact = element<HTMLButtonElement>("platform-contact");
@@ -706,6 +721,7 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
   operations.setClient(admin ? selectedClient : undefined);
   knowledgeSide.setClient(isAgent ? selectedClient : undefined);
   knowledgeView.setClient(isAgent ? selectedClient : undefined, admin);
+  quickReplies.setClient(isAgent ? selectedClient : undefined, isAgent, admin);
   knowledgePanel(false, false);
   queueUI.setClient(selectedClient, isAgent, admin, boundQueue);
   platformContact.hidden = true;
@@ -871,6 +887,7 @@ onSubmit("composer", async (data) => {
   if (sendDraft?.id !== id || sendDraft.body !== body) sendDraft = { id, body, key: crypto.randomUUID() };
   await client.send(id, body, sendDraft.key);
   sendDraft = undefined;
+  quickReplies.sent(id);
   if (current?.id === id) composer.reset();
   await sync();
 });
@@ -913,6 +930,7 @@ element("logout").onclick = () => {
   operations.setClient();
   knowledgeSide.setClient();
   knowledgeView.setClient();
+  quickReplies.setClient();
   knowledgePanel(false, false);
   queueUI.setClient();
   routingUI.setClient();
