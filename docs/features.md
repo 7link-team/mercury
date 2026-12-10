@@ -9,7 +9,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 - [Accounts and sign-in](#accounts-and-sign-in)
 - [Queues and assignment](#queues-and-assignment)
 - [Conversations](#conversations)
-- [Requesters with tenant secrets (earlier path)](#requesters-with-tenant-secrets-earlier-path)
+- [Signed-in requesters](#signed-in-requesters)
 - [Visitor context](#visitor-context)
 - [Realtime controls](#realtime-controls)
 - [Operations console](#operations-console)
@@ -30,7 +30,7 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 |---|---|
 | Platform integration | Staff open the workbench with `/#handoff=<code>` from the platform (administrators: `/console.html#handoff=<code>`). The code works once, within one minute. No IM password. See [zero-config.md](zero-config.md). |
 | Standalone first admin | Open `/console.html` and enter the setup code printed in the service log. |
-| Command line (earlier path) | Set `IM_BOOTSTRAP_PASSWORD` (12 bytes or more), run `7link-im bootstrap-admin <slug> "<name>" <login>`. Once per tenant. |
+| Command line | Set `IM_BOOTSTRAP_PASSWORD` (12 bytes or more), run `7link-im bootstrap-admin <slug> "<name>" <login>`. Once per tenant. |
 | Staff password | `POST /v1/staff/login` with `tenant`, `login`, `password`. |
 
 - Admins issue 24-hour single-use invitations (`POST /v1/staff/invitations`); the invitee sets a password with `POST /v1/staff/invitations/accept`.
@@ -68,37 +68,25 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 - WebSocket clients connect at `/connection/websocket` with their session token. Redis events only tell clients to refresh; message bodies always come from the authorized HTTP history.
 - Closing keeps the history.
 
-## Requesters with tenant secrets (earlier path)
+## Signed-in requesters
 
-Prefer the [platform integration](zero-config.md). This path needs a per-tenant file entry.
+The platform backend signs in customers and merchant members with assertions; see [zero-config.md](zero-config.md) for the claims.
 
-1. Set `IM_REQUESTER_CONFIG` to a JSON file mapping tenant slugs to random secrets of at least 32 characters. Mount the same file on every replica.
-2. After authenticating the user, the backend calls `POST /v1/tenants/{slug}/requester-sessions` with the secret as the bearer credential:
-   - customer: `{"kind":"customer","subject":"account-14"}`
-   - merchant member (after checking the right to represent the shop): `{"kind":"merchant","subject":"member-23","shop":"shop-7"}`
-3. Return the one-hour session to the client; keep the secret on the backend.
+1. Publish the platform's public keys as a JWKS document and set `IM_PLATFORM_JWKS_URL` to its HTTPS address.
+2. After authenticating the user, the backend signs an assertion with `act: requester` and posts it to `POST /v1/platform/sessions`:
+   - customer: `{"act":"requester","tenant":{"id":"shop-7","type":"merchant"},"sub":"account-14","kind":"customer"}`
+   - merchant member asking the platform (after checking the right to represent the shop): `{"act":"requester","tenant":{"id":"platform","type":"platform"},"sub":"member-23","kind":"merchant","org":"shop-7"}`
+3. The response carries a one-hour session token and a one-time `handoff` code. Open the support page with `#handoff=<code>`, or give the token to an SDK; keep the private key on the backend.
 
-| Option | Effect |
+| Claim | Effect |
 |---|---|
-| `queue_id` | Binds the session to a queue of that tenant. A different queue on creation returns 403. `GET /v1/session` returns it and the Web demo offers only that queue. |
-| `display_name` (≤ 160) | Shown to agents. A later exchange without it keeps the stored name. |
+| `queue` | Binds the session to the queue with that name, created if missing. A different queue on creation returns 403. `GET /v1/session` returns it and the Web demo offers only that queue. |
+| `name` (≤ 160) | Shown to agents. A later assertion without it keeps the stored name. |
 | `attributes` (≤ 12) | Verified details shown to agents (label ≤ 32, value ≤ 200 characters). |
-| `"require_routed_requesters": true` | Turns off guest sessions and requires `queue_id` for the tenant. |
-| `merchant_tenants` | Lets agents of a merchant tenant **Contact platform support** (one platform tenant each; a routed platform tenant requires `queue_id`). |
 
-~~~json
-{
-  "platform": {
-    "secret": "replace-with-a-random-secret-at-least-32-characters",
-    "require_routed_requesters": true,
-    "merchant_tenants": { "shop-7": { "shop": "shop-7", "queue_id": "<merchant inquiry queue ID>" } }
-  }
-}
-~~~
-
-- Revoke: `POST /v1/tenants/{slug}/requester-sessions/revoke` with `kind`, `subject` and, for merchants, `shop`. Idempotent; every token of that identity stops working.
-- Agents see the requester type, shop and name in `GET /v1/conversations/page`; a guest appears as `guest`.
-- `GET /v1/capabilities` reports `platform_support` for agents of a linked tenant; `POST /v1/platform-support/sessions` issues the one-hour session.
+- Revoke: `POST /v1/platform/revocations` with an assertion carrying `act: revoke`, `target: requester`, `sub` and `org`. Every token of that identity stops working.
+- Agents see the requester type, organization and name in `GET /v1/conversations/page`; a guest appears as `guest`.
+- **Contact platform support:** staff of an organization whose parent was set by platform assertions (`tenant.parent`) see **Contact {parent name}** in the workbench. `GET /v1/capabilities` reports `platform_support` for them; `POST /v1/platform-support/sessions` issues a one-hour session as a merchant requester of the parent, with the child organization's ID as the shop. It is not bound to a queue.
 - Clients: in the Web, H5 or desktop demo choose **Use a customer session token**; in Android and iOS enter **Customer session token**. Embedded clients use `new SupportClient(session.token, mercuryOrigin)`; Android and Swift pass the session to `authenticated` or call `resumeRequester`.
 - End-to-end test: `npm --prefix desktop run test:e2e` with `IM_TEST_BINARY`, `IM_TEST_MYSQL_DSN`, `IM_TEST_REDIS_URL` and `IM_TEST_BROWSER` (Chrome or Edge); add `IM_TEST_S3_*` for image previews.
 

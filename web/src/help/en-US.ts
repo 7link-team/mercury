@@ -255,7 +255,6 @@ const content: HelpContent = {
                   [[c("IM_REALTIME_*")], "see the console", "WebSocket limits per user and address, runtime"],
                   [[c("IM_METRICS_ADDR")], "off", "Prometheus listener on a private address"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " and ", c("/openapi.json")]],
-                  [[c("IM_REQUESTER_CONFIG")], "none", ["Earlier per-tenant secrets; see ", a("Earlier tenant secrets", "#legacy-secrets")]],
                 ] },
               ],
             },
@@ -298,7 +297,7 @@ const content: HelpContent = {
                   "To roll back, restore the backup before starting the previous version.",
                 ] },
                 { type: "code", sample: s.migrate },
-                { type: "note", tone: "warning", text: ["From this version, retention is on by default: closed conversations are deleted after 24 months and visitor IP addresses cleared after 90 days. Set ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), " before upgrading to keep everything."] },
+                { type: "note", tone: "warning", text: ["Retention is on by default: closed conversations are deleted after 24 months and visitor IP addresses cleared after 90 days. Set ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), " to keep everything."] },
               ],
             },
           ],
@@ -579,7 +578,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: ["The session response carries ", c("handoff.code"), ". Open the support page with ", c("#handoff=<code>"), ": the code works once, within one minute, and the page exchanges it for its own session. Staff open the workbench the same way, and administrators ", c("/console.html#handoff=<code>"), "."] },
                 { type: "code", sample: s.frontendOpen },
-                { type: "note", tone: "warning", text: ["Links with a session token (", c("#requester="), ", ", c("#staff="), ") are no longer accepted. A token in a link could be reused from browser history, or sent to someone else to put them in the wrong conversation."] },
+                { type: "note", tone: "warning", text: "Never put a session token in a link. A token in a link could be reused from browser history, or sent to someone else to put them in the wrong conversation." },
               ],
             },
             {
@@ -686,21 +685,6 @@ const content: HelpContent = {
                 { type: "p", text: ["Set ", c("IM_AGORA_APP_ID"), " and ", c("IM_AGORA_APP_CERTIFICATE"), " to enable voice for every organization. For several providers or versions, set ", c("IM_RTC_CONFIG"), " instead, with the same file on every replica."] },
                 { type: "code", sample: s.rtcConfig },
                 { type: "p", text: "Calls ring for up to 45 seconds and last up to two hours; a join credential lasts at most two minutes." },
-              ],
-            },
-          ],
-        },
-        {
-          id: "legacy-secrets",
-          title: "Earlier tenant secrets",
-          sections: [
-            {
-              id: "spring-legacy",
-              title: "Compatibility",
-              blocks: [
-                { type: "p", text: ["Deployments that use ", c("IM_REQUESTER_CONFIG"), " and ", c("POST /v1/tenants/{slug}/requester-sessions"), " keep working; both paths can serve the same organization. New integrations should use assertions: no per-shop secrets, files or restarts."] },
-                { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
-                { type: "code", sample: s.sessionRequest, caption: "POST /v1/tenants/{slug}/requester-sessions" },
               ],
             },
           ],

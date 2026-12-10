@@ -59,10 +59,8 @@ func TestVisitorContextMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secret := rand.Text() + rand.Text()
-	if err := service.ConfigureRequesterSessions(strings.NewReader(`{"` + tenant + `":"` + secret + `"}`)); err != nil {
-		t.Fatal(err)
-	}
+	signer := testPlatform(t, service)
+	openGuests(t, db, tenant)
 	proxies, err := support.ParseTrustedProxies("10.0.0.0/8")
 	if err != nil {
 		t.Fatal(err)
@@ -117,8 +115,8 @@ func TestVisitorContextMySQL(t *testing.T) {
 
 	// A signed-in customer with verified attributes opens a conversation from a product page behind the proxy.
 	var customer support.Session
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret,
-		`{"kind":"customer","subject":"account-14","display_name":"Ana Lim","attributes":{"Membership":"Gold","Orders":"12"}}`, 200, &customer)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "account-14",
+		map[string]any{"name": "Ana Lim", "attributes": map[string]string{"Membership": "Gold", "Orders": "12"}})), 200, &customer)
 	info = nil
 	check("GET", "/v1/session", customer.Token, "", 200, &info)
 	if got, _ := info["tenant"].(map[string]any); got["name"] != "Platform Support" {
@@ -163,14 +161,15 @@ func TestVisitorContextMySQL(t *testing.T) {
 	}
 
 	// Attributes persist until the backend sends new ones.
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, `{"kind":"customer","subject":"account-14"}`, 200, nil)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "account-14", nil)), 200, nil)
 	got = nil
 	check("GET", "/v1/conversations/"+room.ID.String()+"/context", agent.Token, "", 200, &got)
 	requester, _ = got["requester"].(map[string]any)
 	if attributes, _ = requester["attributes"].(map[string]any); attributes["Membership"] != "Gold" {
 		t.Fatalf("attributes must persist: %+v", requester)
 	}
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, `{"kind":"customer","subject":"account-14","attributes":{"Membership":"Platinum"}}`, 200, nil)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "account-14",
+		map[string]any{"attributes": map[string]string{"Membership": "Platinum"}})), 200, nil)
 	got = nil
 	check("GET", "/v1/conversations/"+room.ID.String()+"/context", agent.Token, "", 200, &got)
 	requester, _ = got["requester"].(map[string]any)
@@ -251,13 +250,13 @@ func TestVisitorContextMySQL(t *testing.T) {
 			t.Fatalf("unsafe context %s returned %d: %s", invalid, resp.Code, resp.Body)
 		}
 	}
-	for _, invalid := range []string{
-		`{"kind":"customer","subject":"a","attributes":{"":"x"}}`,
-		`{"kind":"customer","subject":"a","attributes":{"Level":"bad\u0007"}}`,
-		`{"kind":"customer","subject":"a","attributes":{"` + strings.Repeat("L", 33) + `":"x"}}`,
-		`{"kind":"customer","subject":"a","attributes":{"a":"1","b":"1","c":"1","d":"1","e":"1","f":"1","g":"1","h":"1","i":"1","j":"1","k":"1","l":"1","m":"1"}}`,
+	for _, invalid := range []map[string]string{
+		{"": "x"},
+		{"Level": "bad\u0007"},
+		{strings.Repeat("L", 33): "x"},
+		{"a": "1", "b": "1", "c": "1", "d": "1", "e": "1", "f": "1", "g": "1", "h": "1", "i": "1", "j": "1", "k": "1", "l": "1", "m": "1"},
 	} {
-		resp := chatRequest(api, "POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, invalid)
+		resp := chatRequest(api, "POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "a", map[string]any{"attributes": invalid})))
 		if resp.Code != 400 && resp.Code != 422 {
 			t.Fatalf("invalid attributes %s returned %d: %s", invalid, resp.Code, resp.Body)
 		}

@@ -4,7 +4,7 @@
 
 On 2026-12-09 the user asked:
 
-- why each merchant needs an entry in `IM_REQUESTER_CONFIG`, when a platform may have 10,000 merchants;
+- why each merchant needed its own entry in a per-tenant secret file, when a platform may have 10,000 merchants;
 - for everything that can be automatic to be automatic, and the simplest possible setup;
 - for configuration limited to the database, storage, Agora keys and similar infrastructure, with every other parameter defaulted and optional;
 - for users, merchants, the platform and sessions to be managed automatically, with no cold-start configuration or bulk initialization.
@@ -18,12 +18,12 @@ Decisions confirmed the same day:
 5. **Standalone use** gets a one-time local setup form for the first administrator.
 6. **Parent organizations** see their direct children's statistics, never their conversations.
 
-## Evidence: what a deployment needs today
+## Evidence: what a deployment needed before this design
 
-| Item today | Per | What a person does | Problem |
+| Item before | Per | What a person does | Problem |
 |---|---|---|---|
 | `7link-im provision <slug> <name>` | Tenant | Runs a CLI command for each merchant | 10,000 merchants means 10,000 commands |
-| `IM_REQUESTER_CONFIG` file: one secret per tenant, `merchant_tenants` links | Tenant | Edits a JSON file, distributes it to every replica, restarts | Secrets for every merchant in a file; a restart per merchant; a 64 KB limit; a leak of the file or of any request exposes the secret |
+| A per-tenant secret file, with links from merchant tenants to the platform | Tenant | Edits a JSON file, distributes it to every replica, restarts | Secrets for every merchant in a file; a restart per merchant; a 64 KB limit; a leak of the file or of any request exposes the secret |
 | `queue_id` in sessions | Queue | Copies a generated ID into the integrating backend | The backend must know IM-internal IDs |
 | `bootstrap-admin` with `IM_BOOTSTRAP_PASSWORD`, then invitations and passwords | Tenant, staff member | Creates the first admin by CLI and invites every agent | Merchant staff already have accounts in the platform |
 | `requester kind` limited to `customer` and `merchant` | — | — | Agencies, property offices and residents cannot be told apart |
@@ -88,9 +88,9 @@ Claims every assertion carries:
 
 1. **Migrations run at start-up** under the existing MySQL migration lock. `7link-im migrate` stays available; `IM_AUTO_MIGRATE=off` turns the start-up run off where the service account may not change the schema.
 2. **Organizations are created on first use**, together with every missing ancestor in `tenant.parent`. A later assertion with another name, type or parent updates them; an omitted name, type or parent keeps the stored value, and a new organization without a name is named by its ID. A parent chain that would make a cycle is refused. Requesters sent without `queue` wait in the organization's shared pool, which every agent sees, as today.
-3. **Queues are named.** A missing queue is created in that tenant. `queue_id` stays accepted on the old path.
+3. **Queues are named.** A missing queue is created in that tenant.
 4. **Staff come from the platform.** The first `staff` assertion creates the account; later ones update the name, role, position and, when `queues` is present, set the queue memberships to exactly that list.
-5. **Contacting the parent is automatic.** Staff of any organization with a parent see **Contact {parent name}** in the workbench. They reach the parent's shared pool as a requester whose kind is their organization's type and whose organization is their own. A link in `IM_REQUESTER_CONFIG` still takes precedence.
+5. **Contacting the parent is automatic.** Staff of any organization with a parent see **Contact {parent name}** in the workbench. They reach the parent's shared pool as a requester whose kind is their organization's type and whose organization is their own.
 6. **Operators** are the administrators of one organization: the first top-level organization (no parent) an assertion declares with type `platform`, or the setup form's organization. Nothing is inferred from an organization's place in the tree otherwise. `IM_OPERATOR_TENANT`, when set, names it explicitly.
 7. **Parent administrators** open the console for any direct child: queues, waits, agents and trends, never message text.
 8. **Voice** is on for every tenant when `IM_AGORA_APP_ID` and `IM_AGORA_APP_CERTIFICATE` are set. `IM_RTC_CONFIG` still overrides, for several providers or versions.
@@ -145,7 +145,7 @@ Invalid transitions:
 |---|---|
 | Evidence | See Evidence. |
 | Scope | See Scope. |
-| Rollout | One release. Existing deployments keep every current mechanism; setting `IM_PLATFORM_JWKS_URL` adds the platform path. Migration 47 is online. |
+| Rollout | One release. Setting `IM_PLATFORM_JWKS_URL` turns on the platform path. Migration 47 is online. |
 | Workflow | See Workflow. |
 | Exceptions | JWKS unreachable: cached keys keep working; with no cached key, 503. Bad signature, audience, expiry or replay: 401. Invalid claims or a parent cycle: 400. Disabled organization: 403. Concurrent first assertions: unique keys on slug, queue name and subject make one insert win and the rest read it. |
 | Audit | `tenants.created_by`, `updated_at/by`, `disabled_at/by` (0 = platform). `staff_identities` with `created_at/by`, `updated_at/by`. Every assertion is logged with `act`, tenant, subject and `jti`, never the token. |
@@ -161,13 +161,13 @@ Invalid transitions:
 | Indexes | `tenants (parent_id)`, the two new primary keys, `staff_identities (tenant_id, actor_id)`, `platform_assertions (expires_at)`. |
 | DDL | Columns with `ALGORITHM=INSTANT`; the parent index with `ALGORITHM=INPLACE, LOCK=NONE`. |
 | Localization | Contact-parent button, position and kind labels, setup form, console child picker, help center, in zh-CN, en-US and ms-MY. |
-| Configuration | See "What is configured". No longer required: `IM_REQUESTER_CONFIG`, `IM_OPERATOR_TENANT`, `IM_BOOTSTRAP_PASSWORD`, `IM_RTC_CONFIG`, the `migrate` and `provision` steps. |
+| Configuration | See "What is configured". Not required: `IM_OPERATOR_TENANT`, `IM_BOOTSTRAP_PASSWORD`, `IM_RTC_CONFIG`, the `migrate` and `provision` steps. |
 | States | See Workflow. |
-| Core workflow impact | A second way to get requester sessions; staff sessions without passwords; contacting a parent replaces fixed platform links. |
-| Existing data impact | Existing tenants are `origin = local` with no parent. Nothing is rewritten. |
+| Core workflow impact | Signed-in requester sessions come only from assertions; staff sessions without passwords; contacting a parent replaces fixed platform links. |
+| Existing data impact | None; there are no earlier deployments. Tenants created by the CLI or the setup form are `origin = local` with no parent. |
 | Provider dependencies | The platform serves a JWKS document. Agora keys move to the environment. |
-| Compatibility | Every current mechanism keeps working: `IM_REQUESTER_CONFIG`, `merchant_tenants`, `queue_id`, passwords, invitations, CLI commands, `IM_OPERATOR_TENANT`, `IM_RTC_CONFIG`. |
-| Conflicts | A tenant reachable both ways: both work. A queue name equal to an existing queue: reused. Staff with a password account and a platform identity: the platform identity is a separate account. |
+| Compatibility | Nothing to keep: production has never been released, so there are no earlier deployments. The per-tenant secret path was removed. Passwords, invitations, CLI commands, `IM_OPERATOR_TENANT` and `IM_RTC_CONFIG` remain as options. |
+| Conflicts | A queue name equal to an existing queue: reused. Staff with a password account and a platform identity: the platform identity is a separate account. |
 | Testability | Go with MySQL and a local JWKS server: first assertion creates an organization chain, queue and identity; 20 concurrent first assertions create one of each; replay, wrong audience, expired, unknown key and bad signature refused; key rotation picked up; cycle refused; disabled ancestor refuses; staff create, update, queue set, revoke and restore; contact-parent session; parent administrator sees child statistics and not another tenant; setup form without a code only from loopback, with the logged code elsewhere, once, and one winner among 5 concurrent submissions. |
 | Acceptance traceability | Each Scope item maps to a test above. |
 | Responsive delivery | The setup form, contact button and child picker reuse existing components. |

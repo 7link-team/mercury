@@ -2,7 +2,6 @@ package support
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"os"
 	"testing"
@@ -61,16 +60,11 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyKey := rand.Text()
 	for index, id := range []guid.ID{first, second} {
-		var objectKey any
-		if index == 0 {
-			objectKey = legacyKey
-		}
 		_, err := db.ExecContext(ctx, `INSERT INTO conversation_attachments
-			(object_id, legacy_object_key, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
-			VALUES (?, ?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
-                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, objectKey, tenantID, first, index)
+			(object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest, created_at)
+			VALUES (?, ?, ?, 'pending', 'file', 'application/octet-stream', 1, UNHEX(REPEAT('00', 32)),
+                TIMESTAMPADD(DAY, ?, '1971-01-01 00:00:00'))`, id, tenantID, first, index)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +93,7 @@ func TestAttachmentCleanupMySQL(t *testing.T) {
 	if found, err := service.cleanAttachment(ctx); !found || err != nil {
 		t.Fatalf("wanted cleanup to retry the first object, got %v, %v", found, err)
 	}
-	if len(objects.deleted) != 2 || objects.deleted[0] != second.String() || objects.deleted[1] != legacyKey {
+	if len(objects.deleted) != 2 || objects.deleted[0] != second.String() || objects.deleted[1] != first.String() {
 		t.Fatalf("unexpected deletion order: %v", objects.deleted)
 	}
 	var remaining int

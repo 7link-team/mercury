@@ -175,21 +175,20 @@ func (s *Service) attachment(ctx context.Context, caller actor, id guid.ID, sequ
 	}
 	var meta Attachment
 	var objectID guid.ID
-	var legacyKey sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT a.object_id, a.legacy_object_key, a.file_name, a.kind, a.media_type, a.size_bytes
+	err := s.db.QueryRowContext(ctx, `SELECT a.object_id, a.file_name, a.kind, a.media_type, a.size_bytes
         FROM conversation_attachments a
         JOIN conversations c ON c.tenant_id = a.tenant_id AND c.id = a.conversation_id
         WHERE a.tenant_id = ? AND a.conversation_id = ? AND a.message_seq = ?
         AND ((? = 'guest' AND c.requester_id = ?) OR (? = 'agent' AND c.agent_id = ?))`,
 		caller.tenantID, id, sequence, caller.role, caller.id, caller.role, caller.id).
-		Scan(&objectID, &legacyKey, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
+		Scan(&objectID, &meta.Name, &meta.Kind, &meta.MediaType, &meta.Size)
 	if errors.Is(err, sql.ErrNoRows) {
-		objectID, legacyKey, meta, err = s.archivedAttachment(ctx, caller, id, sequence)
+		objectID, meta, err = s.archivedAttachment(ctx, caller, id, sequence)
 	}
 	if err != nil {
 		return Attachment{}, nil, lookupError(err)
 	}
-	body, err := s.attachments.Open(ctx, attachmentObjectKey(objectID, legacyKey), meta.Size)
+	body, err := s.attachments.Open(ctx, objectID.String(), meta.Size)
 	if err != nil {
 		return Attachment{}, nil, errors.Join(ErrAttachmentsUnavailable, err)
 	}
@@ -226,17 +225,16 @@ func (s *Service) cleanAttachment(ctx context.Context) (bool, error) {
 	}
 	defer tx.Rollback()
 	var id guid.ID
-	var legacyKey sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT object_id, legacy_object_key FROM conversation_attachments
+	err = tx.QueryRowContext(ctx, `SELECT object_id FROM conversation_attachments
         WHERE message_seq IS NULL AND created_at < CURRENT_TIMESTAMP(6) - INTERVAL 1 HOUR
-        ORDER BY created_at, object_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id, &legacyKey)
+        ORDER BY created_at, object_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if err := s.attachments.Delete(ctx, attachmentObjectKey(id, legacyKey)); err != nil {
+	if err := s.attachments.Delete(ctx, id.String()); err != nil {
 		return true, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM conversation_attachments WHERE object_id = ?", id); err != nil {
@@ -247,36 +245,27 @@ func (s *Service) cleanAttachment(ctx context.Context) (bool, error) {
 
 // archivedAttachment finds an attachment of an archived conversation, with the
 // same access rule as the live lookup.
-func (s *Service) archivedAttachment(ctx context.Context, caller actor, id guid.ID, sequence int64) (guid.ID, sql.NullString, Attachment, error) {
+func (s *Service) archivedAttachment(ctx context.Context, caller actor, id guid.ID, sequence int64) (guid.ID, Attachment, error) {
 	var allowed bool
 	err := s.db.QueryRowContext(ctx, `SELECT (? = 'guest' AND requester_id = ?) OR (? = 'agent' AND agent_id <=> ?)
 		FROM conversations WHERE tenant_id = ? AND id = ? AND closed_at IS NOT NULL`,
 		caller.role, caller.id, caller.role, caller.id, caller.tenantID, id).Scan(&allowed)
 	if err != nil {
-		return 0, sql.NullString{}, Attachment{}, err
+		return 0, Attachment{}, err
 	}
 	if !allowed {
-		return 0, sql.NullString{}, Attachment{}, sql.ErrNoRows
+		return 0, Attachment{}, sql.ErrNoRows
 	}
 	object, err := s.archived(ctx, caller.tenantID, id)
 	if err != nil {
-		return 0, sql.NullString{}, Attachment{}, err
+		return 0, Attachment{}, err
 	}
 	if object != nil {
 		for _, item := range object.Attachments {
 			if item.MessageSeq == sequence {
-				return item.ObjectID, sql.NullString{String: item.LegacyKey, Valid: item.LegacyKey != ""},
-					Attachment{Name: item.FileName, Kind: item.Kind, MediaType: item.MediaType, Size: item.Size}, nil
+				return item.ObjectID, Attachment{Name: item.FileName, Kind: item.Kind, MediaType: item.MediaType, Size: item.Size}, nil
 			}
 		}
 	}
-	return 0, sql.NullString{}, Attachment{}, sql.ErrNoRows
-}
-
-// attachmentObjectKey resolves the original storage name for migrated objects.
-func attachmentObjectKey(id guid.ID, legacyKey sql.NullString) string {
-	if legacyKey.Valid {
-		return legacyKey.String
-	}
-	return id.String()
+	return 0, Attachment{}, sql.ErrNoRows
 }

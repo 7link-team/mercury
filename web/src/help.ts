@@ -195,17 +195,10 @@ function block(item: Block, ui: HelpContent["ui"]): Node {
   }
 }
 
-/** Links from earlier versions of the single-page help center keep working. */
-const aliases: Record<string, string> = {
-  overview: "introduction", architecture: "how-it-works", b2b2c: "orgs-queues-context", "b2b2c-revoke": "revoke", "b2b2c-destinations": "who-talks", "b2b2c-queues": "queue-routing", "b2b2c-context": "item-context", "queue-experience": "visitor",
-  administration: "workbench", clients: "web-sdk",
-};
-
 interface Located { article: Chapter; group: Group; section?: string }
 
-/** Finds the article for an id: an article, one of its sections, or an old chapter id. */
-function locate(help: HelpContent, raw: string): Located {
-  const id = aliases[raw] ?? raw;
+/** Finds the article for an id: an article or one of its sections. */
+function locate(help: HelpContent, id: string): Located {
   for (const group of help.groups) {
     for (const article of group.articles) {
       if (article.id === id) return { article, group };

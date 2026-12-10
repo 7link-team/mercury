@@ -643,16 +643,14 @@ async function openAgent(token: string) {
   // support, and an integrating platform opens the workbench for its staff or
   // the chat for its customers. The code works once, within a minute, so a
   // link cannot be reused or passed on to put someone in another person's chat.
-  // Session tokens in the fragment (#requester=, #staff=) are no longer accepted.
   const fragment = new URLSearchParams(location.hash.slice(1));
   const code = fragment.get("handoff");
-  if (code || fragment.has("requester") || fragment.has("staff")) {
+  if (code) {
     history.replaceState(null, "", location.pathname + location.search);
     // A window opened from a signed-in tab starts with a copy of its storage;
     // it belongs to the person the code names, never to the opener.
     saveSession();
     void (async () => {
-      if (!code) throw new Error(labelFor("handoffExpired"));
       const session = await new SupportClient().redeemHandoff(code).catch((cause) => {
         throw cause instanceof APIError && cause.status === 401 ? new Error(labelFor("handoffExpired")) : cause;
       });

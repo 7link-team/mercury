@@ -255,7 +255,6 @@ const content: HelpContent = {
                   [[c("IM_REALTIME_*")], "见控制台", "按用户和地址的 WebSocket 限制，运行时"],
                   [[c("IM_METRICS_ADDR")], "关闭", "内网地址上的 Prometheus 监听"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " 和 ", c("/openapi.json")]],
-                  [[c("IM_REQUESTER_CONFIG")], "无", ["旧的按租户密钥；见 ", a("旧的租户密钥", "#legacy-secrets")]],
                 ] },
               ],
             },
@@ -298,7 +297,7 @@ const content: HelpContent = {
                   "回滚时，请先恢复备份，再启动旧版本。",
                 ] },
                 { type: "code", sample: s.migrate },
-                { type: "note", tone: "warning", text: ["从本版本起，数据保留默认开启：已关闭的会话在 24 个月后删除，访客 IP 地址在 90 天后清除。如需全部保留，请在升级前设置 ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), "。"] },
+                { type: "note", tone: "warning", text: ["数据保留默认开启：已关闭的会话在 24 个月后删除，访客 IP 地址在 90 天后清除。如需全部保留，请设置 ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), "。"] },
               ],
             },
           ],
@@ -579,7 +578,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: ["会话响应中带有 ", c("handoff.code"), "。用 ", c("#handoff=<code>"), " 打开客服页面：该码只能使用一次，且须在一分钟内使用，页面会用它换取自己的会话。员工用同样的方式打开工作台，管理员则打开 ", c("/console.html#handoff=<code>"), "。"] },
                 { type: "code", sample: s.frontendOpen },
-                { type: "note", tone: "warning", text: ["不再接受带会话令牌的链接（", c("#requester="), "、", c("#staff="), "）。链接中的令牌可能被从浏览器历史中再次使用，或被发给他人，使其进入错误的会话。"] },
+                { type: "note", tone: "warning", text: "不要把会话令牌放进链接。链接中的令牌可能被从浏览器历史中再次使用，或被发给他人，使其进入错误的会话。" },
               ],
             },
             {
@@ -686,21 +685,6 @@ const content: HelpContent = {
                 { type: "p", text: ["设置 ", c("IM_AGORA_APP_ID"), " 和 ", c("IM_AGORA_APP_CERTIFICATE"), " 即可为所有组织启用语音。需要多个服务商或版本时，改为设置 ", c("IM_RTC_CONFIG"), "，所有副本使用同一份文件。"] },
                 { type: "code", sample: s.rtcConfig },
                 { type: "p", text: "来电最多振铃 45 秒，通话最长可持续两小时，加入凭证最长有效两分钟。" },
-              ],
-            },
-          ],
-        },
-        {
-          id: "legacy-secrets",
-          title: "旧的租户密钥",
-          sections: [
-            {
-              id: "spring-legacy",
-              title: "兼容性",
-              blocks: [
-                { type: "p", text: ["使用 ", c("IM_REQUESTER_CONFIG"), " 和 ", c("POST /v1/tenants/{slug}/requester-sessions"), " 的部署继续可用，两种方式可以服务同一个组织。新的接入请使用断言：没有逐个店铺的密钥、文件或重启。"] },
-                { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
-                { type: "code", sample: s.sessionRequest, caption: "POST /v1/tenants/{slug}/requester-sessions" },
               ],
             },
           ],

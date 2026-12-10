@@ -9,7 +9,7 @@
 - [账号与登录](#账号与登录)
 - [队列与派单](#队列与派单)
 - [会话](#会话)
-- [租户密钥接入（旧方式）](#租户密钥接入旧方式)
+- [已登录请求方](#已登录请求方)
 - [访客信息](#访客信息)
 - [实时连接管控](#实时连接管控)
 - [运营控制台](#运营控制台)
@@ -30,7 +30,7 @@
 |---|---|
 | 平台接入 | 员工从平台跳转 `/#handoff=<交接码>` 打开工作台（管理员打开 `/console.html#handoff=<交接码>`）。交接码只能用一次，一分钟内有效。不需要 IM 密码。见 [zero-config.zh-CN.md](zero-config.zh-CN.md)。 |
 | 独立部署的第一位管理员 | 打开 `/console.html`，填写服务日志里打印的初始化码。 |
-| 命令行（旧方式） | 设置 `IM_BOOTSTRAP_PASSWORD`（至少 12 字节），执行 `7link-im bootstrap-admin <slug> "<名称>" <登录名>`。每个租户一次。 |
+| 命令行 | 设置 `IM_BOOTSTRAP_PASSWORD`（至少 12 字节），执行 `7link-im bootstrap-admin <slug> "<名称>" <登录名>`。每个租户一次。 |
 | 员工密码登录 | `POST /v1/staff/login`，提交 `tenant`、`login`、`password`。 |
 
 - 管理员签发 24 小时一次性邀请（`POST /v1/staff/invitations`），受邀人用 `POST /v1/staff/invitations/accept` 设置密码。
@@ -68,37 +68,25 @@
 - WebSocket 客户端用会话令牌连接 `/connection/websocket`。Redis 事件只提示客户端刷新，消息正文始终从有权限校验的 HTTP 历史接口读取。
 - 结束会话会保留历史。
 
-## 租户密钥接入（旧方式）
+## 已登录请求方
 
-推荐使用[平台接入](zero-config.zh-CN.md)。旧方式需要为每个租户在文件里登记一项。
+平台后端用断言为客户和商家成员签发会话；声明说明见 [zero-config.zh-CN.md](zero-config.zh-CN.md)。
 
-1. 把 `IM_REQUESTER_CONFIG` 设为一个 JSON 文件，记录每个租户 slug 对应的随机密钥（至少 32 个字符）。所有副本挂载同一个文件。
-2. 集成后端验证用户后，以该密钥作为 Bearer 凭证调用 `POST /v1/tenants/{slug}/requester-sessions`：
-   - 客户：`{"kind":"customer","subject":"account-14"}`
-   - 商家成员（先确认其有权代表该店铺）：`{"kind":"merchant","subject":"member-23","shop":"shop-7"}`
-3. 把 1 小时有效的会话交给客户端，密钥只留在后端。
+1. 把平台公钥发布为 JWKS 文档，并把 `IM_PLATFORM_JWKS_URL` 设为它的 HTTPS 地址。
+2. 集成后端验证用户后，签署 `act: requester` 断言并提交到 `POST /v1/platform/sessions`：
+   - 客户：`{"act":"requester","tenant":{"id":"shop-7","type":"merchant"},"sub":"account-14","kind":"customer"}`
+   - 商家成员咨询平台（先确认其有权代表该店铺）：`{"act":"requester","tenant":{"id":"platform","type":"platform"},"sub":"member-23","kind":"merchant","org":"shop-7"}`
+3. 响应包含 1 小时有效的会话令牌和一次性 `handoff` 交接码。用 `#handoff=<交接码>` 打开客服页面，或把令牌交给 SDK；私钥只留在后端。
 
-| 选项 | 作用 |
+| 声明 | 作用 |
 |---|---|
-| `queue_id` | 把会话绑定到该租户的队列。创建会话时传别的队列返回 403。`GET /v1/session` 会返回它，Web demo 只显示该队列。 |
-| `display_name`（≤ 160） | 展示给坐席。之后不传时保留已存名称。 |
+| `queue` | 把会话绑定到该名称的队列，不存在时自动创建。创建会话时传别的队列返回 403。`GET /v1/session` 会返回它，Web demo 只显示该队列。 |
+| `name`（≤ 160） | 展示给坐席。之后的断言不传时保留已存名称。 |
 | `attributes`（≤ 12） | 坐席看到的已核实信息（名称 ≤ 32、值 ≤ 200 字符）。 |
-| `"require_routed_requesters": true` | 关闭该租户的访客会话，并要求必须传 `queue_id`。 |
-| `merchant_tenants` | 商家租户的坐席可以点“联系平台客服”（每个商家租户只能关联一个平台租户；要求路由的平台租户必须配 `queue_id`）。 |
 
-~~~json
-{
-  "platform": {
-    "secret": "至少 32 个字符的随机密钥",
-    "require_routed_requesters": true,
-    "merchant_tenants": { "shop-7": { "shop": "shop-7", "queue_id": "<商家咨询队列 ID>" } }
-  }
-}
-~~~
-
-- 撤销：`POST /v1/tenants/{slug}/requester-sessions/revoke`，传 `kind`、`subject`，商家还要传 `shop`。可重复调用，该身份的所有令牌立即失效。
-- 坐席在 `GET /v1/conversations/page` 里看到请求方类型、店铺和名称；访客显示为 `guest`。
-- `GET /v1/capabilities` 对已关联租户的坐席返回 `platform_support`；`POST /v1/platform-support/sessions` 签发 1 小时的平台会话。
+- 撤销：向 `POST /v1/platform/revocations` 提交断言，带 `act: revoke`、`target: requester`、`sub` 和 `org`。该身份的所有令牌立即失效。
+- 坐席在 `GET /v1/conversations/page` 里看到请求方类型、所属组织和名称；访客显示为 `guest`。
+- **联系平台客服：**上级组织由平台断言（`tenant.parent`）设定的组织，其员工在工作台看到 **联系{上级名称}**。`GET /v1/capabilities` 对他们返回 `platform_support`；`POST /v1/platform-support/sessions` 以上级组织的商家请求方身份签发 1 小时会话，店铺为下级组织的 ID，不绑定队列。
 - 客户端：Web、H5、桌面 demo 选“使用客户会话令牌”；Android、iOS 填“客户会话令牌”。嵌入式客户端用 `new SupportClient(session.token, mercuryOrigin)`；Android 和 Swift 把会话传给 `authenticated`，或调用 `resumeRequester`。
 - 端到端测试：`npm --prefix desktop run test:e2e`，需设置 `IM_TEST_BINARY`、`IM_TEST_MYSQL_DSN`、`IM_TEST_REDIS_URL` 和 `IM_TEST_BROWSER`（Chrome 或 Edge）；加上 `IM_TEST_S3_*` 会同时验证图片预览。
 

@@ -31,25 +31,23 @@ var (
 )
 
 type Service struct {
-	guestQuotas       *GuestQuotas
-	operatorClaimed   atomic.Bool
-	push              map[string]PushProvider
-	mailboxes         map[string]Mailbox
-	db                *sql.DB
-	realtimeEnabled   bool
-	rtc               *rtc.Registry
-	attachments       AttachmentStore
-	clientAddresses   ClientAddresses
-	requesterPolicies map[string]requesterPolicy
-	platformLinks     map[string]platformLink
-	platform          PlatformVerifier
-	geo               GeoLocator
-	visitorIPOff      atomic.Bool
-	queue             queueState
-	archive           archiveState
-	console           consoleState
-	status            RealtimeStatus
-	ids               interface{ Next() (int64, error) }
+	guestQuotas     *GuestQuotas
+	operatorClaimed atomic.Bool
+	push            map[string]PushProvider
+	mailboxes       map[string]Mailbox
+	db              *sql.DB
+	realtimeEnabled bool
+	rtc             *rtc.Registry
+	attachments     AttachmentStore
+	clientAddresses ClientAddresses
+	platform        PlatformVerifier
+	geo             GeoLocator
+	visitorIPOff    atomic.Bool
+	queue           queueState
+	archive         archiveState
+	console         consoleState
+	status          RealtimeStatus
+	ids             interface{ Next() (int64, error) }
 }
 
 func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
@@ -137,9 +135,6 @@ func (s *Service) Provision(ctx context.Context, slug, name string) (Session, er
 func (s *Service) OpenGuest(ctx context.Context, slug string) (Session, error) {
 	if !slugPattern.MatchString(slug) {
 		return Session{}, ErrInvalid
-	}
-	if s.requesterPolicies[slug].requireQueue {
-		return Session{}, ErrForbidden
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -275,9 +270,5 @@ func (s *Service) resolveActorID(ctx context.Context, tenant guid.ID, key string
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT new_id FROM actor_legacy_keys WHERE tenant_id = ? AND legacy_id = ?`, tenant, key).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }

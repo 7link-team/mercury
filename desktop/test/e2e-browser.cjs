@@ -6,10 +6,9 @@
 // is set, image attachment previews.
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
-const { randomBytes, randomUUID } = require("node:crypto");
-const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
-const { tmpdir } = require("node:os");
-const { join, resolve } = require("node:path");
+const { generateKeyPairSync, randomBytes, randomUUID, sign } = require("node:crypto");
+const { createServer: createHTTPServer } = require("node:http");
+const { resolve } = require("node:path");
 const { createInterface } = require("node:readline");
 const { deflateSync } = require("node:zlib");
 const { test } = require("node:test");
@@ -39,19 +38,33 @@ function png(width, height) {
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
 }
 
+// startPlatform stands in for the integrating backend: it signs assertions with
+// an Ed25519 key and serves the public half as JWKS on a loopback address.
+async function startPlatform() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const jwks = JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig" }] });
+  const server = createHTTPServer((_, response) => { response.setHeader("content-type", "application/json"); response.end(jwks); });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return {
+    url: "http://127.0.0.1:" + server.address().port + "/jwks.json",
+    close: () => server.close(),
+    sign(claims) {
+      const now = Math.floor(Date.now() / 1000);
+      const input = encode({ alg: "EdDSA", typ: "JWT", kid: "k1" }) + "." +
+        encode({ aud: "7link-im", iat: now, exp: now + 60, jti: randomUUID(), ...claims });
+      return input + "." + sign(null, Buffer.from(input), privateKey).toString("base64url");
+    },
+  };
+}
+
 test("marketplace roles chat across platform and merchant tenants", { timeout: 120000 }, async (t) => {
   const { IM_TEST_BINARY: binary, IM_TEST_MYSQL_DSN: dsn, IM_TEST_REDIS_URL: redis, IM_TEST_BROWSER: executablePath } = process.env;
   assert.ok(binary && dsn && redis && executablePath, "Set IM_TEST_BINARY, IM_TEST_MYSQL_DSN, IM_TEST_REDIS_URL and IM_TEST_BROWSER");
   const id = randomUUID().slice(0, 8);
   const platform = "e2e-platform-" + id, shop = "e2e-shop-" + id;
-  const keys = { [platform]: randomBytes(32).toString("base64url"), [shop]: randomBytes(32).toString("base64url") };
-  const work = mkdtempSync(join(tmpdir(), "im-browser-e2e-"));
-  t.after(() => rmSync(work, { recursive: true, force: true }));
-  const requesterConfig = join(work, "requesters.json");
-  writeFileSync(requesterConfig, JSON.stringify({
-    [platform]: { secret: keys[platform], merchant_tenants: { [shop]: { shop: "shop-" + id } } },
-    [shop]: keys[shop],
-  }));
+  const signer = await startPlatform();
+  t.after(() => signer.close());
   const attachments = !!process.env.IM_TEST_S3_ENDPOINT;
   const s3 = attachments ? {
     IM_S3_ENDPOINT: process.env.IM_TEST_S3_ENDPOINT, IM_S3_BUCKET: process.env.IM_TEST_S3_BUCKET,
@@ -60,7 +73,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   } : {};
   const env = {
     ...process.env, ...s3, IM_MYSQL_DSN: dsn, IM_REDIS_URL: redis, IM_REDIS_PREFIX: platform,
-    IM_HTTP_ADDR: "127.0.0.1:0", IM_REQUESTER_CONFIG: requesterConfig, IM_BOOTSTRAP_PASSWORD: password,
+    IM_HTTP_ADDR: "127.0.0.1:0", IM_PLATFORM_JWKS_URL: signer.url, IM_BOOTSTRAP_PASSWORD: password,
     IM_OPERATOR_TENANT: platform, IM_SETTINGS_KEY: randomBytes(32).toString("base64"),
   };
   execFileSync(binary, ["bootstrap-admin", platform, "E2E Platform", "owner"], { env, windowsHide: true, stdio: "ignore" });
@@ -89,13 +102,18 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const browser = await chromium.launch({ executablePath, headless: true });
   t.after(() => browser.close());
 
-  const requesterSession = async (tenant, identity) => {
-    const response = await fetch(backend + "/v1/tenants/" + tenant + "/requester-sessions", {
-      method: "POST", headers: { authorization: "Bearer " + keys[tenant], "content-type": "application/json" }, body: JSON.stringify(identity),
+  // The platform places the shop under itself on the first assertion naming it.
+  const organizations = { [platform]: { id: platform }, [shop]: { id: shop, parent: { id: platform } } };
+  const requesterSession = async (tenant, claims) => {
+    const assertion = signer.sign({ act: "requester", tenant: organizations[tenant], ...claims });
+    const response = await fetch(backend + "/v1/platform/sessions", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ assertion }),
     });
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json()).token;
   };
+  // Shop customers sign in first, so the shop is under the platform before its agent signs in.
+  const shopperToken = await requesterSession(shop, { sub: "account-14", name: "Ana Lim" });
   const open = async (viewport = { width: 1100, height: 800 }, query = "") => {
     const context = await browser.newContext({ viewport });
     const page = await context.newPage();
@@ -144,7 +162,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   assert.equal(await platformAgent.locator("#platform-contact").isHidden(), true, "platform agents cannot contact themselves");
 
   // A. Customer -> platform agent.
-  const customer = await requester(await requesterSession(platform, { kind: "customer", subject: "account-14", display_name: "Ana Lim", attributes: { Membership: "Gold" } }),
+  const customer = await requester(await requesterSession(platform, { sub: "account-14", name: "Ana Lim", attributes: { Membership: "Gold" } }),
     { width: 390, height: 844 }, "?item_type=product&item_id=sku-77&item_title=Rain%20Jacket&item_price=RM%20199");
   await customer.locator("#tenant-name").getByText("E2E Platform").waitFor();
   await ask(customer, "Refund for order 1024", "Where is my refund?");
@@ -174,34 +192,39 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   await online(merchant);
   assert.equal(new URL(merchant.url()).hash, "", "the session token must leave the address bar");
   await ask(merchant, "Commission rate question", "What is this month's commission?");
-  await answer(platformAgent, "Commission rate question", new RegExp("商家 · shop-" + id + " · E2E Fashion Shop · owner"), "It stays at 5%.");
+  await answer(platformAgent, "Commission rate question", new RegExp("商家 · " + shop + " · E2E Fashion Shop · owner"), "It stays at 5%.");
   await merchant.locator("#messages").getByText("It stays at 5%.").waitFor();
   assert.equal(await shopAgent.locator("#staff-login").isHidden(), true, "the merchant workbench stays signed in");
   assert.equal(await shopAgent.locator("#rooms").getByText("Commission rate question").count(), 0, "platform conversations stay in the platform tenant");
 
   // C. Customer -> merchant agent.
-  const shopper = await requester(await requesterSession(shop, { kind: "customer", subject: "account-14", display_name: "Ana Lim" }));
+  const shopper = await requester(shopperToken);
   await ask(shopper, "Size exchange", "Can I swap to size M?");
   await answer(shopAgent, "Size exchange", /用户 · Ana Lim/, "Yes, we will send size M.");
   await shopper.locator("#messages").getByText("Yes, we will send size M.").waitFor();
   assert.equal(await platformAgent.locator("#rooms").getByText("Size exchange").count(), 0, "merchant conversations stay in the merchant tenant");
 
   // Guests are labelled, and queue-bound sessions only offer their queue.
+  const owner = await (await fetch(backend + "/v1/staff/login", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenant: platform, login: "owner", password }),
+  })).json();
+  // With a platform, anonymous chat is open only where an administrator opened it.
+  const opened = await fetch(backend + "/v1/console/guest-access", {
+    method: "PUT", headers: { authorization: "Bearer " + owner.token, "content-type": "application/json" }, body: JSON.stringify({ open: true }),
+  });
+  assert.equal(opened.status, 200);
   const guest = await open(undefined, "?tenant=" + platform);
   assert.equal(await guest.locator("#tenant").inputValue(), platform, "?tenant= pre-fills the guest form");
   await guest.locator("#guest button").click();
   await online(guest);
   await ask(guest, "Anonymous question", "Hello?");
   await platformAgent.locator("#rooms button").filter({ hasText: "Anonymous question" }).getByText("访客").waitFor();
-  const owner = await (await fetch(backend + "/v1/staff/login", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tenant: platform, login: "owner", password }),
-  })).json();
   const created = await fetch(backend + "/v1/queues", {
     method: "POST", headers: { authorization: "Bearer " + owner.token, "content-type": "application/json" }, body: JSON.stringify({ name: "Merchant inquiries" }),
   });
   assert.equal(created.status, 200);
   const merchantQueue = await created.json();
-  const bound = await requester(await requesterSession(platform, { kind: "merchant", subject: "member-23", shop: "shop-" + id, queue_id: merchantQueue.id }));
+  const bound = await requester(await requesterSession(platform, { sub: "member-23", org: "shop-" + id, queue: merchantQueue.name }));
   await bound.locator("#queue-option").waitFor();
   assert.deepEqual(await bound.locator("#create-queue option").allInnerTexts(), ["Merchant inquiries"], "a queue-bound session offers only its queue");
 

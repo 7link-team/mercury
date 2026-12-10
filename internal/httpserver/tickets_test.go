@@ -295,7 +295,7 @@ func TestTicketsMySQL(t *testing.T) {
 	effectiveOpening := tomorrow.AddDate(0, 0, 1)
 	request("PUT", namedPolicy, owner.Token, `{"resolution_minutes":30}`, 200, &policy)
 	if policy.BusinessHours == nil || policy.BusinessHours.TimeZone != "UTC" {
-		t.Fatalf("legacy update cleared calendar: %+v", policy.BusinessHours)
+		t.Fatalf("an update without business hours cleared the calendar: %+v", policy.BusinessHours)
 	}
 	request("POST", "/v1/conversations", guest.Token,
 		`{"request_key":"schedule","subject":"Schedule test","queue_id":"`+queue.ID.String()+`"}`, 200, &room)
@@ -336,7 +336,7 @@ func TestTicketsMySQL(t *testing.T) {
 	}
 	request("PUT", namedPolicy, owner.Token, `{"resolution_minutes":30}`, 200, &policy)
 	if !policy.EscalateOverdue {
-		t.Fatal("legacy policy update cleared automation")
+		t.Fatal("an update without escalate_overdue cleared automation")
 	}
 
 	otherDB, err := storage.Open(dsn)

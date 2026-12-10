@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createConnection } from "node:net";
 import { join } from "node:path";
@@ -179,19 +180,42 @@ async function http(node, path, { method = "GET", session, body, status } = {}) 
   return reply.json();
 }
 
-async function testRequesterRevocation(left, right, integration, shopIdentity) {
-  const path = "/v1/tenants/" + slug + "/requester-sessions";
-  const issue = (node, body) => http(node, path, { method: "POST", session: integration, body });
-  const first = await issue(left, shopIdentity);
-  const second = await issue(right, shopIdentity);
-  const otherShop = await issue(right, { ...shopIdentity, shop: "other-shop" });
+// startPlatform stands in for the integrating backend: it signs assertions with
+// an Ed25519 key and serves the public half as JWKS on a loopback address.
+async function startPlatform() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const jwks = JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig" }] });
+  const server = createServer((_, response) => { response.setHeader("Content-Type", "application/json"); response.end(jwks); });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return {
+    url: "http://127.0.0.1:" + server.address().port + "/jwks.json",
+    close: () => server.close(),
+    sign(claims) {
+      const now = Math.floor(Date.now() / 1000);
+      const input = encode({ alg: "EdDSA", typ: "JWT", kid: "k1" }) + "." +
+        encode({ aud: "7link-im", iat: now, exp: now + 60, jti: randomUUID(), ...claims });
+      return input + "." + sign(null, Buffer.from(input), privateKey).toString("base64url");
+    },
+  };
+}
+
+async function testRequesterRevocation(left, right, platform, claims) {
+  const issue = (node, extra) => http(node, "/v1/platform/sessions", {
+    method: "POST", body: { assertion: platform.sign({ act: "requester", tenant: { id: slug }, ...claims, ...extra }) },
+  });
+  const first = await issue(left);
+  const second = await issue(right);
+  const otherShop = await issue(right, { org: "other-shop" });
   assert.equal(first.actor_id, second.actor_id);
   const [firstSocket, secondSocket, otherSocket] = await Promise.all([
     connect(right, first), connect(right, second), connect(right, otherShop),
   ]);
   const disconnected = Promise.all([firstSocket, secondSocket].map((socket) =>
     once(socket, "disconnected", { signal: AbortSignal.timeout(45000) })));
-  await http(left, path + "/revoke", { method: "POST", session: integration, body: shopIdentity });
+  await http(left, "/v1/platform/revocations", {
+    method: "POST", body: { assertion: platform.sign({ act: "revoke", target: "requester", tenant: { id: slug }, ...claims }) },
+  });
   await Promise.all([
     http(right, "/v1/session", { session: first, status: 401 }),
     http(right, "/v1/session", { session: second, status: 401 }),
@@ -348,16 +372,19 @@ async function messageLoad(left, right) {
   console.log(`PASS: ${rooms.reduce((sum, { notices }) => sum + notices.count, 0)} sync publications across ${roomCount} WebSocket sessions, ${deliverySeconds.toFixed(1)}s after final write`);
 }
 
-const requesterConfig = mkdtempSync(join(tmpdir(), "im-requester-"));
-const requesterIntegration = { token: randomUUID() + randomUUID() };
+const platform = await startPlatform();
 try {
-  env.IM_REQUESTER_CONFIG = join(requesterConfig, "requester.json");
-  writeFileSync(env.IM_REQUESTER_CONFIG, JSON.stringify({ [slug]: requesterIntegration.token }), { mode: 0o600 });
+  env.IM_PLATFORM_JWKS_URL = platform.url;
   if (redisServer) await startRedis();
   execFileSync(exe, ["migrate"], { env, windowsHide: true });
   const agent = provision(slug);
   const unrelated = provision("other-" + randomUUID());
   const left = await startNode(), right = await startNode();
+  // With a platform, anonymous chat is open only where an administrator opened it.
+  const admin = await http(left, "/v1/platform/sessions", {
+    method: "POST", body: { assertion: platform.sign({ act: "staff", tenant: { id: slug }, sub: "cluster-admin", role: "admin" }) },
+  });
+  await http(left, "/v1/console/guest-access", { method: "PUT", session: admin, body: { open: true } });
   const guest = await http(left, "/v1/tenants/" + slug + "/guest-sessions", { method: "POST" });
   const agentSocket = await connect(right, agent);
   const guestSocket = await connect(left, guest);
@@ -457,8 +484,7 @@ try {
       await http(otherReplica, "/v1/session/logout", { method: "POST", session: guest });
       await revoked;
     })(),
-    testRequesterRevocation(otherReplica, replacement, requesterIntegration,
-      { kind: "merchant", subject: "merchant-member", shop: "revoked-shop" }),
+    testRequesterRevocation(otherReplica, replacement, platform, { sub: "merchant-member", org: "revoked-shop" }),
   ]);
   console.log("PASS: two IM nodes, Redis delivery, tenant isolation, reconnect catch-up and cross-node logout");
   if (process.env.IM_TEST_CLUSTER_LOAD === "1") {
@@ -468,6 +494,5 @@ try {
   for (const client of sockets) client.disconnect();
   for (const child of processes) child.kill();
   await stopRedis();
-  rmSync(env.IM_REQUESTER_CONFIG, { force: true });
-  rmdirSync(requesterConfig);
+  platform.close();
 }

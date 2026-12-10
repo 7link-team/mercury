@@ -106,7 +106,6 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 | `IM_METRICS_ADDR` | 关闭 | Prometheus 采集端口 |
 | `IM_API_DOCS` | `on` | `/docs` 和 `/openapi.json` |
 | `IM_MAIL_CONFIG`、`IM_PUSH_CONFIG`、`IM_RTC_CONFIG` | 无 | 邮箱、移动推送、按租户的 RTC |
-| `IM_REQUESTER_CONFIG` | 无 | 旧的按租户密钥接入（[功能参考](docs/features.zh-CN.md#租户密钥接入旧方式)） |
 
 ## 部署
 
@@ -124,7 +123,7 @@ docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz
 ~~~
 
-**从永久保留数据的旧版本升级时注意：**现在超过 24 个月的已关闭会话会被删除，且无法恢复。如需全部保留，请在升级前设置 `IM_ARCHIVE_RETENTION_MONTHS=0`。
+**数据保留默认开启：**超过 24 个月的已关闭会话会被删除，且无法恢复。如需全部保留，请设置 `IM_ARCHIVE_RETENTION_MONTHS=0`。
 
 生产检查清单、RDS TLS、监控、升级、测试和备份演练：[docs/deployment.zh-CN.md](docs/deployment.zh-CN.md)。
 

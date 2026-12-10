@@ -83,35 +83,35 @@ The integration workflow documented in the guide:
    - Customer asking a shop: the shop's support tenant.
    - Customer or merchant asking the platform: the platform tenant.
    - For a merchant member, the platform also checks the member's right to represent the shop.
-2. The backend calls `POST /v1/tenants/{slug}/requester-sessions` with the tenant secret. The body carries `kind`, `subject`, `shop`, `display_name`, an optional `queue_id` and up to 12 `attributes`. The response is a session with `token` and `expires_at` (1 hour).
-3. The backend returns the token to the browser or app, never the secret. The client hands the token to the Web, Android or iOS SDK. To open the support page instead, the backend exchanges the token for a one-time code with `POST /v1/session/handoffs` and the client opens the page with `#handoff=<code>`; the code works once, within one minute. `#requester=<token>` links are no longer accepted.
-4. On sign-out or account suspension, the backend calls `POST /v1/tenants/{slug}/requester-sessions/revoke` with the same identity, which disconnects the realtime connections.
-5. Before the hour ends, the client asks the backend for a new session. The identity, and therefore the conversation history, is the same for the same tenant, kind, subject and shop.
+2. The backend signs an assertion with its private key (`act: requester`, `tenant`, `sub`, `kind`, `name`, `org`, an optional `queue` name and up to 12 `attributes`) and posts it to `POST /v1/platform/sessions`. IM verifies it with the public keys at `IM_PLATFORM_JWKS_URL`. The response carries `token`, `expires_at` (1 hour) and a one-time `handoff` code.
+3. To open the support page, the client opens it with `#handoff=<code>`; the code works once, within one minute. An app receives the token instead and hands it to the Web, Android or iOS SDK. The private key never leaves the backend.
+4. On sign-out or account suspension, the backend posts a `revoke` assertion (`target: requester`, the same `sub` and `org`) to `POST /v1/platform/revocations`, which disconnects the realtime connections.
+5. Before the hour ends, the client asks the backend for a new session. The identity, and therefore the conversation history, is the same for the same organization, subject and `org`.
 
 Errors and how the guide handles them:
 
 | Status | Meaning | Guide handling |
 |---|---|---|
-| 400 | Invalid body (field lengths, kind, too many attributes) | Fix the request; do not retry |
-| 401 | Wrong secret | Alert; check secret rotation |
-| 404 | Unknown tenant slug | Fix configuration |
+| 400 | Invalid claims (field lengths, kind, too many attributes, a parent cycle) | Fix the request; do not retry |
+| 401 | Bad signature, audience, expiry or a replayed `jti` | Alert; check key rotation and the clock |
+| 403 | Disabled organization | Do not retry |
 | 429 | Rate limited | Retry with backoff |
 | 5xx | Server unavailable | Retry up to 3 times with backoff |
 
-The same session request is idempotent.
+Each assertion is accepted once, so a retry signs a new assertion with a new `jti`. Repeated assertions for the same identity return the same requester.
 
 ## Review dimensions
 
 | Dimension | Decision |
 |---|---|
-| Evidence | `pkg/extension/huma/docs` (embedded documentation site) and `pkg/extension/huma/huma.go`: `PlainResponses` returns before `docs.Register`, so `/docs` is off today and operations have no tags. `internal/httpserver/monitor.go` has `im_http_request_duration_seconds` by operation and a separate metrics listener. `deploy/monitoring` has the dashboard, the alerts and promtool tests. Requester session API in `internal/support/requester_sessions.go`, and the `#requester=` handoff in `web/src/main.ts`. User decisions above. |
+| Evidence | `pkg/extension/huma/docs` (embedded documentation site) and `pkg/extension/huma/huma.go`: `PlainResponses` returns before `docs.Register`, so `/docs` is off today and operations have no tags. `internal/httpserver/monitor.go` has `im_http_request_duration_seconds` by operation and a separate metrics listener. `deploy/monitoring` has the dashboard, the alerts and promtool tests. Platform session API in `internal/support/platform.go`, and the `#handoff=` redemption in `web/src/main.ts`. User decisions above. |
 | Scope | See Scope. |
 | Rollout | See Rollout. |
 | Workflow | See Workflow. |
 | Exceptions | Docs off: 404. Unknown help chapter anchor: the page opens at the top. Unsupported locale: falls back to en-US. Old browsers without JavaScript: the help page shows a notice to enable JavaScript. |
 | Audit | None. The pages are read-only; access appears in gateway logs. |
 | Deletion and retention | None. |
-| Access control | `/docs`, `/openapi.*` and `/help.html` are public and contain no secrets or tenant data. `/metrics` stays on the internal port. The guide tells integrators to keep the tenant secret on the server. |
+| Access control | `/docs`, `/openapi.*` and `/help.html` are public and contain no secrets or tenant data. `/metrics` stays on the internal port. The guide tells integrators to keep the signing key on the server. |
 | Calculations | Metrics only: the error ratio is `sum(rate(http_server_requests_total{status=~"5.."}[5m])) / sum(rate(http_server_requests_total[5m]))`. |
 | Modes | Docs: view and try requests in Scalar (calls go to the same origin). Help: view only, with a table of contents and a language switch. |
 | Field dependencies | None. |

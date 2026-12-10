@@ -10,8 +10,8 @@ The supported paths are:
 
 | Who | To whom | How |
 |---|---|---|
-| Signed-in customer | Merchant or platform | `requester-sessions` signed by the tenant's backend |
-| Signed-in merchant | Platform | `requester-sessions`, or platform contact from the merchant workbench |
+| Signed-in customer | Merchant or platform | Signed assertion from the platform's backend (`POST /v1/platform/sessions`) |
+| Signed-in merchant | Platform | Signed assertion, or platform contact from the merchant workbench |
 | Anonymous website visitor | A tenant whose anonymous channel is open, normally only the platform | `guest-sessions` |
 
 Signed-in paths are unchanged.
@@ -100,9 +100,9 @@ Configuration fields:
 
 | Dimension | Decision |
 |---|---|
-| Evidence | `OpenGuest` only checked `require_routed_requesters`, so merchant tenants accepted anonymous visitors. The user decided: operators open the channel per tenant; the platform tenant stays open on upgrade; controls for websites, queue, limits, hours with an offline reply and leave-a-message, and protection against abuse. |
+| Evidence | `OpenGuest` had no per-tenant switch, so merchant tenants accepted anonymous visitors. The user decided: operators open the channel per tenant; the platform tenant stays open by default; controls for websites, queue, limits, hours with an offline reply and leave-a-message, and protection against abuse. |
 | Scope | See Scope. |
-| Rollout | Migration 45 adds the tables and `conversations.route_after`. Behavior changes on upgrade: merchant tenants stop accepting anonymous visitors. Release notes must say so. |
+| Rollout | Migration 45 adds the tables and `conversations.route_after`. Merchant tenants do not accept anonymous visitors until an operator opens their channel. |
 | Workflow | Visitor: widget reads channel status → opens session → creates conversation (live, or after hours with an offline reply and optional contact) → sends messages. Operator: list → edit → save with reason → history. |
 | Exceptions | Closed channel 403; blocked address 403; wrong website 403; limits 429 with `Retry-After`; too many open conversations 409; attachments off 403; limit storage unavailable 503 (fail closed). |
 | Audit | `guest_channel_changes` rows in the same transaction as the change: old and new configuration, reason, operator ID and login, time. Never edited. |

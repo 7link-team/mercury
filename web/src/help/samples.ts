@@ -2,17 +2,6 @@ import type { HelpLocale, Sample } from "./types";
 
 /** Code samples shared by every locale. They are never translated, except the layout drawing below. */
 
-export const requesterConfig: Sample = { lang: "json", code: `{
-  "platform": {
-    "secret": "replace-with-a-random-secret-at-least-32-characters",
-    "require_routed_requesters": true,
-    "merchant_tenants": {
-      "shop-7": { "shop": "shop-7", "queue_id": "<merchant inquiry queue ID>" }
-    }
-  },
-  "shop-7": "replace-with-another-random-secret-of-32-or-more-characters"
-}` };
-
 export const runLocally: Sample = { lang: "sh", code: `go run ./cmd/7link-im migrate
 go run ./cmd/7link-im provision demo "Demo Support"
 go run ./cmd/7link-im` };
@@ -22,15 +11,6 @@ go run ./cmd/7link-im bootstrap-admin demo "Demo Support" owner` };
 
 export const itemLink: Sample = { lang: "text", code:
 `https://support.example.com/?tenant=shop-7&item_type=product&item_id=sku-1001&item_title=Desk%20lamp&item_url=https%3A%2F%2Fshop.example.com%2Fp%2F1001&item_price=RM%2059.00` };
-
-export const sessionRequest: Sample = { lang: "json", code: `{
-  "kind": "merchant",
-  "subject": "member-23",
-  "shop": "shop-7",
-  "display_name": "Kedai 7 · Aisyah",
-  "queue_id": "<merchant inquiry queue ID>",
-  "attributes": { "Plan": "Gold", "Shop since": "2021" }
-}` };
 
 export const sessionResponse: Sample = { lang: "json", code: `{
   "token": "<one-hour requester token: keep it on your server or give it to an SDK>",

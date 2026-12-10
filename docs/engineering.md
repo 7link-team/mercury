@@ -15,7 +15,7 @@ Mercury is an independent support service. Its scope includes tenant identity, q
 
 Mercury runs a module registry, a GORM datasource, i18n, a distributed lock, worker IDs and Sonyflake IDs. The Huma adapter keeps the plain response contract. The Goose extension applies the lock and worker migrations to the same MySQL database.
 
-Run the migration command before starting the upgraded binary. Each writer obtains a MySQL-backed worker ID lease unless the operator supplies a unique `WUID`. New business IDs are signed 64-bit Sonyflake values. The API represents them as decimal strings to preserve JavaScript precision. Existing ID columns remain text during the compatibility phase, so previously issued IDs still resolve. The physical BIGINT conversion requires a migration for legacy IDs and their references.
+Migrations run before the service starts. Each writer obtains a MySQL-backed worker ID lease unless the operator supplies a unique `WUID`. New business IDs are signed 64-bit Sonyflake values. The API represents them as decimal strings to preserve JavaScript precision. URLs and API paths accept only these numeric IDs.
 
 The optional `IM_CONFIG_FILE` uses a strict config loader and accepts `http_addr` and `timezone`. `IM_HTTP_ADDR` and `IM_TIMEZONE` override those keys. The default timezone is UTC. Production uses RDS MySQL and Redis Cluster with a shared schema and a distinct Redis key prefix per environment.
 

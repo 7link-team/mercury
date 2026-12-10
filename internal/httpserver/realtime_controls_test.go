@@ -81,10 +81,7 @@ func TestRealtimeControlsMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secret := rand.Text() + rand.Text()
-	if err := service.ConfigureRequesterSessions(strings.NewReader(`{"` + tenant + `":"` + secret + `"}`)); err != nil {
-		t.Fatal(err)
-	}
+	signer := testPlatform(t, service)
 	var ready atomic.Bool
 	api := handler(&ready, service)
 	check := func(method, path, token, body string, status int, out any) {
@@ -136,8 +133,7 @@ func TestRealtimeControlsMySQL(t *testing.T) {
 	first, second := login(tenant, "helper", password), login(tenant, "helper", password)
 
 	var customer support.Session
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret,
-		`{"kind":"customer","subject":"account-77","display_name":"Siti Aminah"}`, 200, &customer)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "account-77", map[string]any{"name": "Siti Aminah"})), 200, &customer)
 	var room support.Conversation
 	check("POST", "/v1/conversations", customer.Token, `{"request_key":"rt-1","subject":"Hello"}`, 200, &room)
 
@@ -236,7 +232,8 @@ func TestRealtimeControlsMySQL(t *testing.T) {
 	if !queued(realtime.DisconnectEntry(user(first.ActorID.String()), nil)) {
 		t.Fatal("disabling staff must disconnect all of their sessions")
 	}
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions/revoke", secret, `{"kind":"customer","subject":"account-77"}`, 200, nil)
+	check("POST", "/v1/platform/revocations", "", assertion(signer, map[string]any{"act": "revoke", "target": "requester",
+		"tenant": map[string]any{"id": tenant}, "sub": "account-77"}), 200, nil)
 	if !queued(realtime.DisconnectEntry(user(customer.ActorID.String()), nil)) {
 		t.Fatal("revoking a requester must disconnect all of their sessions")
 	}

@@ -255,7 +255,6 @@ const content: HelpContent = {
                   [[c("IM_REALTIME_*")], "lihat konsol", "Had WebSocket bagi setiap pengguna dan alamat, masa jalan"],
                   [[c("IM_METRICS_ADDR")], "mati", "Pendengar Prometheus pada alamat peribadi"],
                   [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " dan ", c("/openapi.json")]],
-                  [[c("IM_REQUESTER_CONFIG")], "tiada", ["Rahsia terdahulu bagi setiap penyewa; lihat ", a("Rahsia penyewa terdahulu", "#legacy-secrets")]],
                 ] },
               ],
             },
@@ -298,7 +297,7 @@ const content: HelpContent = {
                   "Untuk berundur, pulihkan sandaran sebelum memulakan versi sebelumnya.",
                 ] },
                 { type: "code", sample: s.migrate },
-                { type: "note", tone: "warning", text: ["Mulai versi ini, tempoh simpanan dihidupkan secara lalai: perbualan yang ditutup dipadam selepas 24 bulan dan alamat IP pelawat dikosongkan selepas 90 hari. Tetapkan ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), " sebelum naik taraf untuk menyimpan semuanya."] },
+                { type: "note", tone: "warning", text: ["Tempoh simpanan dihidupkan secara lalai: perbualan yang ditutup dipadam selepas 24 bulan dan alamat IP pelawat dikosongkan selepas 90 hari. Tetapkan ", c("IM_ARCHIVE_RETENTION_MONTHS=0"), " untuk menyimpan semuanya."] },
               ],
             },
           ],
@@ -579,7 +578,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: ["Respons sesi membawa ", c("handoff.code"), ". Buka halaman sokongan dengan ", c("#handoff=<code>"), ": kod berfungsi sekali sahaja, dalam masa satu minit, dan halaman menukarnya dengan sesinya sendiri. Staf membuka meja kerja dengan cara yang sama, dan pentadbir membuka ", c("/console.html#handoff=<code>"), "."] },
                 { type: "code", sample: s.frontendOpen },
-                { type: "note", tone: "warning", text: ["Pautan dengan token sesi (", c("#requester="), ", ", c("#staff="), ") tidak lagi diterima. Token dalam pautan boleh digunakan semula daripada sejarah pelayar, atau dihantar kepada orang lain untuk meletakkan mereka dalam perbualan yang salah."] },
+                { type: "note", tone: "warning", text: "Jangan letakkan token sesi dalam pautan. Token dalam pautan boleh digunakan semula daripada sejarah pelayar, atau dihantar kepada orang lain untuk meletakkan mereka dalam perbualan yang salah." },
               ],
             },
             {
@@ -686,21 +685,6 @@ const content: HelpContent = {
                 { type: "p", text: ["Tetapkan ", c("IM_AGORA_APP_ID"), " dan ", c("IM_AGORA_APP_CERTIFICATE"), " untuk mendayakan suara bagi setiap organisasi. Untuk beberapa pembekal atau versi, tetapkan ", c("IM_RTC_CONFIG"), " sebaliknya, dengan fail yang sama pada setiap replika."] },
                 { type: "code", sample: s.rtcConfig },
                 { type: "p", text: "Panggilan berdering sehingga 45 saat dan boleh berlangsung sehingga dua jam; kelayakan sertai bertahan paling lama dua minit." },
-              ],
-            },
-          ],
-        },
-        {
-          id: "legacy-secrets",
-          title: "Rahsia penyewa terdahulu",
-          sections: [
-            {
-              id: "spring-legacy",
-              title: "Keserasian",
-              blocks: [
-                { type: "p", text: ["Penempatan yang menggunakan ", c("IM_REQUESTER_CONFIG"), " dan ", c("POST /v1/tenants/{slug}/requester-sessions"), " terus berfungsi; kedua-dua laluan boleh melayani organisasi yang sama. Integrasi baharu patut menggunakan penegasan: tiada rahsia, fail atau mula semula bagi setiap kedai."] },
-                { type: "code", sample: s.requesterConfig, caption: "IM_REQUESTER_CONFIG" },
-                { type: "code", sample: s.sessionRequest, caption: "POST /v1/tenants/{slug}/requester-sessions" },
               ],
             },
           ],

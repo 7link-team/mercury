@@ -133,10 +133,7 @@ func TestConsoleMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	secret := rand.Text() + rand.Text()
-	if err := service.ConfigureRequesterSessions(strings.NewReader(`{"` + tenant + `":"` + secret + `"}`)); err != nil {
-		t.Fatal(err)
-	}
+	signer := testPlatform(t, service)
 	key := make([]byte, 32)
 	rand.Read(key)
 	store, err := settings.NewStore(db, base64.StdEncoding.EncodeToString(key), runtime.IDs.Next)
@@ -208,8 +205,8 @@ func TestConsoleMySQL(t *testing.T) {
 
 	// Two customers wait; one conversation is claimed and answered.
 	var customer, merchant support.Session
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, `{"kind":"customer","subject":"c-1","display_name":"Aisyah"}`, 200, &customer)
-	check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, `{"kind":"merchant","subject":"m-1","shop":"Kedai 7","display_name":"Faizal"}`, 200, &merchant)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "c-1", map[string]any{"name": "Aisyah"})), 200, &customer)
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(tenant, "m-1", map[string]any{"org": "Kedai 7", "name": "Faizal"})), 200, &merchant)
 	var first, second support.Conversation
 	check("POST", "/v1/conversations", customer.Token, `{"request_key":"console-1","subject":"Delivery"}`, 200, &first)
 	check("POST", "/v1/conversations", merchant.Token, `{"request_key":"console-2","subject":"Payout"}`, 200, &second)

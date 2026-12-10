@@ -83,35 +83,35 @@
    - 顾客咨询店铺：该店铺的客服租户。
    - 顾客或商家咨询平台：平台租户。
    - 对商家成员，平台还要校验其代表该店铺的权限。
-2. 后端携带租户密钥调用 `POST /v1/tenants/{slug}/requester-sessions`。请求体包含 `kind`、`subject`、`shop`、`display_name`、可选的 `queue_id` 和最多 12 个 `attributes`。响应是带有 `token` 和 `expires_at`（1 小时）的会话。
-3. 后端把令牌返回给浏览器或应用，绝不返回密钥。客户端把令牌交给 Web、Android 或 iOS SDK。如果要打开客服页面，后端先用 `POST /v1/session/handoffs` 把令牌换成一次性交接码，客户端再用 `#handoff=<交接码>` 打开页面；交接码只能用一次，一分钟内有效。不再接受 `#requester=<token>` 链接。
-4. 用户退出登录或账号被停用时，后端用相同身份调用 `POST /v1/tenants/{slug}/requester-sessions/revoke`，这会断开实时连接。
-5. 一小时到期前，客户端向后端申请新会话。相同的租户、kind、subject 和 shop 对应同一个身份，因此会话历史也相同。
+2. 后端用私钥签署断言（`act: requester`、`tenant`、`sub`、`kind`、`name`、`org`、可选的 `queue` 队列名和最多 12 个 `attributes`），提交到 `POST /v1/platform/sessions`。IM 用 `IM_PLATFORM_JWKS_URL` 上的公钥校验。响应包含 `token`、`expires_at`（1 小时）和一次性 `handoff` 交接码。
+3. 要打开客服页面时，客户端用 `#handoff=<交接码>` 打开；交接码只能用一次，一分钟内有效。应用则拿到令牌，交给 Web、Android 或 iOS SDK。私钥始终留在后端。
+4. 用户退出登录或账号被停用时，后端把 `revoke` 断言（`target: requester`，相同的 `sub` 和 `org`）提交到 `POST /v1/platform/revocations`，这会断开实时连接。
+5. 一小时到期前，客户端向后端申请新会话。相同的组织、subject 和 `org` 对应同一个身份，因此会话历史也相同。
 
 错误及指南中的处理方式：
 
 | 状态码 | 含义 | 指南处理 |
 |---|---|---|
-| 400 | 请求体无效（字段长度、kind、attributes 过多） | 修正请求，不要重试 |
-| 401 | 密钥错误 | 告警，检查密钥轮换 |
-| 404 | 未知的租户标识 | 修正配置 |
+| 400 | 声明无效（字段长度、kind、attributes 过多、上级形成环） | 修正请求，不要重试 |
+| 401 | 签名、受众或有效期不对，或 `jti` 重放 | 告警，检查密钥轮换和时钟 |
+| 403 | 组织已停用 | 不要重试 |
 | 429 | 被限流 | 退避重试 |
 | 5xx | 服务不可用 | 退避重试，最多 3 次 |
 
-相同的会话请求是幂等的。
+每个断言只接受一次，所以重试时要用新的 `jti` 重新签署。同一身份的多次断言得到同一个请求方。
 
 ## 评审维度
 
 | 维度 | 决定 |
 |---|---|
-| 依据 | `pkg/extension/huma/docs`（内嵌文档站点）和 `pkg/extension/huma/huma.go`：`PlainResponses` 在 `docs.Register` 之前就返回，因此目前 `/docs` 关闭，操作也没有标签。`internal/httpserver/monitor.go` 有按操作统计的 `im_http_request_duration_seconds` 和独立的指标监听端口。`deploy/monitoring` 有看板、告警和 promtool 测试。访客会话接口在 `internal/support/requester_sessions.go`，`#requester=` 交接在 `web/src/main.ts`。用户决定见上文。 |
+| 依据 | `pkg/extension/huma/docs`（内嵌文档站点）和 `pkg/extension/huma/huma.go`：`PlainResponses` 在 `docs.Register` 之前就返回，因此目前 `/docs` 关闭，操作也没有标签。`internal/httpserver/monitor.go` 有按操作统计的 `im_http_request_duration_seconds` 和独立的指标监听端口。`deploy/monitoring` 有看板、告警和 promtool 测试。平台会话接口在 `internal/support/platform.go`，`#handoff=` 兑换在 `web/src/main.ts`。用户决定见上文。 |
 | 范围 | 见「范围」。 |
 | 上线 | 见「上线」。 |
 | 流程 | 见「流程」。 |
 | 异常 | 文档关闭：404。未知的章节锚点：页面从顶部打开。不支持的语言：回退到 en-US。未启用 JavaScript 的浏览器：帮助页面提示启用 JavaScript。 |
 | 审计 | 无。页面只读，访问记录在网关日志中。 |
 | 删除与保留 | 无。 |
-| 权限 | `/docs`、`/openapi.*` 和 `/help.html` 公开，不包含任何密钥或租户数据。`/metrics` 保留在内网端口。指南要求集成方把租户密钥保留在服务端。 |
+| 权限 | `/docs`、`/openapi.*` 和 `/help.html` 公开，不包含任何密钥或租户数据。`/metrics` 保留在内网端口。指南要求集成方把签名私钥保留在服务端。 |
 | 计算 | 仅指标：错误比例为 `sum(rate(http_server_requests_total{status=~"5.."}[5m])) / sum(rate(http_server_requests_total[5m]))`。 |
 | 模式 | 文档：在 Scalar 中查看和试调接口（请求发往同源）。帮助：只读，带目录和语言切换。 |
 | 字段依赖 | 无。 |

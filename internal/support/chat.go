@@ -106,15 +106,6 @@ func (s *Service) create(ctx context.Context, caller actor, key, subject, queueK
 		return Conversation{}, err
 	}
 	defer tx.Rollback()
-	if caller.requesterQueueID.Zero() && len(s.requesterPolicies) != 0 {
-		var slug string
-		if err := tx.QueryRowContext(ctx, "SELECT slug FROM tenants WHERE id = ?", caller.tenantID).Scan(&slug); err != nil {
-			return Conversation{}, lookupError(err)
-		}
-		if s.requesterPolicies[slug].requireQueue {
-			return Conversation{}, ErrForbidden
-		}
-	}
 	conversation, inserted, err := s.createConversationTx(ctx, tx, caller, key, subject, queue)
 	if err != nil {
 		return Conversation{}, err
@@ -446,10 +437,5 @@ func (s *Service) resolveConversationID(ctx context.Context, tenant guid.ID, key
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT new_id FROM conversation_legacy_keys
-		WHERE tenant_id = ? AND legacy_id = ?`, tenant, key).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }

@@ -289,10 +289,5 @@ func (s *Service) resolveTicketID(ctx context.Context, a actor, key string) (gui
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM support_tickets WHERE tenant_id = ? AND legacy_ticket_key = ?`,
-		a.tenantID, key).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }

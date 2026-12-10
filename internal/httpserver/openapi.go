@@ -20,9 +20,9 @@ type Tag struct {
 // Tags lists every group of the API reference in display order.
 var Tags = []Tag{
 	{"Integration", "Called by your backend, never by browsers or apps. " +
-		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations; " +
-		"or use the older per-tenant secret. Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
-		[]string{"/v1/platform", "/v1/tenants/{slug}/requester-sessions", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
+		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. " +
+		"Also opens anonymous guest sessions and accepts inbound email from a mail gateway.",
+		[]string{"/v1/platform", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound"}},
 	{"Sessions", "The current session, sign-out, one-time hand-off codes, and the session an agent opens to contact its parent organization.",
 		[]string{"/v1/session", "/v1/platform-support"}},
 	{"Conversations", "Create, list and read conversations, send messages and attachments, claim, transfer and close.",
@@ -118,47 +118,6 @@ const tenantStateCurl = `curl -X POST https://support.example.com/v1/platform/te
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
-const requesterJava = `// Spring Boot 3: RestClient bean with base URL https://support.example.com
-public record RequesterSessionRequest(String kind, String subject, String shop,
-        @JsonProperty("queue_id") String queueId,
-        @JsonProperty("display_name") String displayName,
-        Map<String, String> attributes) {}
-
-public record SupportSession(String token,
-        @JsonProperty("actor_id") String actorId,
-        @JsonProperty("expires_at") Instant expiresAt) {}
-
-public SupportSession openSession(String tenant, RequesterSessionRequest request) {
-    return restClient.post()
-            .uri("/v1/tenants/{slug}/requester-sessions", tenant)
-            .headers(h -> h.setBearerAuth(secrets.forTenant(tenant)))
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(request)
-            .retrieve()
-            .body(SupportSession.class);
-}`
-
-const requesterCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/requester-sessions \
-  -H "Authorization: Bearer $IM_TENANT_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"kind":"customer","subject":"account-14","display_name":"Aisyah","attributes":{"Membership":"Gold"}}'`
-
-const revokeJava = `// Call from a Spring Security LogoutHandler or when an account is suspended.
-public void revoke(String tenant, String kind, String subject, String shop) {
-    restClient.post()
-            .uri("/v1/tenants/{slug}/requester-sessions/revoke", tenant)
-            .headers(h -> h.setBearerAuth(secrets.forTenant(tenant)))
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(Map.of("kind", kind, "subject", subject, "shop", shop == null ? "" : shop))
-            .retrieve()
-            .toBodilessEntity();
-}`
-
-const revokeCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/requester-sessions/revoke \
-  -H "Authorization: Bearer $IM_TENANT_SECRET" \
-  -H "Content-Type: application/json" \
-  -d '{"kind":"customer","subject":"account-14"}'`
-
 const guestCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/guest-sessions`
 
 type integration struct {
@@ -192,26 +151,9 @@ var integrations = map[string]integration{
 			"and refuses new ones until it is restored. Data is kept.",
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": tenantStateJava}, {"lang": "Shell", "label": "curl", "source": tenantStateCurl}},
 	},
-	"openRequesterSession": {
-		summary: "Exchange a signed-in user for a support session",
-		description: "Called by the integrating backend after it has authenticated the user and authorized the destination tenant. " +
-			"`kind` is `customer` or `merchant`; send `shop` for a merchant member after checking their right to represent the shop. " +
-			"`queue_id` binds the session to a named queue of this tenant, and is required when the tenant sets `require_routed_requesters`. " +
-			"Up to 12 verified `attributes` (label up to 32, value up to 200 characters) are shown to agents. " +
-			"The same tenant, kind, subject and shop always map to the same requester. The token is valid for one hour.",
-		example: map[string]any{"kind": "customer", "subject": "account-14", "display_name": "Aisyah",
-			"attributes": map[string]string{"Membership": "Gold"}},
-		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": requesterJava}, {"lang": "Shell", "label": "curl", "source": requesterCurl}},
-	},
-	"revokeRequesterSessions": {
-		summary:     "Revoke a requester's sessions",
-		description: "Ends every session of the requester identified by kind, subject and shop, and disconnects their realtime connections on every replica. Call it on sign-out or when an account is suspended.",
-		example:     map[string]any{"kind": "customer", "subject": "account-14"},
-		samples:     []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": revokeJava}, {"lang": "Shell", "label": "curl", "source": revokeCurl}},
-	},
 	"openGuestSession": {
 		summary:     "Open an anonymous guest session",
-		description: "Issues a guest session for anonymous support. It is rate limited per client address, and refused when the tenant requires routed requesters.",
+		description: "Issues a guest session for anonymous support. It is rate limited per client address. When a platform is configured, only organizations that opened anonymous chat accept guests.",
 		samples:     []map[string]string{{"lang": "Shell", "label": "curl", "source": guestCurl}},
 	},
 	"receiveInboundEmail": {

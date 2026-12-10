@@ -106,7 +106,6 @@ Everything has a default except the database. Settings marked *runtime* can also
 | `IM_METRICS_ADDR` | off | Prometheus listener |
 | `IM_API_DOCS` | `on` | `/docs` and `/openapi.json` |
 | `IM_MAIL_CONFIG`, `IM_PUSH_CONFIG`, `IM_RTC_CONFIG` | none | Email mailboxes, mobile push, per-tenant RTC |
-| `IM_REQUESTER_CONFIG` | none | Earlier per-tenant secret integration ([features](docs/features.md#requesters-with-tenant-secrets-earlier-path)) |
 
 ## Deployment
 
@@ -124,7 +123,7 @@ docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz
 ~~~
 
-**Upgrading from a version that kept everything:** closed conversations older than 24 months are now deleted, and that cannot be undone. Set `IM_ARCHIVE_RETENTION_MONTHS=0` before upgrading to keep everything.
+**Retention is on by default:** closed conversations older than 24 months are deleted, and that cannot be undone. Set `IM_ARCHIVE_RETENTION_MONTHS=0` to keep everything.
 
 Production checklist, RDS TLS, monitoring, upgrades, tests and backup drills: [docs/deployment.md](docs/deployment.md).
 

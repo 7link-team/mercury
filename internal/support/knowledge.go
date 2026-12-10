@@ -74,7 +74,7 @@ func registerKnowledge(api huma.API, s *Service) {
 		if err != nil {
 			return Article{}, err
 		}
-		id, err := s.resolveArticleID(ctx, a.tenantID, in.ID)
+		id, err := parseArticleID(in.ID)
 		if err != nil {
 			return Article{}, err
 		}
@@ -95,7 +95,7 @@ func registerKnowledge(api huma.API, s *Service) {
 		if in.Body.Published {
 			fields = "live_title = draft_title, live_body = draft_body"
 		}
-		id, err := s.resolveArticleID(ctx, a.tenantID, in.ID)
+		id, err := parseArticleID(in.ID)
 		if err != nil {
 			return Article{}, err
 		}
@@ -122,19 +122,13 @@ func articleFields(a actor, draft bool) (title, body, visible string, err error)
 	return "live_title", "live_body", " AND live_title IS NOT NULL", nil
 }
 
-// resolveArticleID translates older URL keys at the API boundary.
-func (s *Service) resolveArticleID(ctx context.Context, tenantID guid.ID, key string) (guid.ID, error) {
+// parseArticleID parses an article ID from a URL.
+func parseArticleID(key string) (guid.ID, error) {
 	number, err := strconv.ParseInt(key, 10, 64)
 	if err == nil && number > 0 && strconv.FormatInt(number, 10) == key {
 		return guid.ID(number), nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	var id guid.ID
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM knowledge_articles WHERE tenant_id = ? AND legacy_key = ?`,
-		tenantID, key).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }
 
 func (s *Service) knowledgeArticle(ctx context.Context, a actor, key string, draft bool) (Article, error) {
@@ -142,7 +136,7 @@ func (s *Service) knowledgeArticle(ctx context.Context, a actor, key string, dra
 	if err != nil {
 		return Article{}, err
 	}
-	id, err := s.resolveArticleID(ctx, a.tenantID, key)
+	id, err := parseArticleID(key)
 	if err != nil {
 		return Article{}, err
 	}
@@ -160,7 +154,7 @@ func (s *Service) knowledgeArticles(ctx context.Context, a actor, query, after s
 	}
 	var cursor guid.ID
 	if after != "" {
-		cursor, err = s.resolveArticleID(ctx, a.tenantID, after)
+		cursor, err = parseArticleID(after)
 		if err != nil {
 			return nil, err
 		}

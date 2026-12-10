@@ -18,16 +18,15 @@ type Call struct {
 	State          string    `json:"state"`
 	Deadline       time.Time `json:"deadline"`
 	Provider       rtc.Ref   `json:"provider"`
-	legacyCallKey  sql.NullString
 	callerSession  sql.NullString
 	calleeSession  sql.NullString
 }
 
-const callColumns = `id, legacy_call_key, conversation_id, caller_id, callee_id, state, deadline, provider, provider_version, caller_session_hash, callee_session_hash`
+const callColumns = `id, conversation_id, caller_id, callee_id, state, deadline, provider, provider_version, caller_session_hash, callee_session_hash`
 
 func scanCall(row scanner) (Call, error) {
 	var call Call
-	err := row.Scan(&call.ID, &call.legacyCallKey, &call.ConversationID, &call.CallerID, &call.CalleeID, &call.State, &call.Deadline,
+	err := row.Scan(&call.ID, &call.ConversationID, &call.CallerID, &call.CalleeID, &call.State, &call.Deadline,
 		&call.Provider.Provider, &call.Provider.Version, &call.callerSession, &call.calleeSession)
 	return call, lookupError(err)
 }
@@ -248,19 +247,7 @@ func (s *Service) joinCall(ctx context.Context, caller actor, conversationID gui
 	if !now.Before(expiry) {
 		return rtc.Credentials{}, ErrUnauthorized
 	}
-	roomKey := call.ID.String()
-	if call.legacyCallKey.Valid {
-		roomKey = call.legacyCallKey.String
-	}
-	participant := caller.id.String()
-	if call.legacyCallKey.Valid {
-		err := tx.QueryRowContext(ctx, `SELECT legacy_id FROM actor_legacy_keys WHERE tenant_id = ? AND new_id = ?`,
-			caller.tenantID, caller.id).Scan(&participant)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return rtc.Credentials{}, err
-		}
-	}
-	return s.rtc.Issue(ctx, call.Provider, roomKey, participant, expiry)
+	return s.rtc.Issue(ctx, call.Provider, call.ID.String(), caller.id.String(), expiry)
 }
 
 func (s *Service) notifyCall(ctx context.Context, tx *sql.Tx, tenantID guid.ID, call Call) error {

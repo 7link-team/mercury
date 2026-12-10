@@ -85,7 +85,6 @@ flowchart LR
 | `/`, `/index.html`, `/console.html`, `/help.html` (static) | Public | Browsers | None |
 | `/v1/*` except the next two rows | Public | Clients and staff | Session token (`Authorization: Bearer`) |
 | `/v1/platform/sessions`, `/revocations`, `/tenant-states` | Public route, server-to-server use only | Spring Boot backend | Assertion signed with the platform's private key, checked against `IM_PLATFORM_JWKS_URL` |
-| `/v1/tenants/{slug}/requester-sessions` and `/revoke` (earlier path) | Public route, server-to-server use only | Spring Boot backend | Tenant secret; never sent to clients |
 | `/v1/tenants/{slug}/guest-sessions` | Public | Anonymous clients | None; 30 requests per minute per source |
 | `/v1/mail/inbound/{mailbox}` | Public route; restrict to the gateway's addresses at the ingress | Mail gateway | `X-IM-Mail-Token` |
 | `/connection/websocket` | Public, same origin as the page | Clients and staff | Session token; same-origin check |
@@ -186,7 +185,7 @@ sequenceDiagram
 
 ### Anonymous visitor
 
-A guest calls `POST /v1/tenants/{slug}/guest-sessions` directly from the page, with no platform involvement. It is limited to 30 per minute per source address. With `IM_PLATFORM_JWKS_URL` set, an organization accepts guests only after its admin turns on **Anonymous visitors** in the console; a closed organization answers 404 like an unknown one. A tenant with `require_routed_requesters` refuses guest sessions, so every conversation then goes through the platform.
+A guest calls `POST /v1/tenants/{slug}/guest-sessions` directly from the page, with no platform involvement. It is limited to 30 per minute per source address. With `IM_PLATFORM_JWKS_URL` set, an organization accepts guests only after its admin turns on **Anonymous visitors** in the console; a closed organization answers 404 like an unknown one.
 
 ### Staff
 
@@ -233,10 +232,10 @@ flowchart TB
 
 | Area | Measure |
 |---|---|
-| Platform keys | The platform signs each call with its private key (RS256, ES256 or EdDSA); IM holds only the public keys from `IM_PLATFORM_JWKS_URL`, so nothing stored on the IM side can sign. An assertion lives at most 5 minutes, names `aud` `7link-im`, and its `jti` is accepted once. Rotate by publishing the new key next to the old one, switching signing, and removing the old key 5 minutes later; nothing restarts. Deployments that still use `IM_REQUESTER_CONFIG` keep one tenant secret each, as before. |
+| Platform keys | The platform signs each call with its private key (RS256, ES256 or EdDSA); IM holds only the public keys from `IM_PLATFORM_JWKS_URL`, so nothing stored on the IM side can sign. An assertion lives at most 5 minutes, names `aud` `7link-im`, and its `jti` is accepted once. Rotate by publishing the new key next to the old one, switching signing, and removing the old key 5 minutes later; nothing restarts. |
 | Requester identity | IM trusts the platform's choice of tenant, kind, subject and shop, so the platform must authenticate the user and check shop membership first. Attributes are shown to agents as verified, so send only facts the platform knows. |
 | Session tokens | Valid for one hour; renew by asking the platform. Revoke on sign-out or suspension, which also disconnects open sockets on every replica. Links carry a one-time `#handoff=` code valid for one minute, never a token (RFC 9700 advises against tokens in URLs). |
-| Queue binding | A token bound to `queue_id` cannot create conversations in another queue (403). `require_routed_requesters` forces every conversation through the platform and disables guests. |
+| Queue binding | A token bound to a queue by the assertion's `queue` claim cannot create conversations in another queue (403). To route every conversation through the platform, leave **Anonymous visitors** off in each organization. |
 | Realtime | Subscriptions are decided by the server from the token. Clients cannot subscribe to other channels. Publications carry only `{"type":"sync"}`, so message content never travels over the broker. The WebSocket requires the same origin as the page. Command rates and connections per user are limited (runtime settings). |
 | Tenant isolation | Every query is scoped by `tenant_id`. Agents only see conversations of their tenant and queues; requesters only their own. |
 | Rate limits | Guest sessions 30 per minute per source, staff sign-in and invitation acceptance 12 per minute, staff sign-in also per account: 10 per minute from one address, 100 from all addresses. Anonymous visitors per session per minute: 240 reads, 120 writes, 10 new conversations, 10 attachments; per address 600 writes and 30 new conversations. IPv6 counts per /64. Shared by all replicas through MySQL; over a limit returns 429 with `Retry-After`. |

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const binary = process.env.IM_TEST_BINARY;
-const sourceBinary = process.env.IM_TEST_UPGRADE_BINARY ?? binary;
 const redis = process.env.IM_TEST_REDIS_URL;
 const mysql = process.env.IM_TEST_MYSQL_CLI ?? "mysql";
 const dump = process.env.IM_TEST_MYSQLDUMP_CLI ?? "mysqldump";
@@ -40,7 +39,7 @@ const environment = (database) => ({
   IM_S3_ACCESS_KEY: process.env.IM_TEST_S3_ACCESS_KEY ?? "",
   IM_S3_SECRET_KEY: process.env.IM_TEST_S3_SECRET_KEY ?? "",
 });
-const command = (database, args) => execFileSync(database === source ? sourceBinary : binary, args,
+const command = (database, args) => execFileSync(binary, args,
   { ...cli, env: environment(database) });
 
 function objectRequest(method, bucket, path = "", body) {
@@ -65,8 +64,7 @@ function objectRequest(method, bucket, path = "", body) {
 }
 
 async function withReplica(database, run) {
-  const executable = database === source ? sourceBinary : binary;
-  const child = spawn(executable, { env: environment(database), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+  const child = spawn(binary, { env: environment(database), stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   const exited = once(child, "exit");
   const lines = createInterface({ input: child.stderr });
   try {
@@ -108,36 +106,6 @@ try {
   }
   command(source, ["migrate"]);
   const [agent, outsider] = tenants.map((slug) => JSON.parse(command(source, ["provision", slug, "Backup rehearsal"])));
-  const legacyKnowledge = sourceBinary !== binary && mysqlCommand(
-    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'knowledge_articles' AND COLUMN_NAME = 'id'"
-  ).toString().split(/\s+/).includes("char");
-  const legacyArticleKey = "legacy-" + tag.slice(0, 24);
-  const numericArticleID = "9007199254740993";
-  if (legacyKnowledge) {
-    // Seed both representations used before migration 31.
-    for (const slug of tenants) {
-      mysqlCommand("INSERT INTO " + source + ".knowledge_articles " +
-        "(tenant_id, id, revision, draft_title, draft_body, live_title, live_body) " +
-        "SELECT id, '" + legacyArticleKey + "', 7, 'Draft title', 'Draft answer', 'Published title', 'Published answer' FROM " +
-        source + ".tenants WHERE slug = '" + slug + "'");
-    }
-    mysqlCommand("INSERT INTO " + source + ".knowledge_articles " +
-      "(tenant_id, id, draft_title, draft_body, live_title, live_body) " +
-      "SELECT id, '" + numericArticleID + "', 'Numeric title', 'Numeric draft', 'Numeric title', 'Numeric answer' FROM " +
-      source + ".tenants WHERE slug = '" + tenants[0] + "'");
-  }
-
-  const legacyAttachment = sourceBinary !== binary && mysqlCommand(
-    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'conversation_attachments' AND COLUMN_NAME = 'object_id'"
-  ).toString().split(/\s+/).includes("char");
-  const pendingObjectKey = "pending-" + tag.slice(0, 24);
-  const legacyCall = sourceBinary !== binary && mysqlCommand(
-    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'calls' AND COLUMN_NAME = 'id'"
-  ).toString().split(/\s+/).includes("char");
-  const legacyCallKey = "call-" + tag.slice(0, 24);
   const seed = await withReplica(source, async (url) => {
     const guest = await api(url, "/v1/tenants/" + tenants[0] + "/guest-sessions", { method: "POST" });
     const room = await api(url, "/v1/conversations", {
@@ -146,21 +114,6 @@ try {
     assert.equal(room.agent_id, "");
     const path = "/v1/conversations/" + room.id;
     await api(url, path + "/claim", { method: "POST", token: agent.token });
-    if (legacyCall) {
-      const hash = createHash("sha256").update(agent.token).digest("hex");
-      const deviceHash = createHash("sha256").update(tag).digest("hex");
-      mysqlCommand("SET time_zone = '+00:00'; INSERT INTO " + source + ".calls " +
-        "(tenant_id, id, conversation_id, caller_id, callee_id, request_key, provider, provider_version, state, deadline) " +
-        "SELECT c.tenant_id, '" + legacyCallKey + "', c.id, c.requester_id, c.agent_id, 'restore-call', " +
-        "'test', 'v1', 'ringing', UTC_TIMESTAMP() + INTERVAL 30 MINUTE FROM " + source +
-        ".conversations c JOIN " + source + ".tenants t ON t.id = c.tenant_id WHERE t.slug = '" + tenants[0] + "'");
-      mysqlCommand("INSERT INTO " + source + ".push_devices VALUES " +
-        "(UNHEX('" + hash + "'), 'restore-device', 'fcm', 'restore-token', UNHEX('" + deviceHash + "'))");
-      mysqlCommand("INSERT INTO " + source + ".push_outbox " +
-        "(tenant_id, conversation_id, session_hash, installation_id, platform, device_token_hash, expires_at, available_at, call_id) " +
-        "SELECT tenant_id, conversation_id, UNHEX('" + hash + "'), 'restore-device', 'fcm', UNHEX('" + deviceHash +
-        "'), deadline, deadline, id FROM " + source + ".calls WHERE id = '" + legacyCallKey + "'");
-    }
     const body = { body: "备份前保留的消息", request_key: randomUUID() };
     const first = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     const ticket = await api(url, path + "/ticket", { method: "POST", token: agent.token });
@@ -187,53 +140,12 @@ try {
     return { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content };
   });
 
-  if (legacyAttachment) {
-    mysqlCommand("INSERT INTO " + source + ".conversation_attachments " +
-      "(object_id, tenant_id, conversation_id, file_name, kind, media_type, size_bytes, digest) " +
-      "SELECT '" + pendingObjectKey + "', c.tenant_id, c.id, 'pending.bin', 'file', 'application/octet-stream', 1, " +
-      "UNHEX(REPEAT('00', 32)) FROM " + source + ".conversations c JOIN " + source +
-      ".tenants t ON t.id = c.tenant_id WHERE t.slug = '" + tenants[0] + "'");
-  }
-
-  const legacyQueue = sourceBinary !== binary && mysqlCommand(
-    "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'support_queues' AND COLUMN_NAME = 'id'"
-  ).toString().split(/\s+/).includes("char");
-  const legacyQueueKey = "queue-" + tag.slice(0, 24);
-  const legacyRequesterScope = legacyQueue && mysqlCommand(
-    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'chat_sessions' AND COLUMN_NAME = 'requester_queue_id'"
-  ).toString().trim().split(/\s+/).at(-1) === "1";
-  if (legacyQueue) {
-    const queueFilter = " WHERE t.slug = '" + tenants[0] + "'";
-    mysqlCommand("USE " + source + "; " +
-      "INSERT INTO support_queues (tenant_id, id, name) SELECT t.id, '" + legacyQueueKey + "', 'Restore queue' FROM tenants t" + queueFilter + "; " +
-      "UPDATE conversations c JOIN tenants t ON c.tenant_id = t.id SET c.queue_id = '" + legacyQueueKey + "'" + queueFilter + "; " +
-      "UPDATE support_tickets k JOIN tenants t ON k.tenant_id = t.id SET k.queue_id = '" + legacyQueueKey + "'" + queueFilter + "; " +
-      "INSERT INTO support_queue_members (tenant_id, queue_id, agent_id) SELECT c.tenant_id, c.queue_id, c.agent_id FROM conversations c JOIN tenants t ON t.id = c.tenant_id" + queueFilter + "; " +
-      "INSERT INTO ticket_sla_policies (tenant_id, queue_key, resolution_minutes) SELECT t.id, '" + legacyQueueKey + "', 45 FROM tenants t" + queueFilter + "; " +
-      "INSERT INTO ticket_sla_policies (tenant_id, queue_key, resolution_minutes) SELECT t.id, '', 90 FROM tenants t" + queueFilter);
-    if (legacyRequesterScope) {
-      mysqlCommand("USE " + source + "; UPDATE chat_sessions s JOIN tenants t ON s.tenant_id = t.id " +
-        "SET s.requester_queue_id = '" + legacyQueueKey + "'" + queueFilter);
-    }
-  }
-
-  const tenantChannels = mysqlCommand("SELECT id FROM " + source + ".tenants WHERE slug = '" + tenants[0] + "'")
-    .toString().trim().split(/\s+/);
-  const oldTenantID = tenantChannels.at(-1);
-  assert.match(oldTenantID, /^[A-Za-z0-9_-]{1,36}$/);
-  assert.match(agent.actor_id, /^[A-Za-z0-9_-]{1,36}$/);
-  const legacyTransfer = sourceBinary !== binary && mysqlCommand(
-    "SELECT EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + source +
-    "' AND TABLE_NAME = 'conversation_transfers' AND COLUMN_NAME = 'id'"
-  ).toString().split(/\s+/).includes("auto_increment");
-  if (legacyTransfer) {
-    mysqlCommand("USE " + source + "; INSERT INTO conversation_transfers (tenant_id, conversation_id, from_agent_id, to_agent_id) " +
-      "SELECT tenant_id, id, agent_id, agent_id FROM conversations WHERE tenant_id = '" + oldTenantID + "'");
-  }
-  mysqlCommand("INSERT INTO " + source + ".realtime_outbox (channel_name) VALUES ('queue:" + oldTenantID +
-    "'), ('user:" + oldTenantID + ":" + agent.actor_id + "')");
+  const tenantID = mysqlCommand("SELECT id FROM " + source + ".tenants WHERE slug = '" + tenants[0] + "'")
+    .toString().trim().split(/\s+/).at(-1);
+  assert.match(tenantID, /^[1-9][0-9]{0,18}$/);
+  assert.match(agent.actor_id, /^[1-9][0-9]{0,18}$/);
+  mysqlCommand("INSERT INTO " + source + ".realtime_outbox (channel_name) VALUES ('queue:" + tenantID +
+    "'), ('user:" + tenantID + ":" + agent.actor_id + "')");
 
   const began = performance.now();
   const backup = execFileSync(dump, [...connection, "--single-transaction", "--no-tablespaces",
@@ -245,38 +157,11 @@ try {
     objectRequest("PUT", targetBucket, objectPath, snapshot);
     objectRequest("DELETE", sourceBucket, objectPath);
   }
-  if (sourceBinary !== binary && legacyKnowledge) {
-    // Start-up migrates on its own; with that switched off the old schema is refused.
-    const beforeMigration = spawnSync(binary, [], { ...cli, env: { ...environment(target), IM_AUTO_MIGRATE: "off" }, encoding: "utf8" });
-    assert.equal(beforeMigration.status, 1);
-    assert.ok(beforeMigration.stderr.includes("run 7link-im migrate"), beforeMigration.stderr);
-  }
   command(target, ["migrate"]);
-  const migratedTenantID = mysqlCommand("SELECT id FROM " + target + ".tenants WHERE slug = '" + tenants[0] + "'")
-    .toString().trim().split(/\s+/).at(-1);
-  assert.match(migratedTenantID, /^[1-9][0-9]{0,18}$/);
-  if (legacyTransfer) {
-    const transferID = mysqlCommand("SELECT id FROM " + target + ".conversation_transfers")
-      .toString().trim().split(/\s+/).at(-1);
-    assert.match(transferID, /^[1-9][0-9]{0,18}$/);
-    assert.ok(BigInt(transferID) > 1n);
-  }
-  const migratedChannels = mysqlCommand("SELECT DISTINCT channel_name FROM " + target + ".realtime_outbox")
+  const restoredChannels = mysqlCommand("SELECT DISTINCT channel_name FROM " + target + ".realtime_outbox")
     .toString().trim().split(/\s+/);
-  assert.ok(migratedChannels.includes("queue:" + migratedTenantID));
-  const sessionActor = mysqlCommand("SELECT actor_id FROM " + target + ".chat_sessions WHERE token_hash = UNHEX('" +
-    createHash("sha256").update(agent.token).digest("hex") + "')").toString().trim().split(/\s+/).at(-1);
-  assert.match(sessionActor, /^[1-9][0-9]{0,18}$/);
-  assert.ok(migratedChannels.includes("user:" + migratedTenantID + ":" + sessionActor));
-  const tenantColumnTypes = mysqlCommand("SELECT DISTINCT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" +
-    target + "' AND (COLUMN_NAME = 'tenant_id' OR (TABLE_NAME = 'tenants' AND COLUMN_NAME = 'id'))")
-    .toString().trim().split(/\s+/);
-  assert.deepEqual(tenantColumnTypes.slice(1), ["bigint"]);
-  if (legacyAttachment) {
-    const pending = mysqlCommand("SELECT object_id FROM " + target + ".conversation_attachments " +
-      "WHERE legacy_object_key = '" + pendingObjectKey + "' AND message_seq IS NULL").toString().trim().split(/\s+/);
-    assert.match(pending.at(-1), /^[1-9][0-9]{0,18}$/);
-  }
+  assert.ok(restoredChannels.includes("queue:" + tenantID));
+  assert.ok(restoredChannels.includes("user:" + tenantID + ":" + agent.actor_id));
   await withReplica(target, async (url) => {
     assert.equal((await api(url, "/readyz")).status, "ready");
     const { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content } = seed;
@@ -293,12 +178,12 @@ try {
     assert.equal(history[0].body, first.body);
     if (attachment) {
       assert.equal(history[1].attachment.name, "restore.bin");
-      const [attachmentID, objectKey] = execFileSync(mysql, [...connection,
+      const attachmentID = execFileSync(mysql, [...connection,
         "--batch", "--skip-column-names", "--database=" + target,
-        "--execute=SELECT object_id, COALESCE(legacy_object_key, CAST(object_id AS CHAR)) FROM conversation_attachments WHERE message_seq IS NOT NULL"
-      ], { ...cli, encoding: "utf8" }).trim().split("\t");
+        "--execute=SELECT object_id FROM conversation_attachments WHERE message_seq IS NOT NULL"
+      ], { ...cli, encoding: "utf8" }).trim();
       assert.match(attachmentID, /^[1-9][0-9]{0,18}$/);
-      assert.equal(objectKey, originalObjectKey);
+      assert.equal(attachmentID, originalObjectKey);
       const downloadPath = path + "/attachments/" + attachment.sequence;
       for (const [session, code] of [[guest, 200], [agent, 200], [outsider, 404]]) {
         const response = await fetch(url + downloadPath, {
@@ -308,45 +193,18 @@ try {
         if (code === 200) assert.deepEqual(Buffer.from(await response.arrayBuffer()), content);
       }
     }
-    const oldTicketPath = "/v1/tickets/" + ticket.id;
-    const restoredTicket = await api(url, oldTicketPath, { token: agent.token });
-    assert.equal(typeof restoredTicket.id, "string");
-    assert.match(restoredTicket.id, /^[1-9][0-9]{0,18}$/);
+    const ticketPath = "/v1/tickets/" + ticket.id;
+    const restoredTicket = await api(url, ticketPath, { token: agent.token });
+    assert.equal(restoredTicket.id, ticket.id);
     assert.equal(restoredTicket.conversation_id, restoredRoom.id);
     assert.equal(restoredTicket.revision, updatedTicket.revision);
     assert.equal(restoredTicket.status, updatedTicket.status);
-    assert.deepEqual(await api(url, "/v1/tickets/" + restoredTicket.id, { token: agent.token }), restoredTicket);
-    assert.deepEqual(await api(url, oldTicketPath + "/events", { token: agent.token }),
-      ticketEvents.map((event) => event.actor_id === agent.actor_id ? { ...event, actor_id: sessionActor } : event));
-    const oldSchedule = "/v1/staff/" + agent.actor_id + "/schedule";
-    assert.deepEqual(await api(url, oldSchedule, { token: agent.token }),
-      await api(url, "/v1/staff/" + sessionActor + "/schedule", { token: agent.token }));
+    assert.deepEqual(await api(url, ticketPath + "/events", { token: agent.token }), ticketEvents);
     const guestIdentity = await api(url, "/v1/session", { token: guest.token });
     assert.match(guestIdentity.actor_id, /^[1-9][0-9]{0,18}$/);
     assert.equal(history[0].author_id, guestIdentity.actor_id);
     assert.equal(restoredRoom.requester_id, guestIdentity.actor_id);
-    await api(url, oldTicketPath, { token: outsider.token, status: 404 });
-    if (legacyQueue) {
-      const queues = await api(url, "/v1/queues", { token: guest.token });
-      assert.equal(queues.length, 1);
-      const queueID = queues[0].id;
-      assert.match(queueID, /^[1-9][0-9]{0,18}$/);
-      assert.equal(restoredTicket.queue_id, queueID);
-      assert.deepEqual(await api(url, "/v1/queues?after=" + legacyQueueKey, { token: guest.token }), []);
-      const migrated = mysqlCommand("USE " + target + "; SELECT COUNT(*) FROM support_queues q " +
-        "JOIN conversations c ON c.tenant_id = q.tenant_id AND c.queue_id = q.id " +
-        "JOIN support_queue_members m ON m.tenant_id = q.tenant_id AND m.queue_id = q.id AND m.agent_id = c.agent_id " +
-        "JOIN ticket_sla_policies p ON p.tenant_id = q.tenant_id AND p.queue_key = q.id AND p.resolution_minutes = 45 " +
-        "JOIN ticket_sla_policies d ON d.tenant_id = q.tenant_id AND d.queue_key = 0 AND d.resolution_minutes = 90")
-        .toString().trim().split(/\s+/);
-      assert.equal(migrated.at(-1), "1");
-      if (legacyRequesterScope) {
-        const scope = mysqlCommand("SELECT requester_queue_id FROM " + target + ".chat_sessions WHERE token_hash = UNHEX('" +
-          createHash("sha256").update(guest.token).digest("hex") + "')").toString().trim().split(/\s+/);
-        assert.equal(scope.at(-1), queueID);
-      }
-      await api(url, "/v1/queues?after=" + legacyQueueKey, { token: outsider.token, status: 404 });
-    }
+    await api(url, ticketPath, { token: outsider.token, status: 404 });
     await api(url, path + "/messages", { token: outsider.token, status: 404 });
     const duplicate = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
     assert.equal(duplicate.id, history[0].id);
@@ -360,58 +218,8 @@ try {
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);
-    if (legacyCall) {
-      const latestCall = await api(url, path + "/calls/latest", { token: agent.token });
-      assert.equal(typeof latestCall.id, "string");
-      assert.match(latestCall.id, /^[1-9][0-9]{0,18}$/);
-      assert.equal(latestCall.state, "ringing");
-      const queued = mysqlCommand("SELECT call_id FROM " + target + ".push_outbox WHERE call_id IS NOT NULL")
-        .toString().trim().split(/\s+/);
-      assert.equal(queued.at(-1), latestCall.id);
-      const legacyState = path + "/calls/" + legacyCallKey + "/state";
-      await api(url, legacyState, { method: "POST", token: outsider.token, body: { action: "end" }, status: 404 });
-      const ended = await api(url, legacyState, { method: "POST", token: guest.token, body: { action: "end" } });
-      assert.equal(ended.id, latestCall.id);
-      assert.equal(ended.state, "ended");
-    }
-    if (legacyKnowledge) {
-      const articles = "/v1/knowledge/articles/";
-      const article = await api(url, articles + legacyArticleKey, { token: agent.token });
-      assert.equal(typeof article.id, "string");
-      assert.match(article.id, /^[1-9][0-9]{0,18}$/);
-      assert.ok(BigInt(article.id) <= 9223372036854775807n);
-      assert.equal(article.body, "Published answer");
-      assert.equal(article.revision, 7);
-      assert.deepEqual(await api(url, articles + article.id, { token: agent.token }), article);
-      const outsideArticle = await api(url, articles + legacyArticleKey, { token: outsider.token });
-      assert.notEqual(outsideArticle.id, article.id);
-      await api(url, articles + article.id, { token: outsider.token, status: 404 });
-      const numericArticle = await api(url, articles + numericArticleID, { token: agent.token });
-      assert.equal(numericArticle.id, numericArticleID);
-      assert.equal(numericArticle.body, "Numeric answer");
-      const columnType = mysqlCommand(
-        "SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + target +
-        "' AND TABLE_NAME = 'knowledge_articles' AND COLUMN_NAME = 'id'"
-      ).toString().split(/\s+/);
-      assert.ok(columnType.includes("bigint"));
-    }
-    if (sourceBinary !== binary) {
-      const created = await api(url, "/v1/conversations", {
-        method: "POST", token: guest.token, body: { subject: "After upgrade", request_key: randomUUID() },
-      });
-      assert.equal(typeof created.id, "string");
-      assert.match(created.id, /^[1-9][0-9]{0,18}$/);
-      assert.ok(BigInt(created.id) <= 9223372036854775807n);
-      const conversations = await api(url, "/v1/conversations", { token: guest.token });
-      assert.ok(conversations.some((room) => room.id === created.id));
-      assert.ok(conversations.some((room) => room.id === restoredRoom.id));
-    }
   });
   console.log(`PASS: restored ${backup.length} bytes in ${Math.round(performance.now() - began)} ms with sessions, messages, tickets, isolation and idempotency`);
-  if (sourceBinary !== binary) console.log("PASS: previous-version database restored and upgraded by the current binary");
-  if (legacyQueue) console.log("PASS: queue references, requester scope, and SLA policies upgraded");
-  if (legacyCall) console.log("PASS: call and queued push IDs upgraded with legacy call URLs");
-  if (legacyKnowledge) console.log("PASS: knowledge article IDs upgraded with legacy URLs and tenant isolation");
   if (objectPath) console.log("PASS: restored private attachment from a separate S3 bucket with tenant isolation");
 } finally {
   mysqlCommand(`DROP DATABASE IF EXISTS \`${source}\`; DROP DATABASE IF EXISTS \`${target}\`;`);

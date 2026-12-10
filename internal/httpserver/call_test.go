@@ -184,19 +184,7 @@ func TestCallMySQL(t *testing.T) {
 	if ticket.Provider != "alpha" || ticket.Room != call.ID.String() || ticket.Participant != guest.ActorID.String() || !strings.HasPrefix(ticket.Token, "alpha/") {
 		t.Fatalf("wrong credential for pinned provider: %+v", ticket)
 	}
-	const legacyCallKey = "legacy-rtc-key"
-	if _, err := db.ExecContext(ctx, "UPDATE calls SET legacy_call_key = ? WHERE id = ?", legacyCallKey, call.ID); err != nil {
-		t.Fatal(err)
-	}
-	legacyCredentials := path + "/" + legacyCallKey + "/credentials"
-	check(switched, "POST", legacyCredentials, guest.Token, "", 200, &ticket)
-	if ticket.Room != legacyCallKey {
-		t.Fatalf("legacy call room changed: %+v", ticket)
-	}
-	check(switched, "POST", credentials, winner.token, "", 200, &ticket)
-	if ticket.Room != legacyCallKey {
-		t.Fatalf("canonical call URL issued a different room: %+v", ticket)
-	}
+	check(switched, "POST", path+"/not-a-call-id/credentials", guest.Token, "", 404, nil)
 	check(switched, "POST", action, guest.Token, `{"action":"end"}`, 200, &current)
 	if current.State != "ended" {
 		t.Fatalf("unexpected end: %+v", current)

@@ -10,8 +10,8 @@ import (
 type Capabilities struct {
 	Voice       bool `json:"voice"`
 	Attachments bool `json:"attachments"`
-	// PlatformSupport reports whether the caller's tenant is linked to a
-	// platform tenant that its agents can contact as merchant requesters.
+	// PlatformSupport reports whether the caller's tenant has a parent
+	// organization that its agents can contact as merchant requesters.
 	PlatformSupport bool `json:"platform_support"`
 	// PlatformName names the parent organization that platform support
 	// reaches, when the tenant was placed under one by its platform.
@@ -19,7 +19,7 @@ type Capabilities struct {
 }
 
 // platformLinkFor returns the organization the caller's agents can contact:
-// a link from IM_REQUESTER_CONFIG, or else the tenant's parent organization.
+// the tenant's parent organization.
 func (s *Service) platformLinkFor(ctx context.Context, caller actor) (platformLink, bool, error) {
 	if caller.role != "agent" {
 		return platformLink{}, false, nil
@@ -30,18 +30,15 @@ func (s *Service) platformLinkFor(ctx context.Context, caller actor) (platformLi
 		caller.tenantID).Scan(&slug, &kind, &parentSlug, &parentName); err != nil {
 		return platformLink{}, false, lookupError(err)
 	}
-	if link, linked := s.platformLinks[slug]; linked {
-		return link, true, nil
-	}
 	if parentSlug == "" {
 		return platformLink{}, false, nil
 	}
 	return platformLink{platform: parentSlug, shop: slug, name: parentName, kind: kind}, true, nil
 }
 
-// openPlatformSupport issues a platform tenant session for an agent of a
-// linked merchant tenant. The agent becomes a merchant requester for the
-// configured shop, so the platform sees one stable identity per agent.
+// openPlatformSupport issues a session in the parent organization for an
+// agent of a child organization. The agent becomes a merchant requester for
+// the child, so the parent sees one stable identity per agent.
 func (s *Service) openPlatformSupport(ctx context.Context, caller actor) (Session, error) {
 	if caller.role != "agent" {
 		return Session{}, ErrForbidden
@@ -75,6 +72,6 @@ func (s *Service) openPlatformSupport(ctx context.Context, caller actor) (Sessio
 	}
 	return s.issueRequesterSession(ctx, link.platform, requesterIdentity{
 		Kind: "merchant", Subject: "staff:" + caller.tenantID.String() + ":" + caller.id.String(),
-		Shop: link.shop, QueueID: link.queueID, DisplayName: name, KindLabel: link.kind,
+		Shop: link.shop, DisplayName: name, KindLabel: link.kind,
 	})
 }

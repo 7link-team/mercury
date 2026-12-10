@@ -28,8 +28,8 @@ type profiledInbox struct {
 }
 
 // TestRequesterProfilesMySQL covers how agents identify requesters, how
-// queue-bound sessions report their queue, and how merchant staff open a
-// platform support session from their own workbench.
+// queue-bound sessions report their queue, and how staff of a child
+// organization open a platform support session from their own workbench.
 func TestRequesterProfilesMySQL(t *testing.T) {
 	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
 	if dsn == "" {
@@ -58,7 +58,8 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	platformKey, shopKey := rand.Text()+rand.Text(), rand.Text()+rand.Text()
+	signer := testPlatform(t, service)
+	openGuests(t, db, platformTenant)
 	var ready atomic.Bool
 	api := handler(&ready, service)
 	check := func(method, path, token, body string, status int, out any) {
@@ -83,39 +84,26 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 	var merchantQueue support.Queue
 	check("POST", "/v1/queues", platformAgent.Token, `{"name":"Merchant inquiries"}`, 200, &merchantQueue)
 	check("PUT", "/v1/queues/"+merchantQueue.ID.String()+"/members/"+platformAgent.ActorID.String(), platformAgent.Token, `{"member":true}`, 200, nil)
-	configure := func(document map[string]any) {
-		t.Helper()
-		raw, err := json.Marshal(document)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := service.ConfigureRequesterSessions(strings.NewReader(string(raw))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	configure(map[string]any{
-		platformTenant: map[string]any{"secret": platformKey, "merchant_tenants": map[string]any{
-			shopTenant: map[string]any{"shop": "shop-7", "queue_id": merchantQueue.ID.String()},
-		}},
-		shopTenant: shopKey,
-	})
+	// The platform places the shop under itself.
+	check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(shopTenant, "shop-customer",
+		map[string]any{"tenant": map[string]any{"id": shopTenant, "parent": map[string]any{"id": platformTenant}}})), 200, nil)
 
 	// Agents see whether a conversation comes from a customer, a merchant, or a guest.
-	exchange := func(tenant, secret, body string) support.Session {
+	exchange := func(subject string, extra map[string]any) support.Session {
 		t.Helper()
 		var session support.Session
-		check("POST", "/v1/tenants/"+tenant+"/requester-sessions", secret, body, 200, &session)
+		check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(platformTenant, subject, extra)), 200, &session)
 		return session
 	}
-	customer := exchange(platformTenant, platformKey, `{"kind":"customer","subject":"account-14","display_name":"Ana Lim"}`)
-	merchant := exchange(platformTenant, platformKey, `{"kind":"merchant","subject":"member-23","shop":"shop-9","display_name":"Shop 9 · Ben"}`)
+	customer := exchange("account-14", map[string]any{"name": "Ana Lim"})
+	merchant := exchange("member-23", map[string]any{"org": "shop-9", "name": "Shop 9 · Ben"})
 	var guest support.Session
 	check("POST", "/v1/tenants/"+platformTenant+"/guest-sessions", "", "", 200, &guest)
 	for _, opened := range []struct{ token, subject string }{{customer.Token, "Order refund"}, {merchant.Token, "Settlement delay"}, {guest.Token, "Anonymous question"}} {
 		check("POST", "/v1/conversations", opened.token, `{"request_key":"`+strings.ToLower(rand.Text())+`","subject":"`+opened.subject+`"}`, 200, nil)
 	}
 	// A later exchange without a display name keeps the stored name.
-	exchange(platformTenant, platformKey, `{"kind":"customer","subject":"account-14"}`)
+	exchange("account-14", nil)
 	profiles := func(token string) map[string]*requesterProfile {
 		t.Helper()
 		var inbox profiledInbox
@@ -139,17 +127,12 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 	if got := profiles(customer.Token)["Order refund"]; got != nil {
 		t.Fatalf("requesters must not receive requester profiles: %+v", got)
 	}
-	for _, body := range []string{
-		`{"kind":"customer","subject":"account-15","display_name":" "}`,
-		`{"kind":"customer","subject":"account-15","display_name":"bad\u0007name"}`,
-	} {
-		check("POST", "/v1/tenants/"+platformTenant+"/requester-sessions", platformKey, body, 400, nil)
+	for _, name := range []string{" ", "bad\u0007name", strings.Repeat("名", 161)} {
+		check("POST", "/v1/platform/sessions", "", assertion(signer, requesterClaims(platformTenant, "account-15", map[string]any{"name": name})), 400, nil)
 	}
-	check("POST", "/v1/tenants/"+platformTenant+"/requester-sessions", platformKey,
-		`{"kind":"customer","subject":"account-15","display_name":"`+strings.Repeat("名", 161)+`"}`, 422, nil)
 
 	// A queue-bound session reports its queue so clients do not offer others.
-	bound := exchange(platformTenant, platformKey, `{"kind":"merchant","subject":"member-24","shop":"shop-9","queue_id":"`+merchantQueue.ID.String()+`"}`)
+	bound := exchange("member-24", map[string]any{"org": "shop-9", "queue": "Merchant inquiries"})
 	var info map[string]any
 	check("GET", "/v1/session", bound.Token, "", 200, &info)
 	if info["queue_id"] != merchantQueue.ID.String() {
@@ -165,13 +148,13 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 	var capabilities map[string]any
 	check("GET", "/v1/capabilities", shopAgent.Token, "", 200, &capabilities)
 	if capabilities["platform_support"] != true {
-		t.Fatalf("linked merchant agents need platform support: %+v", capabilities)
+		t.Fatalf("agents of a child organization need platform support: %+v", capabilities)
 	}
 	for _, token := range []string{otherAgent.Token, platformAgent.Token, customer.Token} {
 		capabilities = nil
 		check("GET", "/v1/capabilities", token, "", 200, &capabilities)
 		if capabilities["platform_support"] != false {
-			t.Fatalf("platform support must be limited to linked merchant agents: %+v", capabilities)
+			t.Fatalf("platform support must be limited to agents of a child organization: %+v", capabilities)
 		}
 	}
 	check("POST", "/v1/platform-support/sessions", otherAgent.Token, "", 404, nil)
@@ -185,12 +168,12 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 	}
 	info = nil
 	check("GET", "/v1/session", contact.Token, "", 200, &info)
-	if info["queue_id"] != merchantQueue.ID.String() || info["role"] != "guest" {
-		t.Fatalf("platform contact must be a merchant requester bound to the configured queue: %+v", info)
+	if _, bound := info["queue_id"]; bound || info["role"] != "guest" {
+		t.Fatalf("platform contact must be an unbound merchant requester: %+v", info)
 	}
 	check("POST", "/v1/conversations", contact.Token, `{"request_key":"platform-contact","subject":"Payout question"}`, 200, nil)
-	if got := profiles(platformAgent.Token)["Payout question"]; got == nil || *got != (requesterProfile{Kind: "merchant", Shop: "shop-7", Name: "Seventh Street Fashion · owner"}) {
-		t.Fatalf("platform agents must see the linked shop: %+v", got)
+	if got := profiles(platformAgent.Token)["Payout question"]; got == nil || *got != (requesterProfile{Kind: "merchant", Shop: shopTenant, Name: "Seventh Street Fashion · owner"}) {
+		t.Fatalf("platform agents must see the child organization: %+v", got)
 	}
 	// The platform contact session cannot read the merchant tenant's own conversations.
 	check("GET", "/v1/conversations", contact.Token, "", 200, nil)
@@ -199,21 +182,6 @@ func TestRequesterProfilesMySQL(t *testing.T) {
 	for _, room := range shopView {
 		if room.Subject == "Payout question" {
 			t.Fatal("platform conversations must stay in the platform tenant")
-		}
-	}
-
-	for _, document := range []string{
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"Bad Slug":{"shop":"shop-7"}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + shopTenant + `":{"shop":" "}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + shopTenant + `":{"shop":"shop-7","queue_id":"bad id"}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + shopTenant + `":{"shop":"shop-7","extra":true}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + platformTenant + `":{"shop":"shop-7"}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + shopTenant + `":{"shop":"shop-7"}}},` +
-			`"` + otherTenant + `":{"secret":"` + platformKey + `","merchant_tenants":{"` + shopTenant + `":{"shop":"shop-7"}}}}`,
-		`{"` + platformTenant + `":{"secret":"` + platformKey + `","require_routed_requesters":true,"merchant_tenants":{"` + shopTenant + `":{"shop":"shop-7"}}}}`,
-	} {
-		if err := service.ConfigureRequesterSessions(strings.NewReader(document)); err == nil {
-			t.Fatalf("expected an invalid platform link: %s", document)
 		}
 	}
 }

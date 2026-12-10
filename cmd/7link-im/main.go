@@ -133,10 +133,6 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	if mailConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_MAIL_CONFIG")
 	}
-	requesterConfig := os.Getenv("IM_REQUESTER_CONFIG")
-	if requesterConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
-		return fmt.Errorf("IM_REQUESTER_CONFIG requires IM_MYSQL_DSN")
-	}
 	rtcConfig := os.Getenv("IM_RTC_CONFIG")
 	if rtcConfig != "" && os.Getenv("IM_MYSQL_DSN") == "" {
 		return fmt.Errorf("IM_MYSQL_DSN is required with IM_RTC_CONFIG")
@@ -254,17 +250,6 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			probes["redis"] = broker.Probe
 		}
 		chat.SetIDSource(base.IDs)
-		if requesterConfig != "" {
-			file, err := os.Open(requesterConfig)
-			if err != nil {
-				return fmt.Errorf("open requester session configuration: %w", err)
-			}
-			err = chat.ConfigureRequesterSessions(file)
-			file.Close()
-			if err != nil {
-				return fmt.Errorf("load requester session configuration: %w", err)
-			}
-		}
 		if mailConfig != "" {
 			file, err := os.Open(mailConfig)
 			if err != nil {

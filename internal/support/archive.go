@@ -140,7 +140,6 @@ type archivedMessage struct {
 
 type archivedAttachment struct {
 	ObjectID   guid.ID   `json:"object_id"`
-	LegacyKey  string    `json:"legacy_key,omitempty"`
 	MessageSeq int64     `json:"message_seq"`
 	FileName   string    `json:"file_name"`
 	Kind       string    `json:"kind"`
@@ -403,11 +402,11 @@ func (s *Service) readArchiveObject(ctx context.Context, tenant, id guid.ID) (ar
 	if err != nil {
 		return object, false, err
 	}
-	err = eachRow(ctx, tx, `SELECT object_id, COALESCE(legacy_object_key, ''), message_seq, file_name, kind, media_type, size_bytes, digest, created_at, created_by
+	err = eachRow(ctx, tx, `SELECT object_id, message_seq, file_name, kind, media_type, size_bytes, digest, created_at, created_by
 		FROM conversation_attachments WHERE tenant_id = ? AND conversation_id = ? AND message_seq IS NOT NULL ORDER BY message_seq`,
 		[]any{tenant, id}, func(rows *sql.Rows) error {
 			var item archivedAttachment
-			if err := rows.Scan(&item.ObjectID, &item.LegacyKey, &item.MessageSeq, &item.FileName, &item.Kind, &item.MediaType,
+			if err := rows.Scan(&item.ObjectID, &item.MessageSeq, &item.FileName, &item.Kind, &item.MediaType,
 				&item.Size, &item.Digest, &item.CreatedAt, &item.CreatedBy); err != nil {
 				return err
 			}

@@ -165,7 +165,7 @@ func testAttachments(t *testing.T, objects support.AttachmentStore) {
 		api.ServeHTTP(result, req)
 		return result
 	}
-	request("POST", base+"/messages", guest.Token, `{"request_key":"legacy","body":"Existing text"}`, 200, nil)
+	request("POST", base+"/messages", guest.Token, `{"request_key":"text-only","body":"Existing text"}`, 200, nil)
 	bytesToSend := []byte("example file contents")
 	const name = "资料-é.txt"
 	check(upload(outside.Token, "x", name, "file", bytesToSend), 404, nil)

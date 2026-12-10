@@ -25,7 +25,7 @@ Excluded:
 
 | Dimension | Rule |
 |---|---|
-| Evidence | Server values come from the HTTP request. Client values are unverified and labelled as reported by the client. Attributes are verified by the integrating backend through the tenant secret. |
+| Evidence | Server values come from the HTTP request. Client values are unverified and labelled as reported by the client. Attributes are verified by the integrating backend, which signs them in its assertion. |
 | Workflow | Context is written once, in the same transaction that creates the conversation. A repeated request with the same `request_key` keeps the original context. There are no other transitions. |
 | Access control | Agents of the tenant read context for conversations they can see in their inbox: assigned to them, or unassigned and open in a queue they belong to or the default queue. Requesters and other tenants receive HTTP 404. |
 | Validation | `channel`: `web`, `h5`, `app`, `desktop`, or `mini_program`. URLs: absolute `http` or `https`, at most 2048 characters. Page and item titles: at most 200 characters. Referrer: URL or empty. Locale: at most 35 characters of letters, digits, and hyphens. Time zone: a valid IANA name, at most 64 characters. App name 64, version 32, platform 32 characters. Item type: `product`, `order`, `service`, or `other`; item ID 128; price text 32 characters. Attributes: at most 12 entries, label 1–32 and value 1–200 characters. Text must be valid UTF-8 without control characters. Invalid values return HTTP 400 and create nothing. User-Agent is truncated to 512 bytes. |

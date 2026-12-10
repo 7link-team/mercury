@@ -59,6 +59,7 @@ To build from source, replace `--no-build` with `--build` and skip the image var
 | MySQL TLS | `IM_MYSQL_TLS` defaults to `verify`: a MySQL server on another host is reached over TLS with a verified certificate, and a DSN with `tls=false` or `tls=preferred` to a remote host is refused. Loopback and Unix sockets are exempt. `IM_MYSQL_TLS=off` allows clear text; use it only inside a trusted private network. |
 | Database accounts | Set `IM_MIGRATE_DSN` to an account that may change the schema; the serving account in `IM_MYSQL_DSN` then needs only data rights. Without it, migrations use `IM_MYSQL_DSN`. |
 | Retention | Closed conversations are deleted after `IM_ARCHIVE_RETENTION_MONTHS` (default 24) and visitor IP addresses cleared after `IM_ARCHIVE_CLIENT_IP_DAYS` (default 90), with or without object storage. `0` keeps them. |
+| Anonymous visitors | With `IM_PLATFORM_JWKS_URL` set, each organization refuses anonymous chat until its administrator turns it on under Queue settings → Anonymous visitors in the console. Customers signed in through the platform are unaffected. |
 | Hardening | The gateway sends security headers (Content-Security-Policy, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`) and hides its version (`server_tokens off`). Containers run read-only with all capabilities dropped and `no-new-privileges`. |
 
 ### RDS with a private CA
@@ -78,24 +79,7 @@ To build from source, replace `--no-build` with `--build` and skip the image var
 ## Upgrades
 
 - Take a MySQL backup before upgrading. To roll back, restore that backup before starting the previous version.
-- New installations delete closed conversations after 24 months and clear visitor IP addresses after 90 days. An upgraded database that already holds conversations keeps everything, as before: the upgrade records 0 for both in the console, with an entry in the change history. Deletion cannot be undone, so it starts only when an operator sets a period on the console settings page.
-- The queue policy `welcome` text became `replies` with a welcome and a no-agent text per language. An existing welcome is copied to every language. The old column stays until the next release so a rolling upgrade keeps working.
-- MySQL on another host now requires verified TLS (see `IM_MYSQL_TLS` above). A deployment that reaches a remote MySQL without TLS, such as Compose with `tcp(mysql:3306)`, fails to start after the upgrade until you configure a CA (`IM_MYSQL_TLS_CA_FILE` or `IM_RDS_CA_FILE`) or set `IM_MYSQL_TLS=off` for a trusted private network.
-- With a platform configured (`IM_PLATFORM_JWKS_URL`), anonymous visitors can no longer chat with any existing organization after the upgrade; customers signed in through the platform are unaffected. An organization's administrator opens anonymous chat again under Queue settings → Anonymous visitors in the console.
 - Migrations wait at most 5 seconds for a table lock and retry after 2 seconds, up to 30 times. A schema change waiting for a lock holds up every other query on that table, so the short wait keeps traffic moving while an old transaction is still open. If the table stays locked for all attempts (about three and a half minutes), the migration stops with an error that names the lock wait: end the long-running transaction (see `SHOW PROCESSLIST` or `information_schema.innodb_trx`) and start again. A statement inside a migration's transaction that times out on a row lock is not retried and fails with the same advice.
-- Migrations 31 to 39 convert IDs to Snowflake IDs. Stop all replicas, run the migrations, then start the new version. Legacy URLs and keys keep working:
-
-| Migration | Converts |
-|---|---|
-| 31 | knowledge article IDs (legacy article URLs kept per tenant) |
-| 32 | attachment IDs (object keys kept) |
-| 33 | call IDs and queued call pushes (legacy call URLs and RTC room names kept) |
-| 34 | ticket IDs and event references (legacy ticket URLs kept) |
-| 35 | queue IDs, routing and SLA references (legacy queue keys accepted) |
-| 36 | tenant IDs and references, including pending realtime channels |
-| 37 | conversation IDs and references (legacy conversation URLs kept) |
-| 38 | actor IDs and pending realtime channels (legacy actor keys accepted) |
-| 39 | message and transfer IDs (message sequences stay the cursor) |
 
 ## Verify a build
 
@@ -132,7 +116,6 @@ Run `node web/test/restore.mjs`.
 - Needs `IM_TEST_BINARY` and `IM_TEST_REDIS_URL`. Defaults to `root` on `127.0.0.1:3306`; change with `IM_TEST_MYSQL_PORT`, `IM_TEST_MYSQL_USER`, `MYSQL_PWD`. The account must create and drop databases. Use `IM_TEST_MYSQL_CLI` and `IM_TEST_MYSQLDUMP_CLI` when the clients are not on PATH.
 - It seeds conversations, messages and tickets, restores a logical dump into a second database, and checks authorization, sequences, ticket revisions, tenant isolation, idempotent retries and new writes.
 - `IM_TEST_S3_ENDPOINT`, `IM_TEST_S3_ACCESS_KEY`, `IM_TEST_S3_SECRET_KEY` (and optional `IM_TEST_S3_REGION`) add attachment restoration; needs curl with `--aws-sigv4`.
-- `IM_TEST_UPGRADE_BINARY` seeds with a previous version and migrates with `IM_TEST_BINARY`. CI uses `v0.1.0`.
 
 In staging, also verify RDS point-in-time recovery, object storage restoration, Redis Cluster failover and readiness before switching traffic, and record the recovery time at production size.
 

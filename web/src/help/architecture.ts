@@ -1,4 +1,4 @@
-import { a, b, c, type Chapter, type HelpLocale } from "./types";
+import { b, c, type Chapter, type HelpLocale } from "./types";
 
 /**
  * Integration architecture chapter: network zones, end-to-end sequences,
@@ -214,7 +214,7 @@ interface Copy {
   title: string; intro: string;
   zones: string; zonesText: string; exposure: string; exposureHead: string[]; exposureRows: [string, string, string][];
   never: string;
-  flows: string; webTitle: string; mobileTitle: string; flowsNote: string; legacy: [string, string, string];
+  flows: string; webTitle: string; mobileTitle: string; flowsNote: string;
   deploy: string; deployTitle: string; deployItems: string[];
   security: string; securityHead: string[]; securityRows: [string, string][];
   performance: string; performanceHead: string[]; performanceRows: [string, string][]; capacity: string;
@@ -233,7 +233,6 @@ const copy: Record<HelpLocale, Copy> = {
       ["/v1/*", "公网", "会话令牌"],
       ["/v1/platform/sessions、/revocations、/tenant-states", "公网路由，仅服务端调用", "签名断言"],
       ["/v1/session/handoffs/redeem", "公网", "一次性交接码"],
-      ["/v1/tenants/{slug}/requester-sessions、/revoke（旧方式）", "公网路由，仅服务端调用", "租户密钥"],
       ["/v1/tenants/{slug}/guest-sessions", "公网，每来源每分钟 30 次", "无"],
       ["/connection/websocket", "公网，须同源", "会话令牌"],
       ["/docs、/openapi.json、/openapi.yaml", "公网，IM_API_DOCS=off 可关闭", "无"],
@@ -242,7 +241,6 @@ const copy: Record<HelpLocale, Copy> = {
     ],
     never: "签名私钥只在 Spring Boot 服务端使用，绝不下发到浏览器、应用或日志；只公开公钥。浏览器只拿到一次性交接码，不拿会话令牌。",
     flows: "端到端链路", webTitle: "顾客从 Web 或 H5 咨询", mobileTitle: "带推送的移动应用",
-    legacy: ["这些图是新集成使用的签名断言流程。早期集成使用租户密钥调用 requester-sessions，仍然可用，见", "旧的租户密钥", "。"],
     flowsNote: "商家成员咨询平台时流程相同，只是租户为平台、kind 为 merchant，并由平台先校验成员代表店铺的权限。",
     deploy: "部署架构", deployTitle: "生产部署",
     deployItems: [
@@ -255,10 +253,9 @@ const copy: Record<HelpLocale, Copy> = {
     securityRows: [
       ["签名断言", "用你的私钥签发（RS256、ES256 或 EdDSA），最多 5 分钟有效，每个 jti 只接受一次；IM 用 JWKS 公钥校验。轮换时先把新密钥和旧密钥一起发布，再切换签名。"],
       ["交接码", "浏览器链接只带一次性交接码，一分钟内只能使用一次，不带会话令牌。"],
-      ["旧的租户密钥", "仅用于早期集成：每个租户至少 32 个随机字符，轮换需要滚动重启所有副本。"],
       ["访客身份", "IM 信任断言中的组织、kind、subject 和 shop，因此平台必须先认证用户并校验店铺成员关系。"],
       ["会话令牌", "有效期 1 小时；退出或停用时撤销，同时断开所有副本上的连接。"],
-      ["队列绑定", "绑定 queue_id 的令牌不能在其他队列创建会话；require_routed_requesters 强制所有会话经过平台。"],
+      ["队列绑定", "断言的 queue 声明绑定了队列的令牌不能在其他队列创建会话；要让所有会话经过平台，各组织保持匿名访客关闭即可。"],
       ["实时通道", "订阅由服务端决定；发布只有 {type: sync}，正文不经过消息代理；WebSocket 要求同源。"],
       ["租户隔离", "每条查询按 tenant_id 限定；坐席只看本租户本队列，访客只看自己的会话。"],
       ["推送", "通知只带新消息键、会话 ID 和序号，不含正文。"],
@@ -294,7 +291,6 @@ const copy: Record<HelpLocale, Copy> = {
       ["/v1/*", "Public", "Session token"],
       ["/v1/platform/sessions, /revocations, /tenant-states", "Public route, server-to-server only", "Signed assertion"],
       ["/v1/session/handoffs/redeem", "Public", "One-time hand-off code"],
-      ["/v1/tenants/{slug}/requester-sessions, /revoke (earlier method)", "Public route, server-to-server only", "Tenant secret"],
       ["/v1/tenants/{slug}/guest-sessions", "Public, 30 per minute per source", "None"],
       ["/connection/websocket", "Public, same origin", "Session token"],
       ["/docs, /openapi.json, /openapi.yaml", "Public; IM_API_DOCS=off turns off", "None"],
@@ -303,7 +299,6 @@ const copy: Record<HelpLocale, Copy> = {
     ],
     never: "The signing private key stays in the Spring Boot backend. Never send it to a browser, an app or a log; only the public key is published. Browsers get a one-time hand-off code, never a session token.",
     flows: "End-to-end flows", webTitle: "Customer asks from Web or H5", mobileTitle: "Mobile app with push",
-    legacy: ["These diagrams show the signed-assertion flow for new integrations. Earlier integrations call requester-sessions with a tenant secret, which still works; see ", "Earlier tenant secrets", "."],
     flowsNote: "A merchant member asking the platform follows the same flow with the platform tenant and kind merchant, after the platform checks that the member may represent the shop.",
     deploy: "Deployment architecture", deployTitle: "Production deployment",
     deployItems: [
@@ -316,10 +311,9 @@ const copy: Record<HelpLocale, Copy> = {
     securityRows: [
       ["Signed assertions", "Signed with your private key (RS256, ES256 or EdDSA), valid for at most 5 minutes, each jti accepted once; IM checks them with the JWKS public keys. Rotate by publishing the new key next to the old one, then switching signing."],
       ["Hand-off codes", "Browser links carry a one-time hand-off code that works once, within a minute, never a session token."],
-      ["Earlier tenant secret", "For earlier integrations only: at least 32 random characters per tenant; rotation needs a rolling restart of every replica."],
       ["Requester identity", "IM trusts the organization, kind, subject and shop in the assertion, so the platform authenticates the user and checks shop membership first."],
       ["Session tokens", "Valid for one hour. Revoke on sign-out or suspension, which also disconnects sockets on every replica."],
-      ["Queue binding", "A token bound to queue_id cannot create conversations in another queue. require_routed_requesters forces every conversation through the platform."],
+      ["Queue binding", "A token bound to a queue by the assertion's queue claim cannot create conversations in another queue. To route every conversation through the platform, leave Anonymous visitors off in each organization."],
       ["Realtime", "The server decides subscriptions. Publications carry only {type: sync}, so message text never crosses the broker. The WebSocket requires the same origin."],
       ["Tenant isolation", "Every query is scoped by tenant_id. Agents see their tenant and queues; requesters see only their own conversations."],
       ["Push", "Notifications carry the new-message key, conversation ID and sequence, never text."],
@@ -355,7 +349,6 @@ const copy: Record<HelpLocale, Copy> = {
       ["/v1/*", "Awam", "Token sesi"],
       ["/v1/platform/sessions, /revocations, /tenant-states", "Laluan awam, pelayan ke pelayan sahaja", "Penegasan bertandatangan"],
       ["/v1/session/handoffs/redeem", "Awam", "Kod serah sekali guna"],
-      ["/v1/tenants/{slug}/requester-sessions, /revoke (kaedah terdahulu)", "Laluan awam, pelayan ke pelayan sahaja", "Rahsia penyewa"],
       ["/v1/tenants/{slug}/guest-sessions", "Awam, 30 seminit bagi setiap sumber", "Tiada"],
       ["/connection/websocket", "Awam, asal yang sama", "Token sesi"],
       ["/docs, /openapi.json, /openapi.yaml", "Awam; IM_API_DOCS=off mematikannya", "Tiada"],
@@ -364,7 +357,6 @@ const copy: Record<HelpLocale, Copy> = {
     ],
     never: "Kunci tandatangan peribadi kekal dalam backend Spring Boot. Jangan sekali-kali hantar kepada pelayar, aplikasi atau log; hanya kunci awam diterbitkan. Pelayar mendapat kod serah sekali guna, tidak pernah token sesi.",
     flows: "Aliran hujung ke hujung", webTitle: "Pelanggan bertanya dari Web atau H5", mobileTitle: "Aplikasi mudah alih dengan pemberitahuan",
-    legacy: ["Rajah ini menunjukkan aliran penegasan bertandatangan untuk integrasi baharu. Integrasi terdahulu memanggil requester-sessions dengan rahsia penyewa, yang masih berfungsi; lihat ", "Rahsia penyewa terdahulu", "."],
     flowsNote: "Ahli peniaga yang bertanya kepada platform mengikut aliran yang sama dengan penyewa platform dan kind merchant, selepas platform menyemak bahawa ahli itu boleh mewakili kedai.",
     deploy: "Seni bina penempatan", deployTitle: "Penempatan pengeluaran",
     deployItems: [
@@ -377,10 +369,9 @@ const copy: Record<HelpLocale, Copy> = {
     securityRows: [
       ["Penegasan bertandatangan", "Ditandatangani dengan kunci peribadi anda (RS256, ES256 atau EdDSA), sah paling lama 5 minit, setiap jti diterima sekali; IM menyemaknya dengan kunci awam JWKS. Putar dengan menerbitkan kunci baharu bersama kunci lama, kemudian tukar tandatangan."],
       ["Kod serah", "Pautan pelayar membawa kod serah sekali guna yang berfungsi sekali, dalam satu minit, tidak pernah token sesi."],
-      ["Rahsia penyewa terdahulu", "Untuk integrasi terdahulu sahaja: sekurang-kurangnya 32 aksara rawak bagi setiap penyewa; putaran memerlukan mula semula berperingkat setiap replika."],
       ["Identiti peminta", "IM mempercayai organisasi, kind, subject dan shop dalam penegasan, jadi platform mesti mengesahkan pengguna dan keahlian kedai dahulu."],
       ["Token sesi", "Sah selama satu jam. Batalkan semasa log keluar atau penggantungan, yang turut memutuskan soket pada setiap replika."],
-      ["Pengikatan giliran", "Token yang terikat pada queue_id tidak boleh membuka perbualan dalam giliran lain. require_routed_requesters memaksa semua perbualan melalui platform."],
+      ["Pengikatan giliran", "Token yang terikat pada giliran melalui tuntutan queue dalam penegasan tidak boleh membuka perbualan dalam giliran lain. Untuk menghalakan semua perbualan melalui platform, biarkan Pelawat tanpa nama dimatikan dalam setiap organisasi."],
       ["Masa nyata", "Pelayan menentukan langganan. Penerbitan hanya membawa {type: sync}, jadi teks mesej tidak melalui broker. WebSocket memerlukan asal yang sama."],
       ["Pengasingan penyewa", "Setiap pertanyaan diskop oleh tenant_id. Ejen melihat penyewa dan giliran mereka; peminta hanya melihat perbualan sendiri."],
       ["Pemberitahuan", "Pemberitahuan membawa kunci mesej baharu, ID perbualan dan jujukan, tidak pernah teks."],
@@ -434,7 +425,6 @@ export function architecture(locale: HelpLocale): Chapter {
           { type: "diagram", source: webFlow(l), caption: t.webTitle },
           { type: "diagram", source: mobileFlow(l), caption: t.mobileTitle },
           { type: "p", text: t.flowsNote },
-          { type: "note", tone: "note", text: [t.legacy[0], a(t.legacy[1], "#legacy-secrets"), t.legacy[2]] },
         ],
       },
       {

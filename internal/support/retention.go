@@ -218,7 +218,7 @@ func (s *Service) purgeConversation(ctx context.Context, tenant, id guid.ID, mon
 			return false, err
 		}
 		for _, item := range object.Attachments {
-			attachments = append(attachments, attachmentObjectKey(item.ObjectID, sql.NullString{String: item.LegacyKey, Valid: item.LegacyKey != ""}))
+			attachments = append(attachments, item.ObjectID.String())
 		}
 	case !errors.Is(err, sql.ErrNoRows):
 		return false, err
@@ -263,14 +263,13 @@ func (s *Service) purgeConversation(ctx context.Context, tenant, id guid.ID, mon
 			VALUES (?, ?, ?, UTC_TIMESTAMP(6), 0)`, deletion, kind, key)
 		return err
 	}
-	err = eachRow(ctx, tx, `SELECT object_id, legacy_object_key FROM conversation_attachments
+	err = eachRow(ctx, tx, `SELECT object_id FROM conversation_attachments
 		WHERE tenant_id = ? AND conversation_id = ?`, []any{tenant, id}, func(rows *sql.Rows) error {
 		var object guid.ID
-		var legacy sql.NullString
-		if err := rows.Scan(&object, &legacy); err != nil {
+		if err := rows.Scan(&object); err != nil {
 			return err
 		}
-		attachments = append(attachments, attachmentObjectKey(object, legacy))
+		attachments = append(attachments, object.String())
 		return nil
 	})
 	if err != nil {
@@ -309,7 +308,6 @@ func (s *Service) purgeConversation(ctx context.Context, tenant, id guid.ID, mon
 		{"DELETE FROM conversation_transfers WHERE tenant_id = ? AND conversation_id = ?", pair},
 		{"DELETE FROM email_conversations WHERE tenant_id = ? AND conversation_id = ?", pair},
 		{"DELETE FROM conversation_archives WHERE tenant_id = ? AND conversation_id = ?", pair},
-		{"DELETE FROM conversation_legacy_keys WHERE tenant_id = ? AND new_id = ?", pair},
 		{"DELETE FROM conversations WHERE tenant_id = ? AND id = ?", pair},
 	} {
 		if _, err := tx.ExecContext(ctx, step.statement, step.args...); err != nil {

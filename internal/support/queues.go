@@ -154,9 +154,5 @@ func resolveQueueID(ctx context.Context, query rowQuerier, tenant guid.ID, key s
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	err = query.QueryRowContext(ctx, `SELECT queue_id FROM support_queue_legacy_keys WHERE tenant_id = ? AND legacy_key = ?`, tenant, key).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }

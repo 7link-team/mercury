@@ -131,7 +131,7 @@ func TestOpenAPIConventions(t *testing.T) {
 	if !slices.Contains(document.Components.Schemas["SetupRequest"].Required, "code") {
 		t.Errorf("SetupRequest.code is not required: %v", document.Components.Schemas["SetupRequest"].Required)
 	}
-	for _, id := range []string{"openRequesterSession", "revokeRequesterSessions", "openGuestSession"} {
+	for _, id := range []string{"openPlatformSession", "revokePlatformIdentity", "openGuestSession"} {
 		if seen[id] == "" {
 			t.Errorf("operation %s is missing", id)
 		}

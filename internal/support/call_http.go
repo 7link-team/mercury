@@ -82,11 +82,5 @@ func (s *Service) resolveCallID(ctx context.Context, caller actor, conversationI
 	if err == nil && !id.Zero() && id.String() == key {
 		return id, nil
 	}
-	if !keyPattern.MatchString(key) {
-		return 0, ErrNotFound
-	}
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM calls WHERE tenant_id = ? AND conversation_id = ?
-		AND legacy_call_key = ? AND (caller_id = ? OR callee_id = ?)`,
-		caller.tenantID, conversationID, key, caller.id, caller.id).Scan(&id)
-	return id, lookupError(err)
+	return 0, ErrNotFound
 }
