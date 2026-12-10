@@ -66,7 +66,8 @@ export function initLifecycle(screen: () => Screen, refresh: () => void, update:
   get("room-transfer-cancel").onclick = () => dialog.close();
   dialog.onclose = () => {
     pending = undefined;
-    if (!transfer.hidden) transfer.focus();
+    // Transfer sits in a closed menu, so focus goes back to the menu button.
+    if (!transfer.hidden) (transfer.offsetParent ? transfer : get("chat-more")).focus();
   };
   form.onsubmit = async (event) => {
     event.preventDefault();

@@ -1,19 +1,28 @@
-import { APIError, type SupportClient, type Ticket, type TicketPriority, type TicketWorkAction, staffName } from "./sdk";
+import { APIError, type SupportClient, type Ticket, type TicketEvent, type TicketPriority, type TicketStatus, staffName } from "./sdk";
 
 const priorities: TicketPriority[] = ["low", "normal", "high", "urgent"];
+const statuses: TicketStatus[] = ["open", "pending", "resolved"];
 const messages = {
-  "zh-CN": { details: "工单详情", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", assignment: "分派", priority: "优先级", note: "内部备注", status: "状态", history: "操作历史", save: "保存", add: "添加备注", unassigned: "待分派", more: "加载更多", loading: "加载中", failed: "无法完成工单操作", stale: "工单已变化，请核对后重试", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
-  "en-US": { details: "Ticket details", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", assignment: "Assignee", priority: "Priority", note: "Internal note", status: "Status", history: "Activity", save: "Save", add: "Add note", unassigned: "Unassigned", more: "Load more", loading: "Loading", failed: "Could not complete the ticket operation", stale: "The ticket changed. Review it and try again", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
-  "ms-MY": { details: "Butiran tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", status: "Status", history: "Aktiviti", save: "Simpan", add: "Tambah nota", unassigned: "Belum diagih", more: "Muat lagi", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", stale: "Tiket berubah. Semak dan cuba lagi", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
+  "zh-CN": { details: "工单详情", properties: "工单属性", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", agent: "坐席", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", noSla: "未设置时限", due: "截止", resolvedAt: "解决于", escalated: "已升级", assignment: "分派", priority: "优先级", note: "内部备注", notePlaceholder: "添加内部备注（仅坐席可见）", status: "状态", history: "动态", add: "添加备注", unassigned: "待分派", more: "加载更多坐席", loading: "加载中", failed: "无法完成工单操作", saveFailed: "保存失败，已恢复原值", stale: "工单已变化，已刷新为最新内容", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
+  "en-US": { details: "Ticket details", properties: "Ticket properties", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", agent: "Agent", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", noSla: "No target set", due: "Due", resolvedAt: "Resolved", escalated: "Escalated", assignment: "Assignee", priority: "Priority", note: "Internal note", notePlaceholder: "Add an internal note (agents only)", status: "Status", history: "Activity", add: "Add note", unassigned: "Unassigned", more: "Load more agents", loading: "Loading", failed: "Could not complete the ticket operation", saveFailed: "Not saved. The previous value is back", stale: "The ticket changed and has been refreshed", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
+  "ms-MY": { details: "Butiran tiket", properties: "Sifat tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", agent: "Ejen", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", noSla: "Tiada sasaran", due: "Tarikh akhir", resolvedAt: "Diselesaikan", escalated: "Dinaik taraf", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", notePlaceholder: "Tambah nota dalaman (ejen sahaja)", status: "Status", history: "Aktiviti", add: "Tambah nota", unassigned: "Belum diagih", more: "Muat lagi ejen", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", saveFailed: "Tidak disimpan. Nilai asal dipulihkan", stale: "Tiket berubah dan telah dimuat semula", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
 };
+const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
 
+/**
+ * The open ticket: the activity timeline with a note composer at its foot, and
+ * a properties column whose fields save as soon as they change.
+ */
 export function initTicketWork(
-  panel: HTMLElement, context: () => { client?: SupportClient }, locale: () => string, onChange: (ticket: Ticket) => void,
+  panel: HTMLElement, context: () => { client?: SupportClient; actorID?: string }, locale: () => string, onChange: (ticket: Ticket) => void,
 ) {
   let selected = "";
   let generation = 0;
   let language = "";
+  /** Staff names by ID, from the assignee lists already loaded. */
+  const names = new Map<string, string>();
   const copy = () => messages[locale() as keyof typeof messages] ?? messages["zh-CN"];
+  const fine = window.matchMedia("(pointer: fine)");
 
   function reset() {
     selected = "";
@@ -22,7 +31,14 @@ export function initTicketWork(
     panel.replaceChildren();
   }
 
-  async function open(id: string, draft = "") {
+  /** A person in the timeline: their name when known, else "Agent …1234"; nobody is the system. */
+  function who(id: string | undefined) {
+    const text = copy();
+    if (!id || id === "0") return text.system;
+    return names.get(id) ?? text.agent + " …" + id.slice(-4);
+  }
+
+  async function open(id: string, draft = "", notice = "") {
     const source = context().client;
     if (!source) return;
     const client: SupportClient = source;
@@ -33,37 +49,121 @@ export function initTicketWork(
     const text = copy();
     panel.hidden = false;
     const feedback = document.createElement("p");
+    feedback.className = "ticket-feedback";
     feedback.setAttribute("role", "status");
     feedback.textContent = text.loading;
     panel.replaceChildren(feedback);
     try {
-      const [ticket, targets] = await Promise.all([client.ticket(id), client.ticketAssignees(id)]);
+      const [loaded, targets] = await Promise.all([client.ticket(id), client.ticketAssignees(id)]);
       if (!current()) return;
-      const sla = document.createElement("p");
-      sla.hidden = !ticket.sla;
-      if (ticket.sla) {
-        const due = new Date(ticket.sla.due_at);
-        sla.textContent = text.sla + " · " + text[ticket.sla.state] + " · ";
-        const time = document.createElement("time");
-        time.dateTime = ticket.sla.due_at;
-        time.textContent = due.toLocaleString(language);
-        sla.append(time);
+      let ticket = loaded;
+      let fields = 0;
+      for (const target of targets) names.set(target.id, staffName(target));
+
+      // Timeline: status changes and notes, oldest first, newest beside the composer.
+      const timeline = document.createElement("ol");
+      timeline.className = "timeline";
+      timeline.setAttribute("aria-label", text.history);
+      async function loadEvents() {
+        const all: TicketEvent[] = [];
+        let after = 0;
+        for (let page = 0; page < 20; page++) {
+          const batch = await client.ticketEvents(id, after);
+          if (!current()) return;
+          all.push(...batch);
+          if (batch.length < 30) break;
+          after = batch[batch.length - 1].revision;
+        }
+        timeline.replaceChildren(...all.map(event => {
+          const entry = document.createElement("li");
+          const when = new Date(event.occurred_at).toLocaleString(language, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+          if (event.kind === "note") {
+            entry.className = "event event-note";
+            const head = document.createElement("small");
+            head.textContent = who(event.actor_id) + " · " + text.note + " · " + when;
+            const body = document.createElement("p");
+            body.textContent = event.note ?? "";
+            entry.append(head, body);
+          } else {
+            entry.className = "event";
+            const value = event.kind === "status" ? text[event.status] :
+              (event.kind === "priority" || event.kind === "sla_escalation") ? text[event.priority] :
+              event.assignee_id ? who(event.assignee_id) : text.unassigned;
+            const line = document.createElement("small");
+            const strong = document.createElement("strong");
+            strong.textContent = who(event.actor_id);
+            line.append(strong, " · " + text[event.kind] + " → " + value + " · " + when);
+            entry.append(line);
+          }
+          return entry;
+        }));
+        timeline.scrollTop = timeline.scrollHeight;
       }
+
+      // A change the server refused because the ticket moved on reloads it and says so.
+      async function failed(error: unknown, revert: () => void, field?: HTMLElement) {
+        if (!current()) return;
+        revert();
+        if (error instanceof APIError && error.status === 409) await open(id, note.value, text.stale);
+        else if (error instanceof APIError && error.status === 404) reset();
+        else if (field) field.textContent = text.saveFailed;
+        else feedback.textContent = text.failed;
+      }
+
+      function property(label: string, control: HTMLSelectElement, save: (value: string) => Promise<Ticket>, extra?: HTMLElement) {
+        const wrap = document.createElement("div");
+        wrap.className = "property";
+        const caption = document.createElement("label");
+        control.id = "ticket-property-" + (++fields);
+        caption.htmlFor = control.id;
+        caption.textContent = label;
+        const error = document.createElement("small");
+        error.className = "property-error";
+        error.setAttribute("role", "alert");
+        let committed = control.value;
+        control.onchange = async () => {
+          const value = control.value;
+          error.textContent = "";
+          control.disabled = true;
+          try {
+            const changed = await save(value);
+            if (!current()) return;
+            ticket = changed;
+            committed = value;
+            onChange(changed);
+            void loadEvents().catch(() => undefined);
+          } catch (cause) {
+            await failed(cause, () => { control.value = committed; }, error);
+          } finally {
+            if (current()) control.disabled = false;
+          }
+        };
+        wrap.append(caption, control);
+        if (extra) wrap.append(extra);
+        wrap.append(error);
+        return wrap;
+      }
+
+      const status = document.createElement("select");
+      statuses.forEach(value => status.add(new Option(text[value], value)));
+      status.value = ticket.status;
       const assignee = document.createElement("select");
       const addTargets = (items: typeof targets) => {
         for (const target of items) {
+          names.set(target.id, staffName(target));
           const existing = Array.from(assignee.options).find(option => option.value === target.id);
           if (existing) existing.textContent = staffName(target);
           else assignee.add(new Option(staffName(target), target.id));
         }
       };
       assignee.add(new Option(text.unassigned, ""));
-      if (ticket.assignee_id) assignee.add(new Option(ticket.assignee_id, ticket.assignee_id));
+      if (ticket.assignee_id) assignee.add(new Option(who(ticket.assignee_id), ticket.assignee_id));
       addTargets(targets);
       assignee.value = ticket.assignee_id ?? "";
       const moreAgents = document.createElement("button");
       moreAgents.type = "button";
-      moreAgents.textContent = text.more + " · " + text.assignment;
+      moreAgents.className = "link";
+      moreAgents.textContent = text.more;
       moreAgents.hidden = targets.length < 100;
       let agentCursor = targets.at(-1)?.login;
       moreAgents.onclick = async () => {
@@ -83,90 +183,86 @@ export function initTicketWork(
       const priority = document.createElement("select");
       priorities.forEach(value => priority.add(new Option(text[value], value)));
       priority.value = ticket.priority;
+
+      const sla = document.createElement("div");
+      sla.className = "property";
+      const slaTitle = document.createElement("span");
+      slaTitle.className = "property-label";
+      slaTitle.textContent = text.sla;
+      const slaValue = document.createElement("p");
+      if (ticket.sla) {
+        const state = document.createElement("span");
+        state.className = "tag sla-" + ticket.sla.state;
+        state.textContent = text[ticket.sla.state];
+        const time = document.createElement("time");
+        const at = ticket.sla.resolved_at ?? ticket.sla.due_at;
+        time.dateTime = at;
+        time.textContent = (ticket.sla.resolved_at ? text.resolvedAt : text.due) + " " + new Date(at).toLocaleString(language);
+        slaValue.append(state, " ", time);
+        if (ticket.sla.escalated_at) slaValue.append(" · " + text.escalated);
+      } else slaValue.textContent = text.noSla;
+      sla.append(slaTitle, slaValue);
+
+      const properties = document.createElement("aside");
+      properties.className = "ticket-props";
+      properties.setAttribute("aria-label", text.properties);
+      properties.append(
+        property(text.status, status, value => client.changeTicketStatus(id, ticket.revision, value as TicketStatus)),
+        property(text.assignment, assignee, value => client.updateTicketWork(id, ticket.revision, "assignment", value), moreAgents),
+        property(text.priority, priority, value => client.updateTicketWork(id, ticket.revision, "priority", value)),
+        sla,
+      );
+
+      // The note composer: one row, Enter sends with a keyboard, as in the message composer.
+      const composer = document.createElement("form");
+      composer.className = "note-composer";
+      const noteLabel = document.createElement("label");
+      noteLabel.className = "sr-only";
       const note = document.createElement("textarea");
-      note.rows = 2;
+      note.id = "ticket-work-note";
+      noteLabel.htmlFor = note.id;
+      noteLabel.textContent = text.note;
+      note.rows = 1;
       note.maxLength = 2000;
       note.required = true;
+      note.placeholder = text.notePlaceholder;
       note.value = draft;
-
-      function editor(labelText: string, control: HTMLSelectElement | HTMLTextAreaElement, action: TicketWorkAction) {
-        const form = document.createElement("form");
-        const label = document.createElement("label");
-        control.id = "ticket-work-" + action;
-        label.htmlFor = control.id;
-        label.textContent = labelText;
-        const submit = document.createElement("button");
-        submit.textContent = action === "note" ? text.add : text.save + " · " + labelText;
-        form.append(label, control, submit);
-        form.onsubmit = async event => {
-          event.preventDefault();
-          if (!current() || submit.disabled) return;
-          const controls = panel.querySelectorAll("button, select, textarea");
-          controls.forEach(element => element.setAttribute("disabled", ""));
-          feedback.textContent = text.loading;
-          try {
-            const changed = await client.updateTicketWork(id, ticket.revision, action, control.value);
-            if (!current()) return;
-            onChange(changed);
-            await open(id, action === "note" ? "" : note.value);
-          } catch (error) {
-            if (!current()) return;
-            if (error instanceof APIError && error.status === 409) {
-              await open(id, note.value);
-              if (id === selected && client === context().client) {
-                const status = panel.querySelector('[role="status"]');
-                if (status) status.textContent = text.stale;
-              }
-            } else if (error instanceof APIError && error.status === 404) {
-              reset();
-            } else {
-              feedback.textContent = text.failed;
-            }
-          } finally {
-            if (current()) controls.forEach(element => element.removeAttribute("disabled"));
-          }
-        };
-        return form;
-      }
-
-      const history = document.createElement("h4");
-      history.textContent = text.history;
-      const events = document.createElement("ol");
-      const moreEvents = document.createElement("button");
-      moreEvents.type = "button";
-      moreEvents.textContent = text.more + " · " + text.history;
-      let after = 0;
-      async function loadEvents() {
-        moreEvents.disabled = true;
+      const send = document.createElement("button");
+      send.className = "icon-button";
+      send.title = text.add;
+      send.innerHTML = sendIcon;
+      send.append(Object.assign(document.createElement("span"), { className: "sr-only", textContent: text.add }));
+      note.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || event.shiftKey || event.altKey || event.isComposing || event.keyCode === 229 || !fine.matches) return;
+        event.preventDefault();
+        composer.requestSubmit();
+      });
+      composer.onsubmit = async event => {
+        event.preventDefault();
+        const body = note.value.trim();
+        if (!current() || send.disabled || !body) return;
+        send.disabled = note.disabled = true;
+        feedback.textContent = "";
         try {
-          const page = await client.ticketEvents(id, after);
+          const changed = await client.updateTicketWork(id, ticket.revision, "note", body);
           if (!current()) return;
-          for (const event of page) {
-            const entry = document.createElement("li");
-            const occurred = new Date(event.occurred_at).toLocaleString(language);
-            const value = event.kind === "status" ? text[event.status] :
-              (event.kind === "priority" || event.kind === "sla_escalation") ? text[event.priority] :
-              event.kind === "assignment" ? event.assignee_id || text.unassigned : event.note;
-            const content = document.createElement("p");
-            content.textContent = value ?? "";
-            entry.append(occurred + " · " + text[event.kind] + " · " + (event.actor_id || text.system), content);
-            events.append(entry);
-            after = event.revision;
-          }
-          moreEvents.hidden = page.length < 30;
-        } catch {
-          if (current()) feedback.textContent = text.failed;
+          ticket = changed;
+          note.value = "";
+          onChange(changed);
+          await loadEvents();
+        } catch (error) {
+          await failed(error, () => undefined);
         } finally {
-          moreEvents.disabled = false;
+          if (current()) { send.disabled = note.disabled = false; note.focus(); }
         }
-      }
-      moreEvents.onclick = () => void loadEvents();
-      moreEvents.hidden = true;
-      panel.replaceChildren(sla, feedback,
-        editor(text.assignment, assignee, "assignment"), moreAgents,
-        editor(text.priority, priority, "priority"),
-        editor(text.note, note, "note"), history, events, moreEvents);
-      feedback.textContent = "";
+      };
+      composer.append(noteLabel, note, send);
+
+      const main = document.createElement("div");
+      main.className = "ticket-main";
+      main.append(timeline, composer);
+      feedback.textContent = notice;
+      panel.replaceChildren(properties, main, feedback);
       await loadEvents();
     } catch {
       if (current()) feedback.textContent = text.failed;

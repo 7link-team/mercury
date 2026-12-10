@@ -146,7 +146,8 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
 
   function relabel() {
     rail.setAttribute("aria-label", label("workspace"));
-    for (const item of items) item.querySelector(".rail-label")!.textContent = label(item.dataset.rail!);
+    // Navigation labels use the short form where a language has a long one.
+    for (const item of items) item.querySelector(".rail-label")!.textContent = label(item.dataset.rail === "knowledge" ? "knowledgeNav" : item.dataset.rail!);
     drawerTabs.querySelectorAll<HTMLElement>("[data-drawer]").forEach(tab => { tab.textContent = label(tab.dataset.drawer!); });
     if (drawer.open) byID("drawer-title").textContent = label(panel);
     byID("drawer-close").querySelector(".sr-only")!.textContent = label("close");
@@ -175,6 +176,54 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
       show("conversations");
     },
   };
+}
+
+/**
+ * A menu button: arrow keys move between items, Home and End jump, Esc closes
+ * and returns focus to the button, Tab or a click elsewhere closes it.
+ * `prepare` runs before opening so items can show or hide themselves.
+ */
+export function initMenu(button: HTMLButtonElement, menu: HTMLElement, prepare: () => void) {
+  const items = () => Array.from(menu.querySelectorAll<HTMLButtonElement>("[role=menuitem]"))
+    .filter(item => !item.hidden && item.offsetParent !== null);
+  function close(restore: boolean) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    if (restore) button.focus();
+  }
+  function open(last = false) {
+    prepare();
+    menu.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    const list = items();
+    (last ? list.at(-1) : list[0])?.focus();
+  }
+  button.addEventListener("click", () => { if (menu.hidden) open(); else close(true); });
+  button.addEventListener("keydown", event => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    open(event.key === "ArrowUp");
+  });
+  menu.addEventListener("keydown", event => {
+    const list = items();
+    const index = list.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "Escape") { event.preventDefault(); close(true); return; }
+    if (event.key === "Tab") { close(false); return; }
+    const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: list.length - 1 }[event.key];
+    if (next === undefined || !list.length) return;
+    event.preventDefault();
+    list[(next + list.length) % list.length].focus();
+  });
+  // Close first (focus back on the button), then the item acts and may move focus on.
+  menu.addEventListener("click", event => {
+    if ((event.target as HTMLElement).closest("[role=menuitem]")) close(true);
+  }, true);
+  document.addEventListener("click", event => {
+    const target = event.target as Node;
+    if (!menu.contains(target) && !button.contains(target)) close(false);
+  });
+  return { close: () => close(false) };
 }
 
 /** Sign-in as tabs: guest, customer token and staff (with invitation and agent-token forms). */

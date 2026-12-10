@@ -99,7 +99,18 @@
         <header class="chat-head">
           <button id="chat-back" type="button" class="icon-button ghost back-button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span class="sr-only"></span></button>
           <div class="chat-title"><h2 id="title">请选择会话</h2><p id="detail">登录后可开始咨询。</p></div>
-          <div class="call-actions"><button id="claim" hidden>领取</button><button id="call-start" class="outline" hidden>语音通话</button><button id="room-transfer" class="outline" hidden>转接</button><button id="ticket-create" class="outline" type="button" hidden></button><button id="room-close" class="outline" hidden>结束会话</button><button id="kb-toggle" type="button" class="icon-button ghost" aria-expanded="false" aria-controls="kb-panel" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5V5.5M9 7.5h6"/></svg><span class="sr-only"></span></button></div>
+          <div class="call-actions head-actions"><button id="claim" class="compact" hidden>领取</button><button id="call-start" class="outline compact" hidden>语音通话</button><button id="room-close" class="compact" hidden>结束会话</button><button id="kb-toggle" type="button" class="icon-button ghost" aria-expanded="false" aria-controls="kb-panel" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v15H7.5A2.5 2.5 0 0 0 5 20.5z"/><path d="M5 20.5V5.5M9 7.5h6"/></svg><span class="sr-only"></span></button>
+            <span class="menu-wrap"><button id="chat-more" type="button" class="icon-button ghost" aria-haspopup="menu" aria-expanded="false" aria-controls="chat-menu" hidden><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg><span class="sr-only"></span></button>
+              <div id="chat-menu" class="menu" role="menu" aria-labelledby="chat-more" hidden>
+                <button type="button" role="menuitem" data-proxy="claim" data-phone tabindex="-1"></button>
+                <button type="button" role="menuitem" data-proxy="call-start" data-phone tabindex="-1"></button>
+                <button id="room-transfer" type="button" role="menuitem" tabindex="-1" hidden>转接</button>
+                <button id="ticket-create" type="button" role="menuitem" tabindex="-1" hidden></button>
+                <button type="button" role="menuitem" data-proxy="kb-toggle" data-phone tabindex="-1"></button>
+                <button type="button" role="menuitem" data-proxy="visitor" data-phone tabindex="-1"></button>
+                <button type="button" role="menuitem" data-proxy="room-close" data-phone class="danger" tabindex="-1"></button>
+              </div>
+            </span></div>
         </header>
         <dialog id="room-transfer-dialog" aria-labelledby="room-transfer-title">
           <form id="room-transfer-form">
@@ -123,6 +134,9 @@
           </div>
         </section>
         <details id="visitor-panel" hidden><summary></summary><dl></dl></details>
+        <dialog id="visitor-sheet" class="sheet" aria-labelledby="visitor-sheet-title">
+          <div class="side-head"><h2 id="visitor-sheet-title"></h2><button id="visitor-sheet-close" type="button" class="icon-button ghost"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="sr-only"></span></button></div>
+        </dialog>
         <aside id="kb-panel" class="side-panel" aria-labelledby="kb-title" hidden>
           <div class="side-head"><h2 id="kb-title"></h2><button id="kb-close" type="button" class="icon-button ghost"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg><span class="sr-only"></span></button></div>
           <form id="kb-search-form" role="search"><label id="kb-query-label" for="kb-query" class="sr-only"></label><span class="search-field"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><input id="kb-query" type="search" maxlength="100" enterkeyhint="search"></span></form>
@@ -189,9 +203,8 @@
         <header class="chat-head">
           <button id="ticket-back" type="button" class="icon-button ghost back-button"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg><span class="sr-only"></span></button>
           <div class="chat-title"><h2 id="ticket-heading"></h2><p id="ticket-summary"></p></div>
-          <div id="ticket-actions" class="call-actions"></div>
         </header>
-        <div class="detail-scroll"><div id="ticket-work" hidden></div></div>
+        <div id="ticket-work" class="ticket-work" hidden></div>
       </section>
     </section>
 

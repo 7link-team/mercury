@@ -40,7 +40,7 @@ ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 small { color: var(--muted); font-size: 13px; }
 .call-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .segmented { display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--soft); border: 1px solid var(--line); }
-.segmented [role=tab] { flex: 1 1 0; min-width: 0; padding: 6px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segmented [role=tab] { flex: 1 1 0; min-width: 0; padding: 6px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: 14px; line-height: 1.15; overflow-wrap: anywhere; }
 .segmented [role=tab]:hover { color: var(--ink); }
 .segmented [role=tab][aria-selected=true] { background: var(--surface-solid); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 14%); }
 .search-field { position: relative; display: block; }
@@ -164,7 +164,23 @@ main.app {
 .detail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 26px 28px; }
 .chat-head { grid-area: head; display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 14px 20px 14px 26px; border-bottom: 1px solid var(--line); }
 .chat-title { flex: 1; min-width: 0; }
-.chat-title h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.chat-title h2, .chat-title p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat[data-empty] .chat-title h2, .chat[data-empty] .chat-title p { white-space: normal; }
+.head-actions { flex-wrap: nowrap; }
+.compact { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.menu-wrap { position: relative; display: inline-flex; }
+.menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: grid; gap: 2px; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface-solid); box-shadow: var(--shadow-lift); }
+.menu [role=menuitem] { min-height: 44px; padding: 8px 14px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-weight: 600; text-align: start; white-space: nowrap; box-shadow: none; }
+.menu [role=menuitem]:is(:hover, :focus-visible) { background: var(--soft); }
+.menu [role=menuitem]:focus-visible { outline-offset: -2px; }
+.menu .danger { color: var(--bad); }
+@media (min-width: 691px) {
+  .menu [data-phone], #chat-more[data-phone-only] { display: none; }
+}
+dialog.sheet { width: min(480px, calc(100% - 32px)); max-height: 85dvh; padding: 16px 20px 20px; }
+#visitor-sheet #visitor-panel { display: block; padding: 0; border: 0; }
+#visitor-sheet #visitor-panel summary { display: none; }
+#visitor-sheet #visitor-panel dl { max-height: none; overflow: visible; }
 .chat-title p { margin-top: 4px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .back-button { display: none; flex: none; }
 
@@ -267,17 +283,32 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
 .schedule-shift { display: grid; gap: 6px; margin-block: 8px; }
 .schedule-shift input { min-width: 0; }
 
-/* Ticket detail */
-#ticket-actions:empty { display: none; }
-#ticket-work { display: grid; gap: 16px; max-width: 760px; overflow-wrap: anywhere; }
-#ticket-work > p:empty { display: none; }
-#ticket-work form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-solid); }
-#ticket-work form label { grid-column: 1 / -1; }
-#ticket-work select { min-height: 44px; max-width: 100%; }
-#ticket-work h4 { margin: 8px 0 0; font-size: 15px; }
-#ticket-work ol { display: grid; gap: 10px; margin: 0; padding-inline-start: 22px; color: var(--muted); font-size: 14px; }
-#ticket-work li p { margin-top: 2px; color: var(--ink); white-space: pre-wrap; }
-#ticket-work > button { justify-self: start; }
+/* Ticket detail: the activity timeline with a note composer, and a properties column that saves on change. */
+.ticket-work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 24vw, 320px); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "feedback props" "main props"; }
+.ticket-feedback { grid-area: feedback; padding: 10px 26px 0; color: var(--muted); font-size: 14px; }
+.ticket-feedback:empty { display: none; }
+.ticket-main { grid-area: main; min-height: 0; display: flex; flex-direction: column; }
+.timeline { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 20px 26px; list-style: none; }
+.timeline .event { align-self: center; max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+.timeline .event strong { color: var(--ink); }
+.timeline .event-note { align-self: stretch; text-align: start; padding: 10px 14px; border: 1px solid var(--warn-line); border-radius: 16px 16px 16px 6px; background: var(--warn-bg); }
+.event-note p { margin-top: 4px; line-height: 1.55; white-space: pre-wrap; }
+.note-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 0; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+.note-composer textarea { min-height: 44px; max-height: 160px; resize: none; field-sizing: content; padding: 10px 16px; border-radius: 22px; line-height: 1.45; }
+.ticket-props { grid-area: props; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 18px; padding: 20px; border-left: 1px solid var(--line); background: var(--surface); }
+.property { display: grid; gap: 6px; min-width: 0; }
+.property-label { font-size: 14px; font-weight: 600; }
+.property select { width: 100%; }
+.property p { font-size: 14px; overflow-wrap: anywhere; }
+.property .link { justify-self: start; }
+.property-error { color: var(--bad); }
+.property-error:empty { display: none; }
+.tag.sla-running { background: var(--ok-bg); color: var(--ok); }
+.tag.sla-overdue, .tag.sla-breached { background: var(--bad-bg); color: var(--bad); }
+@media (max-width: 1199px) {
+  .ticket-work { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "props" "feedback" "main"; }
+  .ticket-props { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 14px; padding: 14px 16px; border-left: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+}
 
 /* Knowledge view */
 .article-editor { max-width: 760px; margin: 0; }
@@ -405,8 +436,8 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
   .mast-signout { justify-content: center; width: 44px; padding: 0; border-radius: 50%; }
   main.app { flex-direction: column; width: auto; margin: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); border-radius: 22px; }
   .rail {
-    order: 1; flex-direction: row; justify-content: space-around; gap: 2px; width: auto;
-    padding: 6px 6px max(6px, env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: var(--surface);
+    order: 1; flex-direction: row; justify-content: space-around; gap: 0; width: auto;
+    padding: 6px 2px max(6px, env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--line); background: var(--surface);
   }
   .rail [data-panel]:not([data-rail=admin]), .rail-sep { display: none; }
   .rail [data-rail=admin] { display: flex; }
@@ -414,7 +445,7 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
   .rail button[aria-current=page] { box-shadow: none; }
   .rail button[aria-current=page]::before { display: none; }
   .rail .rail-label, .rail button:is(:hover, :focus-visible) .rail-label {
-    position: static; width: auto; max-width: 100%; height: auto; clip-path: none; transform: none; padding: 0; overflow: hidden; text-overflow: ellipsis;
+    position: static; width: auto; max-width: 100%; height: auto; clip-path: none; transform: none; padding: 0; white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: normal; letter-spacing: -0.01em;
     background: none; color: inherit; font-size: 11px; font-weight: 700; box-shadow: none;
   }
   .view { grid-template-columns: minmax(0, 1fr); }
@@ -425,10 +456,10 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
   body[data-pane=detail] main.app { margin: 0; border: 0; border-radius: 0; }
   .back-button { display: inline-grid; }
   .list-pane { padding: 16px 10px 8px; border-right: 0; }
-  .chat-head { flex-wrap: wrap; gap: 4px 8px; min-height: 60px; padding: max(8px, env(safe-area-inset-top)) 12px 8px 6px; }
-  .chat-head .call-actions { order: 3; width: 100%; padding-left: 52px; }
-  .chat-head .call-actions:not(:has(> :not([hidden]))) { display: none; }
-  .chat-head .call-actions > #kb-toggle { order: -1; }
+  .chat-head { gap: 4px; min-height: 60px; padding: max(8px, env(safe-area-inset-top)) 12px 8px 6px; }
+  .head-actions > :not(.menu-wrap) { display: none; }
+  .chat > #visitor-panel { display: none; }
+  dialog.sheet { width: 100%; max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
   .chat[data-empty] .chat-head { padding: 24px 16px; }
   #messages { padding: 16px 14px; }
   #visitor-panel { padding-inline: 14px; }
@@ -440,7 +471,8 @@ dialog.drawer[open] { display: flex; animation: drawer-in .2s ease-out; }
   .login-card { padding: 22px 18px; box-shadow: none; }
   #kb-panel { inset: 0; width: auto; border-radius: 0; border: 0; box-shadow: none; padding-top: max(16px, env(safe-area-inset-top)); }
   dialog.drawer { width: 100%; border-radius: 0; }
-  #ticket-work form { grid-template-columns: minmax(0, 1fr); }
+  .timeline { padding: 16px 14px; }
+  .ticket-props { padding: 12px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   dialog.drawer[open] { animation: none; }

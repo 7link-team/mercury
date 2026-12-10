@@ -16,7 +16,7 @@ import { cardOffer, cardView, launchCard } from "./cards";
 import { VisitorPanel } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
-import { initLoginTabs, initWorkspace } from "./workspace";
+import { initLoginTabs, initMenu, initWorkspace } from "./workspace";
 
 function element<T extends HTMLElement>(id: string) {
   const value = document.getElementById(id);
@@ -126,6 +126,8 @@ function renderConversationLabels() {
     "#guest button": "guest",
     "#platform-contact": "platformContact",
     "#kb-toggle .sr-only": "knowledge",
+    "#chat-more .sr-only": "moreActions",
+    "#visitor-sheet-close .sr-only": "close",
     "label[for=requester-token]": "requesterToken",
     "#requester button": "requesterLogin",
     "label[for=token]": "agentToken",
@@ -151,6 +153,8 @@ function renderConversationLabels() {
   element("messages").setAttribute("aria-label", labelFor("log"));
   element<HTMLInputElement>("text").placeholder = labelFor("input");
   element("kb-toggle").title = labelFor("knowledge");
+  element("chat-more").title = labelFor("moreActions");
+  element("visitor-sheet-close").title = labelFor("close");
   workspace.relabel();
   loginTabs.relabel();
   renderConnection();
@@ -307,7 +311,67 @@ function knowledgePanel(open: boolean, focus = true) {
     knowledgeSide.show();
     knowledgeSide.render();
     if (focus) element("kb-query").focus();
-  } else if (focus && !kbToggle.hidden) kbToggle.focus();
+  } else if (focus) (kbToggle.offsetParent ? kbToggle : chatMore).focus();
+}
+
+/**
+ * Conversation actions beyond the main one sit in a "More" menu. On phones the
+ * header keeps only back, title and this menu, which then also lists the
+ * actions shown inline on wider screens and the visitor details.
+ */
+const chatMore = element<HTMLButtonElement>("chat-more");
+const chatMenu = element("chat-menu");
+const visitorSheet = element<HTMLDialogElement>("visitor-sheet");
+const visitorHome = document.createComment("visitor details");
+visitorDetails.before(visitorHome);
+function openVisitorSheet() {
+  element("visitor-sheet-title").textContent = visitorDetails.querySelector("summary")!.textContent;
+  visitorSheet.append(visitorDetails);
+  visitorDetails.open = true;
+  visitorSheet.showModal();
+}
+visitorSheet.addEventListener("close", () => {
+  visitorHome.after(visitorDetails);
+  dockVisitor();
+  chatMore.focus();
+});
+element("visitor-sheet-close").onclick = () => visitorSheet.close();
+initMenu(chatMore, chatMenu, () => {
+  chatMenu.querySelectorAll<HTMLButtonElement>("[data-proxy]").forEach(proxy => {
+    const name = proxy.dataset.proxy!;
+    if (name === "visitor") {
+      proxy.hidden = visitorDetails.hidden;
+      proxy.textContent = visitorDetails.querySelector("summary")!.textContent;
+      return;
+    }
+    const real = element<HTMLButtonElement>(name);
+    proxy.hidden = real.hidden;
+    proxy.disabled = real.disabled;
+    proxy.textContent = name === "kb-toggle" ? labelFor("knowledge") : real.textContent;
+  });
+});
+chatMenu.addEventListener("click", event => {
+  const proxy = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-proxy]");
+  if (!proxy) return;
+  if (proxy.dataset.proxy === "visitor") openVisitorSheet();
+  else element(proxy.dataset.proxy!).click();
+});
+/** Shows the menu button when it has something to offer at the current width. */
+function renderChatMenu() {
+  chatMore.hidden = !current;
+  // Wide screens show every other action inline; only transfer and ticket live in the menu there.
+  chatMore.toggleAttribute("data-phone-only", element("room-transfer").hidden && element("ticket-create").hidden);
+  if (!current && visitorSheet.open) visitorSheet.close();
+}
+
+/** Who wrote a message, as the reader knows them. */
+function sender(author: string) {
+  if (author === actorID) return labelFor("own");
+  if (!agent) return labelFor("supportRole");
+  if (author !== current?.requester_id) return labelFor("agentRole");
+  const requester = current.requester;
+  if (requester?.name) return requester.name;
+  return labelFor(requester?.kind === "guest" ? "requesterGuest" : requester?.kind === "merchant" ? "requesterMerchant" : "customerRole");
 }
 kbToggle.onclick = () => knowledgePanel(kbPanel.hidden);
 kbPanel.addEventListener("keydown", event => {
@@ -391,12 +455,14 @@ function renderRoom() {
   lifecycle.render();
   tickets.render();
   element("title").textContent = current?.subject || labelFor("select");
+  element("title").title = current?.subject ?? "";
   element("title").closest(".chat")?.toggleAttribute("data-empty", !current);
   visitorPanel.render(agent && current?.channel === "chat" ? current.id : undefined);
   element("detail").textContent = current ? [current.closed_at ? lifecycle.closed() : labelFor(current.agent_id ? "assigned" : "waiting"), requesterLabel(current)].filter(Boolean).join(" · ") : labelFor("selectHint");
   const canWrite = !!current && !current.closed_at && (!agent || current.agent_id === actorID);
   claim.hidden = !agent || !current || !!current.agent_id || !!current.closed_at;
   kbToggle.hidden = !agent || !current;
+  renderChatMenu();
   if (kbToggle.hidden && !kbPanel.hidden) knowledgePanel(false, false);
   knowledgeSide.render();
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
@@ -415,7 +481,7 @@ function renderRoom() {
       tag.className = "bot-tag";
       tag.textContent = queueCopy(language.value).bot;
       label.append(tag, " · " + time);
-    } else label.textContent = labelFor(message.author_id === actorID ? "own" : "peer") + " · " + time;
+    } else label.textContent = sender(message.author_id) + " · " + time;
     const text = document.createElement("p");
     text.textContent = message.body;
     bubble.append(label);
