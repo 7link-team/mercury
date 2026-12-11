@@ -56,6 +56,7 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   });
   t.after(() => app.close());
   const screen = await app.firstWindow();
+  await screen.setViewportSize({ width: 1280, height: 800 });
   await screen.waitForLoadState("load");
   await screen.locator("#staff-language").selectOption("en-US");
   await screen.locator("#tenant").fill("missing");
