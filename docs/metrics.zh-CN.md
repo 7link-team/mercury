@@ -55,4 +55,4 @@
 | `IMHighAPIErrorRate` | 超过 5% 的 API 请求返回 5xx 并持续 5 分钟，且请求量大于每秒 1 次 | warning |
 | `IMArchiveBacklog` | 待归档会话超过 10 000 个并持续 6 小时：对象存储故障或归档速度跟不上 | warning |
 
-业务数字（排队会话、坐席、每分钟消息数、放弃率）不是 Prometheus 指标，它们在运营控制台 `/console.html` 中展示，带趋势和告警。
+业务数字（排队会话、坐席、每分钟消息数、放弃率）不是 Prometheus 指标，它们在运营控制台 `/console/live` 中展示，带趋势和告警。

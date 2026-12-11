@@ -74,7 +74,7 @@ func TestOpenAPIConventions(t *testing.T) {
 	if err := json.Unmarshal(body, &document); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(document.Info.Description, "/help.html#integration-principle") {
+	if !strings.Contains(document.Info.Description, "/help/en-US/integration-principle") {
 		t.Error("the overview must link to the integration guide in the help center")
 	}
 	described := map[string]bool{}
@@ -156,7 +156,7 @@ func TestDocsRoutes(t *testing.T) {
 		}
 	}
 	landing := get(on, "/", "application/json")
-	if landing.Code != http.StatusOK || !strings.Contains(landing.Body.String(), "/help.html") || !strings.Contains(landing.Body.String(), "/docs") {
+	if landing.Code != http.StatusOK || !strings.Contains(landing.Body.String(), "\"/help\"") || !strings.Contains(landing.Body.String(), "/docs") {
 		t.Errorf("landing = %d %s", landing.Code, landing.Body)
 	}
 	off := handler(&ready, nil, ServerOptions{DisableDocs: true})

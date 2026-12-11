@@ -1,10 +1,13 @@
 import { APIError, type Article, type SupportClient } from "./sdk";
 
 const messages = {
-  "zh-CN": ["知识库","搜索文章","搜索","加载更多","新建草稿","标题","正文","保存草稿","发布","撤回","插入回复","关闭","没有匹配的文章","操作失败","文章版本已变化，请重新打开","草稿已保存","发布状态已更新","回复超过长度限制","阅读已发布内容","已发布","草稿","请选择文章","返回结果","从左侧列表选择一篇文章查看。","从左侧列表选择文章查看或编辑，或新建草稿。","正在加载"],
-  "en-US": ["Knowledge base","Search articles","Search","Load more","New draft","Title","Body","Save draft","Publish","Withdraw","Insert reply","Close","No matching articles","Action failed","The article changed. Open it again.","Draft saved","Publication updated","The reply exceeds the length limit","Read published copy","Published","Draft","Select an article","Back to results","Select an article from the list to read it.","Select an article to read or edit it, or start a new draft.","Loading"],
-  "ms-MY": ["Pangkalan pengetahuan","Cari artikel","Cari","Muat lagi","Draf baharu","Tajuk","Kandungan","Simpan draf","Terbitkan","Tarik balik","Masukkan balasan","Tutup","Tiada artikel sepadan","Tindakan gagal","Artikel berubah. Buka semula.","Draf disimpan","Penerbitan dikemas kini","Balasan melebihi had panjang","Baca salinan terbitan","Diterbitkan","Draf","Pilih artikel","Kembali ke hasil","Pilih artikel daripada senarai untuk membacanya.","Pilih artikel untuk membaca atau mengeditnya, atau mulakan draf baharu.","Sedang memuatkan"],
+  "zh-CN": ["知识库","搜索文章","搜索","加载更多","新建草稿","标题","正文","保存草稿","发布","撤回","插入回复","关闭","没有匹配的文章","操作失败","文章版本已变化，请重新打开","草稿已保存","发布状态已更新","回复超过长度限制","阅读已发布内容","已发布","草稿","请选择文章","返回结果","从左侧列表选择一篇文章查看。","从左侧列表选择文章查看或编辑，或新建草稿。","正在加载","找不到该文章，或你已无法访问。"],
+  "en-US": ["Knowledge base","Search articles","Search","Load more","New draft","Title","Body","Save draft","Publish","Withdraw","Insert reply","Close","No matching articles","Action failed","The article changed. Open it again.","Draft saved","Publication updated","The reply exceeds the length limit","Read published copy","Published","Draft","Select an article","Back to results","Select an article from the list to read it.","Select an article to read or edit it, or start a new draft.","Loading","This article is missing or no longer accessible."],
+  "ms-MY": ["Pangkalan pengetahuan","Cari artikel","Cari","Muat lagi","Draf baharu","Tajuk","Kandungan","Simpan draf","Terbitkan","Tarik balik","Masukkan balasan","Tutup","Tiada artikel sepadan","Tindakan gagal","Artikel berubah. Buka semula.","Draf disimpan","Penerbitan dikemas kini","Balasan melebihi had panjang","Baca salinan terbitan","Diterbitkan","Draf","Pilih artikel","Kembali ke hasil","Pilih artikel daripada senarai untuk membacanya.","Pilih artikel untuk membaca atau mengeditnya, atau mulakan draf baharu.","Sedang memuatkan","Artikel ini tiada atau tidak lagi boleh diakses."],
 };
+
+/** What the address holds for the knowledge view: the search and the open article or a new draft. */
+export interface ArticlePlace { id?: string; create?: boolean; q?: string }
 
 interface Options {
   /** Whether a published article can go into the reply now. */
@@ -17,6 +20,11 @@ interface Options {
   inserted?(): void;
   /** Called by the close button. */
   close?(): void;
+  /**
+   * Set for the knowledge view, whose address names the article: rows become
+   * links, and opening, searching and drafting change the address (`route`).
+   */
+  address?: { link(place: ArticlePlace): string; go(place: ArticlePlace, replace?: boolean): void };
 }
 
 /**
@@ -48,6 +56,9 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
   let draft: Article | undefined;
   let published: Article | undefined;
   let editing = false;
+  /** An article the address named that the server did not return. */
+  let missing = "";
+  let opening = 0;
   const copy = () => messages[language.value as keyof typeof messages] ?? messages["zh-CN"];
 
   function render() {
@@ -122,12 +133,18 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
 
   function drawEntries() {
     const labels = copy();
+    const address = options.address;
     list.replaceChildren(...entries.map(article => {
       const entry = document.createElement("li");
-      const view = document.createElement("button");
-      view.type = "button";
+      const view = document.createElement(address ? "a" : "button");
+      if (view instanceof HTMLAnchorElement) {
+        view.href = address!.link({ id: article.id, q: query || undefined });
+        if (article.id === selectedID()) view.setAttribute("aria-current", "page");
+      } else {
+        view.type = "button";
+        view.setAttribute("aria-pressed", String(article.id === selectedID()));
+      }
       view.className = "item";
-      view.setAttribute("aria-pressed", String(article.id === selectedID()));
       const title = document.createElement("strong");
       title.textContent = article.title;
       view.append(title);
@@ -137,17 +154,39 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
         tag.textContent = labels[article.published ? 19 : 20];
         view.append(tag);
       }
-      view.onclick = () => void perform(async (active, current) => {
-        const result = await active.article(article.id, admin);
-        if (!current()) return;
-        if (admin) showDraft(result);
-        else showPublished(result);
-        drawEntries();
-        options.opened?.();
-      });
+      if (!address) view.onclick = () => { if (!busy) void open(article.id); };
       entry.append(view);
       return entry;
     }));
+  }
+
+  /** Opens an article: the draft for administrators, the published copy for agents. */
+  async function open(id: string) {
+    const active = client;
+    if (!active) return;
+    const request = ++opening;
+    const current = () => request === opening && client === active;
+    try {
+      const result = await active.article(id, admin);
+      if (!current()) return;
+      if (admin) showDraft(result);
+      else showPublished(result);
+    } catch (error) {
+      if (!current()) return;
+      const gone = error instanceof APIError && (error.status === 404 || error.status === 403);
+      clearSelection();
+      missing = id;
+      status.textContent = copy()[gone ? 26 : 13];
+    }
+    drawEntries();
+    render();
+    options.opened?.();
+  }
+
+  function clearSelection() {
+    editing = false;
+    draft = published = undefined;
+    editor.hidden = preview.hidden = true;
   }
 
   async function searchPage(active: SupportClient, current: () => boolean, append: boolean) {
@@ -164,15 +203,24 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
 
   part<HTMLFormElement>("search-form", "form").onsubmit = event => {
     event.preventDefault();
+    if (options.address) { options.address.go({ ...place(), q: search.value.trim() || undefined }); return; }
     query = search.value;
     void perform((active, current) => searchPage(active, current, false));
   };
   // Clearing the search box lists every article again.
   search.addEventListener("input", () => {
-    if (!search.value && query) { query = ""; void perform((active, current) => searchPage(active, current, false)); }
+    if (search.value || !query) return;
+    if (options.address) { options.address.go({ ...place(), q: undefined }, true); return; }
+    query = "";
+    void perform((active, current) => searchPage(active, current, false));
   });
+  /** The address of what is shown now. */
+  const place = (): ArticlePlace => ({ id: editing && !draft ? undefined : selectedID(), create: editing && !draft || undefined, q: query || undefined });
   button("more").onclick = () => void perform((active, current) => searchPage(active, current, true));
-  button("new").onclick = () => { showDraft(); drawEntries(); render(); options.opened?.(); name.focus(); };
+  button("new").onclick = () => {
+    if (options.address) { options.address.go({ create: true, q: query || undefined }); name.focus(); return; }
+    showDraft(); drawEntries(); render(); options.opened?.(); name.focus();
+  };
   button("close").onclick = () => options.close?.();
   button("back").onclick = () => {
     published = undefined;
@@ -186,7 +234,10 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
     void perform(async (active, current) => {
       const article = await active.saveArticle(name.value, body.value, draft);
       if (!current()) return;
+      const created = !draft;
       showDraft(article);
+      // A new draft gets its own address once saved.
+      if (created) options.address?.go({ id: article.id, q: query || undefined }, true);
       await searchPage(active, current, false);
       if (current()) status.textContent = copy()[15];
     });
@@ -219,6 +270,30 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
 
   return {
     render,
+    /** Shows what the address holds: the search, then the article, a new draft or nothing. */
+    route(next: ArticlePlace) {
+      const q = next.q ?? "";
+      if (q !== query || !loaded) {
+        query = search.value = q;
+        // The address wins over a search still running.
+        if (busy) { generation++; busy = false; }
+        if (client) void perform((active, current) => searchPage(active, current, false));
+      }
+      if (next.create) {
+        if (!editing || draft) { missing = ""; showDraft(); drawEntries(); render(); }
+        return;
+      }
+      if (!next.id) {
+        if (editing || published || missing) { missing = ""; clearSelection(); drawEntries(); render(); }
+        return;
+      }
+      if (next.id !== selectedID() && next.id !== missing) {
+        missing = "";
+        void open(next.id);
+      }
+    },
+    /** The open article's title, or the new-draft label. */
+    title: () => editing ? (draft?.title || copy()[4]) : published?.title,
     /** Lists articles the first time the panel or view is shown. */
     show() {
       if (loaded || busy) return;
@@ -230,6 +305,8 @@ export function initKnowledge(prefix: string, language: HTMLSelectElement, optio
       admin = manager;
       generation++;
       busy = loaded = editing = false;
+      missing = "";
+      opening++;
       cursor = query = search.value = "";
       entries = [];
       draft = published = undefined;

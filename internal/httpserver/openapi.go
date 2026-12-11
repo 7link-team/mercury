@@ -61,7 +61,7 @@ const apiOverview = `The 7link-IM customer support API. Requests and responses a
 3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, queues and people are created on first use. The response holds a session token and a one-time ` + "`handoff`" + ` code.
 4. Open the support page with ` + "`#handoff=<code>`" + `, or pass the token to the Web, Android or iOS SDK. On sign-out, post a ` + "`revoke`" + ` assertion to **POST /v1/platform/revocations**.
 
-The step-by-step guide is in the help center at [/help.html#integration-principle](/help.html#integration-principle).`
+The step-by-step guide is in the help center at [/help/en-US/integration-principle](/help/en-US/integration-principle).`
 
 const assertionJava = `// Spring Boot 3 with com.nimbusds:nimbus-jose-jwt (shipped with spring-boot-starter-oauth2-resource-server).
 // signingKey is your RSA key pair; publish signingKey.toPublicJWK() as the JWKS document:

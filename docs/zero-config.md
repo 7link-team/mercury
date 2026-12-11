@@ -80,7 +80,7 @@ Claims every assertion carries:
 | `act` | Further claims | Effect |
 |---|---|---|
 | `requester` | `sub`, `kind` (label such as `customer`, `resident`), `name`, `org` (the organization the person speaks for), `attributes`, `queue` (name) | Requester session, 1 hour |
-| `staff` | `sub`, `name`, `role` (`agent` or `admin`), `position` (label such as `客服`, `物业管家`), `queues` (names) | Staff session, 8 hours; opens the workbench (`/#handoff=<code>`) or, for administrators, the console (`/console.html#handoff=<code>`) |
+| `staff` | `sub`, `name`, `role` (`agent` or `admin`), `position` (label such as `客服`, `物业管家`), `queues` (names) | Staff session, 8 hours; opens the workbench (`/#handoff=<code>`) or, for administrators, the console (`/console#handoff=<code>`) |
 | `revoke` | `target` (`requester` or `staff`), `sub`, `org` | Ends the identity's sessions and connections; a staff member is disabled until the next `staff` assertion. A staff member disabled by an IM administrator stays disabled. |
 | `tenant` | `disabled` (true or false) | Disables or restores the tenant; a disabled tenant blocks every organization beneath it, at any depth |
 
@@ -97,7 +97,7 @@ Claims every assertion carries:
 
 ### Without a platform
 
-With no `IM_PLATFORM_JWKS_URL` and no administrator in the database, `/console.html` offers a one-time form: organization name and ID, administrator login and password. Every replica prints the same 12-character setup code in its log at start-up (`setup_code`); the form always asks for it, from the server itself as well. The form and the code disappear once an administrator exists. `bootstrap-admin` stays for scripted installs.
+With no `IM_PLATFORM_JWKS_URL` and no administrator in the database, `/console` offers a one-time form: organization name and ID, administrator login and password. Every replica prints the same 12-character setup code in its log at start-up (`setup_code`); the form always asks for it, from the server itself as well. The form and the code disappear once an administrator exists. `bootstrap-admin` stays for scripted installs.
 
 Implementation note (2026-12-09): the design first allowed the form from loopback only. The gateway forwards every request with `X-Forwarded-For`, so a container install would never have seen it; the setup code, as Jenkins and Grafana use, replaced that restriction. Later the remaining loopback exemption was dropped as well, so the code is always required.
 

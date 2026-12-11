@@ -1,5 +1,6 @@
 import { replyLocales, type GuestAccess, type QueueOverrides, type QueuePolicy, type QueuePolicyChange, type Replies, type ReplyLocale, type SupportClient } from "../sdk";
-import { type View, errorText, h, notice, section, skeleton, t, tCount } from "./ui";
+import { formatConsole, type ConsoleRoute } from "../routes";
+import { type ConsoleAddress, type View, errorText, h, notice, section, skeleton, t, tCount } from "./ui";
 
 /**
  * Queue settings of the admin's own organization: timers, bot and automatic
@@ -15,7 +16,7 @@ const replyKinds = ["welcome", "offline"] as const;
 const pageSize = 50;
 const searchDelay = 300;
 
-export function queuesView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+export function queuesView(client: SupportClient, deny: (cause: unknown) => boolean, address: ConsoleAddress): View {
   const element = h("div", { class: "view" });
   const guestSlot = h("div", { class: "view-body" });
   const defaultSlot = h("div", {});
@@ -58,7 +59,17 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
   // ------------------------------------------------------------------ Drawer
   const drawer = h("dialog", { class: "drawer", "aria-labelledby": "queue-drawer-title" }) as HTMLDialogElement;
   let editing = "";
-  drawer.addEventListener("close", () => { editing = ""; drawer.replaceChildren(); });
+  /** A queue the address opened before the view was on screen. */
+  let pending = "";
+  /** Set while the drawer closes because the address changed. */
+  let quiet = false;
+  /** The list's address: the drawer of one queue is a child of it. */
+  const listRoute = (queue?: string): Extract<ConsoleRoute, { page: "queues" }> => ({ page: "queues", queue, q: query || undefined, customized: customized || undefined });
+  drawer.addEventListener("close", () => {
+    editing = "";
+    drawer.replaceChildren();
+    if (!quiet) address.up(listRoute());
+  });
   drawer.addEventListener("click", event => { if (event.target === drawer) drawer.close(); });
 
   function drawerShell(title: string, ...body: (Node | null)[]) {
@@ -175,8 +186,7 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
     }
     const policy = organization;
     const e = policy.effective;
-    const edit = h("button", { type: "button", class: "outline", "aria-label": t("editQueue", { name: t("defaultQueue") }) }, t("edit"));
-    edit.addEventListener("click", () => void openDrawer("default", t("defaultQueue")));
+    const edit = h("a", { class: "button outline", href: formatConsole(listRoute("default")), "aria-label": t("editQueue", { name: t("defaultQueue") }) }, t("edit"));
     defaultSlot.replaceChildren(section(t("defaultQueue"),
       h("p", { class: "lead" }, t("defaultLead")),
       h("div", { class: "setting-head queue-head default-head" },
@@ -199,28 +209,20 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
   const toolbar = h("div", { class: "history-filters queue-toolbar" }, h("label", { class: "grow" }, searchLabel, search), filter, count);
   const listSection = section(t("queues"), toolbar, listSlot);
 
+  // The search and the filter are part of the address; typing replaces the entry instead of adding one per pause.
   search.addEventListener("input", () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      if (search.value.trim() === query) return;
-      query = search.value.trim();
-      void loadList();
+      if (search.value.trim() !== query) address.go({ ...listRoute(), q: search.value.trim() || undefined }, true);
     }, searchDelay);
   });
   for (const [button, value] of [[filterAll, false], [filterCustom, true]] as const) {
-    button.addEventListener("click", () => {
-      if (customized === value) return;
-      customized = value;
-      filterAll.setAttribute("aria-pressed", String(!value));
-      filterCustom.setAttribute("aria-pressed", String(value));
-      void loadList();
-    });
+    button.addEventListener("click", () => { if (customized !== value) address.go({ ...listRoute(), customized: value || undefined }); });
   }
 
   function row(queue: QueueOverrides) {
     const parts = summary(queue);
-    const edit = h("button", { type: "button", class: "outline", "aria-label": t("editQueue", { name: queue.name }) }, t("edit"));
-    edit.addEventListener("click", () => void openDrawer(queue.queue, queue.name));
+    const edit = h("a", { class: "button outline", href: formatConsole(listRoute(queue.queue)), "aria-label": t("editQueue", { name: queue.name }) }, t("edit"));
     return h("li", { class: "queue-row" + (parts.length ? " is-custom" : "") },
       h("div", { class: "queue-row-text" },
         h("strong", { class: "queue-row-name", title: queue.name }, queue.name),
@@ -309,6 +311,11 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
   }
 
   async function load() {
+    if (pending) {
+      const queue = pending;
+      pending = "";
+      void openDrawer(queue, queue === "default" ? t("defaultQueue") : "");
+    }
     saved = "";
     organizationError = "";
     drawDefault();
@@ -325,6 +332,31 @@ export function queuesView(client: SupportClient, deny: (cause: unknown) => bool
     await list;
   }
 
+  /** The search, the filter and the open queue the address names. */
+  function route(next: ConsoleRoute, shown: boolean) {
+    if (next.page !== "queues") return;
+    const q = next.q ?? "";
+    const custom = !!next.customized;
+    if (q !== query || custom !== customized) {
+      query = q;
+      if (document.activeElement !== search) search.value = q;
+      customized = custom;
+      filterAll.setAttribute("aria-pressed", String(!custom));
+      filterCustom.setAttribute("aria-pressed", String(custom));
+      if (shown) void loadList();
+    }
+    if (!next.queue) {
+      pending = "";
+      if (drawer.open) { quiet = true; drawer.close(); quiet = false; }
+    } else if (next.queue !== editing || !drawer.open) {
+      if (shown) void openDrawer(next.queue, next.queue === "default" ? t("defaultQueue") : items.find(item => item.queue === next.queue)?.name ?? "");
+      else pending = next.queue;
+    }
+  }
+
   render();
-  return { element, load, render, poll: false };
+  return {
+    element, load, render, poll: false, route,
+    title: () => editing ? drawer.querySelector("h2")?.textContent || undefined : undefined,
+  };
 }

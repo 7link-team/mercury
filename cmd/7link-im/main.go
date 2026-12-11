@@ -341,7 +341,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return fmt.Errorf("prepare first-administrator setup: %w", err)
 		}
 		if code != "" {
-			logger.Warn("no administrator yet: open /console.html to create one; away from this server, enter the setup code",
+			logger.Warn("no administrator yet: open /console to create one; away from this server, enter the setup code",
 				"setup_code", code)
 		}
 		if objectEndpoint != "" {

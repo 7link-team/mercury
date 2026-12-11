@@ -30,8 +30,8 @@ Details for each feature. Setup and deployment are in the [README](../README.md)
 
 | Way in | How |
 |---|---|
-| Platform integration | Staff open the workbench with `/#handoff=<code>` from the platform (administrators: `/console.html#handoff=<code>`). The code works once, within one minute. No IM password. See [zero-config.md](zero-config.md). |
-| Standalone first admin | Open `/console.html` and enter the setup code printed in the service log. |
+| Platform integration | Staff open the workbench with `/#handoff=<code>` from the platform (administrators: `/console#handoff=<code>`). The code works once, within one minute. No IM password. See [zero-config.md](zero-config.md). |
+| Standalone first admin | Open `/console` and enter the setup code printed in the service log. |
 | Command line | Set `IM_BOOTSTRAP_PASSWORD` (12 bytes or more), run `7link-im bootstrap-admin <slug> "<name>" <login>`. Once per tenant. |
 | Staff password | `POST /v1/staff/login` with `tenant`, `login`, `password`. |
 
@@ -121,7 +121,7 @@ Design: [visitor-context.md](visitor-context.md), [geoip.md](geoip.md).
 
 ### Product cards
 
-A product page can open support with `item_image=` (https) and up to four `item_field=Label:Value` besides `item_title`, `item_price` and `item_url`. The requester is asked "Send the item you are viewing?" once per conversation; only after they select Send does a message of kind `card` go out (`POST /v1/conversations/{id}/cards`). Both sides see the image, title, price, fields and link; agents see it marked as provided by the customer and not verified. Title up to 120 characters, price up to 32, at most 4 fields, https images and links only. The server never fetches the image or the page; the gateway's CSP allows https images for this. SDKs: `sendCard` on Web, Android and iOS.
+A product page can open support with `item_image=` (https) and up to four `item_field=Label:Value` besides `item_title`, `item_price` and `item_url`. A requester who arrives with a product goes to their most recent open conversation in the queue they were sent to, or to a new conversation whose subject defaults to the product title; an open conversation is pointed at the new item (`PUT /v1/conversations/{id}/context/item`). On every page load a "You are asking about" bar above the composer shows the product with its variant state (the chosen values, the options still to choose, or "Choose a variant"), until the conversation's last card is that product and variant or the requester dismisses it for that conversation, product and variant. Only after they select Send product does a message of kind `card` go out (`POST /v1/conversations/{id}/cards`). Both sides see the image, title, price, fields and link; agents see it marked as provided by the customer and not verified. Title up to 120 characters, price up to 32, at most 4 fields, https images and links only. The server never fetches the image or the page; the gateway's CSP allows https images for this. SDKs: `sendCard` on Web, Android and iOS.
 
 A card can name the product variant (`variant_id`, up to 128 characters) with the variant's option values as its fields. With the [product catalog](#product-catalog) configured, the server checks that the variant exists for the product (400 `unknown_variant` otherwise); the card stays unverified. Cards an agent sends from the catalog carry `source: "catalog"` and are shown as verified.
 
@@ -140,7 +140,7 @@ A card can name the product variant (`variant_id`, up to 128 characters) with th
 
 ## Operations console
 
-`/console.html`.
+`/console` (views under `/console/*`, see [routing.md](routing.md)).
 
 | Who | Sees |
 |---|---|
@@ -274,5 +274,5 @@ See [rtc-providers.md](rtc-providers.md).
 
 - OpenAPI at `/openapi.json` and `/openapi.yaml`, interactive reference at `/docs`, landing page at `/`. `IM_API_DOCS=off` removes them.
 - `7link-im openapi --out docs/openapi.json [--format json|yaml]` exports the document without a database; a test fails when the committed [openapi.json](openapi.json) drifts.
-- `/help.html` covers visitors, agents, admins, operators and the Spring Boot integration in three languages.
-- Design: [api-docs-and-help.md](api-docs-and-help.md). Integration architecture: [integration-architecture.md](integration-architecture.md).
+- `/help` covers visitors, agents, admins, operators and the Spring Boot integration in three languages.
+- Design: [api-docs-and-help.md](api-docs-and-help.md). Page addresses: [routing.md](routing.md). Integration architecture: [integration-architecture.md](integration-architecture.md).

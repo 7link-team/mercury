@@ -9,7 +9,7 @@ Each release publishes two images to GHCR for Linux amd64 and arm64. They are pu
 | Image | Contents | Role |
 |---|---|---|
 | `ghcr.io/7link-team/mercury-api:<version>` | The Go service `7link-im` | The server: HTTP API, WebSocket, migrations, background jobs. Run two or more replicas. |
-| `ghcr.io/7link-team/mercury-gateway:<version>` | Nginx with the built web pages (`/`, `/console.html`, `/help.html`) | Serves the pages and forwards `/v1` and `/connection` to the API replicas. Optional if you have your own ingress and static hosting. |
+| `ghcr.io/7link-team/mercury-gateway:<version>` | Nginx with the built web pages (`/` and the workbench paths, `/console/*`, `/help/*`; see [routing.md](routing.md)) | Serves the pages and forwards `/v1` and `/connection` to the API replicas. Optional if you have your own ingress and static hosting. |
 
 ## Production layout
 

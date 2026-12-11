@@ -108,7 +108,7 @@ func apiConfig(settings ServerOptions) humax.Config {
 	config.PlainResponses = true
 	enabled := !settings.DisableDocs
 	config.Landing = humax.LandingConfig{Enabled: enabled, Resources: []humax.LandingResource{
-		{ID: "help", Title: "Help center", Description: "Workflows, administration and the Spring Boot integration guide", Href: "/help.html"},
+		{ID: "help", Title: "Help center", Description: "Workflows, administration and the Spring Boot integration guide", Href: "/help"},
 		{ID: "liveness", Title: "Liveness", Description: "Process liveness probe", Href: "/livez"},
 		{ID: "readiness", Title: "Readiness", Description: "Readiness of the replica and its datastore", Href: "/readyz"},
 	}}

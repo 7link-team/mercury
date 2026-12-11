@@ -43,11 +43,26 @@ function png(width, height) {
 async function startPlatform() {
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const jwks = JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig" }] });
-  const server = createHTTPServer((_, response) => { response.setHeader("content-type", "application/json"); response.end(jwks); });
+  const product = {
+    id: "sku-tee", title: "Cotton T-shirt", price: "RM 59.00",
+    url: "https://example.com/p/shirt", image: "https://example.com/shirt.png",
+    options: [{ name: "Colour", values: ["Black", "White"] }, { name: "Size", values: ["M", "L"] }],
+    variants: [
+      { id: "black-m", options: { Colour: "Black", Size: "M" }, available: true },
+      { id: "white-l", options: { Colour: "White", Size: "L" }, price: "RM 65.00", available: true },
+    ],
+  };
+  const server = createHTTPServer((request, response) => {
+    response.setHeader("content-type", "application/json");
+    if (request.url === "/jwks.json") return response.end(jwks);
+    if (new URL(request.url, "http://127.0.0.1").pathname === "/catalog/products/sku-tee") return response.end(JSON.stringify(product));
+    response.writeHead(404).end("{}");
+  });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
   return {
     url: "http://127.0.0.1:" + server.address().port + "/jwks.json",
+    catalog: "http://127.0.0.1:" + server.address().port + "/catalog",
     close: () => server.close(),
     sign(claims) {
       const now = Math.floor(Date.now() / 1000);
@@ -74,6 +89,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const env = {
     ...process.env, ...s3, IM_MYSQL_DSN: dsn, IM_REDIS_URL: redis, IM_REDIS_PREFIX: platform,
     IM_HTTP_ADDR: "127.0.0.1:0", IM_PLATFORM_JWKS_URL: signer.url, IM_BOOTSTRAP_PASSWORD: password,
+    IM_PLATFORM_CATALOG_URL: signer.catalog,
     IM_OPERATOR_TENANT: platform, IM_SETTINGS_KEY: randomBytes(32).toString("base64"),
   };
   execFileSync(binary, ["bootstrap-admin", platform, "E2E Platform", "owner"], { env, windowsHide: true, stdio: "ignore" });
@@ -92,8 +108,10 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   });
   const root = resolve(__dirname, "../../web");
   const { createServer } = await import(pathToFileURL(resolve(root, "node_modules/vite/dist/node/index.js")).href);
+  // The same path addresses as the gateway (docs/routing.md).
+  const { historyFallback } = await import(pathToFileURL(resolve(root, "vite.config.js")).href);
   const frontend = await createServer({
-    root, configFile: false, logLevel: "silent",
+    root, configFile: false, logLevel: "silent", plugins: [historyFallback()],
     server: { host: "127.0.0.1", port: 0, hmr: false, proxy: { "/v1": { target: backend }, "/connection": { target: backend, ws: true } } },
   });
   await frontend.listen();
@@ -140,7 +158,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     return page;
   };
   const ask = async (page, subject, text) => {
-    await page.locator("#create-open").click();
+    if (!(await page.locator("#create-dialog").isVisible())) await page.locator("#create-open").click();
     await page.locator("#subject").fill(subject);
     await page.locator("#create-submit").click();
     await page.locator("#title").getByText(subject).waitFor();
@@ -149,7 +167,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     await page.locator("#messages").getByText(text).waitFor();
   };
   const answer = async (agent, subject, label, reply) => {
-    const room = agent.locator("#rooms button").filter({ hasText: subject });
+    const room = agent.locator("#rooms a").filter({ hasText: subject });
     await room.waitFor();
     assert.match(await room.innerText(), label, "room list must identify the requester");
     await room.click();
@@ -167,6 +185,8 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   const customer = await requester(await requesterSession(platform, { sub: "account-14", name: "Ana Lim", attributes: { Membership: "Gold" } }),
     { width: 390, height: 844 }, "?item_type=product&item_id=sku-77&item_title=Rain%20Jacket&item_price=RM%20199");
   await customer.locator("#tenant-name").getByText("E2E Platform").waitFor();
+  await customer.waitForURL(site + "/conversations/new");
+  assert.equal(await customer.locator("#subject").inputValue(), "Rain Jacket");
   await ask(customer, "Refund for order 1024", "Where is my refund?");
   await answer(platformAgent, "Refund for order 1024", /用户 · Ana Lim/, "Your refund is on its way.");
   await customer.locator("#messages").getByText("Your refund is on its way.").waitFor();
@@ -186,6 +206,105 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   await platformAgent.locator("#online-list").getByText(/用户 · Ana Lim — \d+ 个连接/).waitFor();
   assert.match(await platformAgent.locator("#online-summary").innerText(), /人在线 · \d+ 个连接 · 1 个节点/);
   await platformAgent.locator("#drawer-close").click();
+
+  // Product handoffs reuse the open room and distinguish partial and complete selections.
+  const roomPath = new URL(customer.url()).pathname;
+  assert.match(roomPath, /^\/conversations\/\d+$/);
+  const productEntry = async (variant, width, ready) => {
+    const response = await fetch(backend + "/v1/platform/sessions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ assertion: signer.sign({ act: "requester", tenant: organizations[platform], sub: "account-14", name: "Ana Lim" }) }),
+    });
+    assert.equal(response.status, 200);
+    const { handoff } = await response.json();
+    const query = new URLSearchParams({ item_type: "product", item_id: "sku-tee", item_title: "Cotton T-shirt", ...variant });
+    const context = await browser.newContext({ viewport: { width, height: 840 } });
+    const page = await context.newPage();
+    const requests = [];
+    if (ready) page.on("response", reply => {
+      const url = new URL(reply.url());
+      if (url.pathname.startsWith("/v1/")) requests.push([url.pathname, url.search, reply.status()]);
+    });
+    await Promise.all([
+      ready?.(page),
+      page.goto(site + "/?" + query + "#handoff=" + encodeURIComponent(handoff.code)).then(() => page.waitForURL(site + roomPath)),
+    ]).catch(async error => {
+      t.diagnostic(JSON.stringify({ requests, pathname: new URL(page.url()).pathname, status: await page.locator("#status").innerText() }));
+      throw error;
+    });
+    if (!ready) await page.locator("#card-offer .product-card.medium").waitFor();
+    return page;
+  };
+  const partial = await productEntry({ item_variant: "Colour: Black" }, 320);
+  await partial.locator(".card-offer-variant").getByText("Black · Size待选").waitFor();
+  assert.equal(await partial.locator(".product-card-open").first().getAttribute("href"), "https://example.com/p/shirt");
+  assert.equal(await partial.evaluate(() => document.documentElement.scrollWidth), 320);
+  await partial.getByRole("button", { name: "发送商品", exact: true }).click();
+  const picker = partial.locator("dialog[open]");
+  await picker.getByRole("radio", { name: "Black" }).waitFor();
+  await picker.getByRole("radio", { name: "M", exact: true }).click();
+  await picker.getByRole("button", { name: "发送商品", exact: true }).click();
+  await partial.locator("#messages .product-card").getByText("Cotton T-shirt").waitFor();
+  await partial.locator("#card-offer").waitFor({ state: "hidden" });
+
+  const full = await productEntry({ item_variant_id: "white-l", item_variant: "Colour: White / Size: L" }, 900);
+  await full.locator(".card-offer-variant").getByText("White / L").waitFor();
+  await full.locator("#card-offer").getByText("RM 65.00").waitFor();
+  if (process.env.IM_TEST_ROUTE_SCREENSHOTS) {
+    for (const width of [1280, 900, 320]) {
+      await full.setViewportSize({ width, height: 840 });
+      await full.screenshot({ path: resolve(process.env.IM_TEST_ROUTE_SCREENSHOTS, "routing-offer-" + width + ".png") });
+    }
+  }
+  await full.getByRole("button", { name: "发送商品", exact: true }).click();
+  await full.locator("#messages .product-card").getByText("White", { exact: true }).waitFor();
+  await full.reload();
+  await full.locator("#messages .product-card").getByText("White", { exact: true }).waitFor();
+  await full.locator("#card-offer").waitFor({ state: "hidden" });
+  // Seed the history from the assigned agent, leaving the requester's rate limit available for the handoff.
+  const agentToken = await platformAgent.evaluate(() => JSON.parse(sessionStorage.getItem("im.session")).token);
+  for (let index = 1; index <= 50; index++) {
+    const message = await fetch(backend + "/v1" + roomPath + "/messages", {
+      method: "POST", headers: { authorization: "Bearer " + agentToken, "content-type": "application/json" },
+      body: JSON.stringify({ request_key: randomUUID(), body: "Follow-up " + index }),
+    });
+    assert.equal(message.status, 200, await message.clone().text());
+  }
+  const sameVariant = await productEntry({ item_variant_id: "white-l" }, 900, page =>
+    page.waitForResponse(async response => {
+      const url = new URL(response.url());
+      if (url.pathname !== "/v1" + roomPath + "/messages" || !url.searchParams.has("before") || !response.ok()) return false;
+      const history = await response.json();
+      return history.some(message => message.card?.variant_id === "white-l");
+    }, { timeout: 8000 }));
+  await sameVariant.locator("#messages").getByText("Follow-up 50", { exact: true }).waitFor();
+  await sameVariant.locator("#card-offer").waitFor({ state: "hidden" });
+  const routeCheck = sameVariant;
+  await routeCheck.goto(site + "/conversations?q=Refund");
+  const result = routeCheck.locator("#rooms a").filter({ hasText: "Refund for order 1024" });
+  await result.click();
+  await routeCheck.waitForURL(site + roomPath + "?q=Refund");
+  await routeCheck.goBack();
+  await routeCheck.waitForURL(site + "/conversations?q=Refund");
+  assert.equal(await routeCheck.locator("#inbox-query").inputValue(), "Refund");
+  await routeCheck.goForward();
+  await routeCheck.locator("#title").getByText("Refund for order 1024").waitFor();
+  await routeCheck.goto(site + "/");
+  await routeCheck.waitForURL(site + roomPath + "?q=Refund");
+  await partial.context().close();
+  await full.context().close();
+  await sameVariant.context().close();
+
+  const help = await open({ width: 900, height: 600 }, "/help/en-US/integration-principle");
+  await help.locator("#content h1").waitFor();
+  const helpPath = new URL(help.url()).pathname;
+  assert.equal(helpPath, "/help/en-US/integration-principle");
+  await help.evaluate(() => window.scrollTo({ top: 500, behavior: "instant" }));
+  await help.waitForFunction(() => window.scrollY > 100 && history.state?.scroll?.["html@0"] > 100);
+  const scroll = await help.evaluate(() => window.scrollY);
+  await help.reload();
+  await help.waitForFunction(expected => Math.abs(window.scrollY - expected) <= 2, scroll);
+  await help.context().close();
 
   // B. Merchant agent -> platform agent from the workbench.
   const contact = shopAgent.locator("#platform-contact");
@@ -220,13 +339,14 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   await guest.locator("#guest button").click();
   await online(guest);
   await ask(guest, "Anonymous question", "Hello?");
-  await platformAgent.locator("#rooms button").filter({ hasText: "Anonymous question" }).getByText("访客").waitFor();
+  await platformAgent.locator("#rooms a").filter({ hasText: "Anonymous question" }).getByText("访客").waitFor();
   const created = await fetch(backend + "/v1/queues", {
     method: "POST", headers: { authorization: "Bearer " + owner.token, "content-type": "application/json" }, body: JSON.stringify({ name: "Merchant inquiries" }),
   });
   assert.equal(created.status, 200);
   const merchantQueue = await created.json();
   const bound = await requester(await requesterSession(platform, { sub: "member-23", org: "shop-" + id, queue: merchantQueue.name }));
+  await bound.locator("#create-open").click();
   await bound.locator("#queue-option").waitFor();
   assert.deepEqual(await bound.locator("#create-queue option").allInnerTexts(), ["Merchant inquiries"], "a queue-bound session offers only its queue");
 
@@ -241,8 +361,8 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   assert.ok(counted >= 4, "messages are counted in Redis (" + counted + ")");
   assert.ok(live.body.conversations.last_24h.opened >= 3 && live.body.users.online >= 3, "live figures cover the tenant");
   const consolePage = async (tenant) => {
-    const page = await open({ width: 1280, height: 900 }, "/console.html");
-    await page.getByLabel("租户标识").fill(tenant);
+    const page = await open({ width: 1280, height: 900 }, "/console");
+    await page.getByLabel("组织标识").fill(tenant);
     await page.getByLabel("账号").fill("owner");
     await page.getByLabel("密码").fill(password);
     await page.getByRole("button", { name: "登录" }).click();
@@ -250,6 +370,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
     return page;
   };
   const operatorConsole = await consolePage(platform);
+  await operatorConsole.waitForURL(site + "/console/live");
   await operatorConsole.locator("nav").getByText("平台总览").click();
   await operatorConsole.locator("#overview-q").fill(shop);
   await operatorConsole.locator("main").getByRole("button", { name: "筛选" }).click();
@@ -263,6 +384,7 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   await row.getByRole("button", { name: "确认" }).click();
   await row.getByText("已保存。").waitFor();
   await operatorConsole.locator("nav").getByText("变更记录").click();
+  await operatorConsole.waitForURL(site + "/console/history");
   await operatorConsole.locator("main").locator(".entry-reason").getByText("E2E 验收 " + id).waitFor();
   const merchantConsole = await consolePage(shop);
   assert.equal(await merchantConsole.locator("nav").getByText("平台总览").count(), 0, "tenant admins do not see the platform overview");
@@ -271,10 +393,10 @@ test("marketplace roles chat across platform and merchant tenants", { timeout: 1
   })).json()).token)).status, 403);
 
   if (attachments) {
-    await customer.locator("#rooms button").filter({ hasText: "Refund for order 1024" }).click();
+    await customer.locator("#rooms a").filter({ hasText: "Refund for order 1024" }).click();
     await customer.locator("#attachment-file").setInputFiles({ name: "receipt.png", mimeType: "image/png", buffer: png(64, 48) });
     await customer.locator("#attachment-send").click();
-    await platformAgent.locator("#rooms button").filter({ hasText: "Refund for order 1024" }).click();
+    await platformAgent.locator("#rooms a").filter({ hasText: "Refund for order 1024" }).click();
     const thumb = platformAgent.locator(".attachment-thumb img").last();
     await thumb.waitFor();
     await platformAgent.waitForFunction((image) => image.naturalWidth === 64, await thumb.elementHandle());

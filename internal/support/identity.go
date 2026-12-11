@@ -111,7 +111,7 @@ type Session struct {
 	ActorID   guid.ID   `json:"actor_id"`
 	ExpiresAt time.Time `json:"expires_at"`
 	// Handoff opens the support page as this person: /#handoff=<code>, or
-	// /console.html#handoff=<code> for administrators. It works once, within a minute.
+	// /console#handoff=<code> for administrators. It works once, within a minute.
 	Handoff *Handoff `json:"handoff,omitempty"`
 }
 

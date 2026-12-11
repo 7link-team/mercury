@@ -30,8 +30,8 @@
 
 | 入口 | 做法 |
 |---|---|
-| 平台接入 | 员工从平台跳转 `/#handoff=<交接码>` 打开工作台（管理员打开 `/console.html#handoff=<交接码>`）。交接码只能用一次，一分钟内有效。不需要 IM 密码。见 [zero-config.zh-CN.md](zero-config.zh-CN.md)。 |
-| 独立部署的第一位管理员 | 打开 `/console.html`，填写服务日志里打印的初始化码。 |
+| 平台接入 | 员工从平台跳转 `/#handoff=<交接码>` 打开工作台（管理员打开 `/console#handoff=<交接码>`）。交接码只能用一次，一分钟内有效。不需要 IM 密码。见 [zero-config.zh-CN.md](zero-config.zh-CN.md)。 |
+| 独立部署的第一位管理员 | 打开 `/console`，填写服务日志里打印的初始化码。 |
 | 命令行 | 设置 `IM_BOOTSTRAP_PASSWORD`（至少 12 字节），执行 `7link-im bootstrap-admin <slug> "<名称>" <登录名>`。每个租户一次。 |
 | 员工密码登录 | `POST /v1/staff/login`，提交 `tenant`、`login`、`password`。 |
 
@@ -121,7 +121,7 @@
 
 ### 商品卡片
 
-商品页打开客服时，除 `item_title`、`item_price`、`item_url` 外还可以带上 `item_image=`（https）和最多四个 `item_field=名称:值`。每个会话只询问一次“要发送你正在浏览的商品吗？”，顾客选择“发送”后才会发出一条 `card` 类型的消息（`POST /v1/conversations/{id}/cards`）。双方都能看到图片、标题、价格、规格和链接；坐席会看到“顾客提供，未经核实”。标题最多 120 个字符，价格最多 32 个，最多 4 个规格，图片和链接只能是 https。服务端从不抓取图片或页面；网关的 CSP 为此允许 https 图片。SDK：Web、Android、iOS 均提供 `sendCard`。
+商品页打开客服时，除 `item_title`、`item_price`、`item_url` 外还可以带上 `item_image=`（https）和最多四个 `item_field=名称:值`。带商品进入的顾客会进入其在目标队列中最近的未结束会话；没有时进入新建会话，主题默认是商品标题；未结束的会话会改为指向新商品（`PUT /v1/conversations/{id}/context/item`）。每次页面加载，输入框上方的“正在咨询”栏都会显示商品及规格状态（已选的值、待选的选项或“请选择规格”），直到会话的最后一张卡片就是该商品和规格，或顾客针对该会话、商品和规格关闭了它。顾客选择“发送商品”后才会发出一条 `card` 类型的消息（`POST /v1/conversations/{id}/cards`）。双方都能看到图片、标题、价格、规格和链接；坐席会看到“顾客提供，未经核实”。标题最多 120 个字符，价格最多 32 个，最多 4 个规格，图片和链接只能是 https。服务端从不抓取图片或页面；网关的 CSP 为此允许 https 图片。SDK：Web、Android、iOS 均提供 `sendCard`。
 
 卡片可以指明商品规格（`variant_id`，最多 128 个字符），并把该规格的选项值作为规格字段。配置了[商品目录](#商品目录)时，服务端会核对该规格属于该商品（否则返回 400 `unknown_variant`），卡片仍是未经核实的。坐席从商品目录发送的卡片带有 `source: "catalog"`，显示为已核实。
 
@@ -140,7 +140,7 @@
 
 ## 运营控制台
 
-地址 `/console.html`。
+地址 `/console`（视图位于 `/console/*`，见 [routing.zh-CN.md](routing.zh-CN.md)）。
 
 | 角色 | 看到的内容 |
 |---|---|
@@ -275,5 +275,5 @@
 
 - OpenAPI 在 `/openapi.json` 和 `/openapi.yaml`，可交互的接口参考在 `/docs`，入口页在 `/`。`IM_API_DOCS=off` 可关闭。
 - `7link-im openapi --out docs/openapi.json [--format json|yaml]` 无需数据库即可导出；提交的 [openapi.json](openapi.json) 与代码不一致时测试会失败。
-- `/help.html` 以三种语言介绍访客、坐席、管理员、运营的用法和 Spring Boot 集成。
-- 设计见 [api-docs-and-help.zh-CN.md](api-docs-and-help.zh-CN.md)。集成架构见 [integration-architecture.zh-CN.md](integration-architecture.zh-CN.md)。
+- `/help` 以三种语言介绍访客、坐席、管理员、运营的用法和 Spring Boot 集成。
+- 设计见 [api-docs-and-help.zh-CN.md](api-docs-and-help.zh-CN.md)。页面地址见 [routing.zh-CN.md](routing.zh-CN.md)。集成架构见 [integration-architecture.zh-CN.md](integration-architecture.zh-CN.md)。

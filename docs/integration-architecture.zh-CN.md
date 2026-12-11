@@ -9,7 +9,7 @@
 - 部署架构；
 - 安全与性能。
 
-分步代码指南见帮助中心 `/help.html#spring-boot`，接口参考见 `/docs`。
+分步代码指南见帮助中心 `/help/zh-CN/spring-boot`，接口参考见 `/docs`。
 
 ## 参与方
 
@@ -63,7 +63,7 @@ flowchart LR
   SB -- "HTTPS 服务端到服务端<br/>POST platform/sessions<br/>签名断言" --> II
   W -- "HTTPS /v1 + WSS /connection<br/>Bearer 会话令牌" --> II
   M -- "HTTPS /v1 + WSS /connection" --> II
-  S -- "HTTPS /v1, /console.html" --> II
+  S -- "HTTPS /v1, /console" --> II
   II --> GW
   GW --> IM1
   GW --> IM2
@@ -82,7 +82,7 @@ flowchart LR
 
 | 接口或服务 | 暴露范围 | 调用方 | 凭证 |
 |---|---|---|---|
-| `/`、`/index.html`、`/console.html`、`/help.html`（静态） | 公网 | 浏览器 | 无 |
+| `/`、`/index.html` 及工作台路径、`/console/*`、`/help/*`（静态，见 [routing.zh-CN.md](routing.zh-CN.md)） | 公网 | 浏览器 | 无 |
 | `/v1/*`（下面两行除外） | 公网 | 客户端和员工 | 会话令牌（`Authorization: Bearer`） |
 | `/v1/platform/sessions`、`/revocations`、`/tenant-states` | 公网路由，仅供服务端到服务端调用 | Spring Boot 后端 | 平台私钥签名的断言，用 `IM_PLATFORM_JWKS_URL` 的公钥验证 |
 | `/v1/tenants/{slug}/guest-sessions` | 公网 | 匿名客户端 | 无；每个来源每分钟 30 次 |
@@ -189,7 +189,7 @@ sequenceDiagram
 
 ### 员工
 
-坐席和管理员通过 `POST /v1/staff/login` 登录 IM。邀请只能使用一次，24 小时后过期。员工账号与平台账号相互独立。运营使用 `/console.html`。由平台登录的员工（`act: staff`）打开 `/#handoff=<交接码>`，管理员打开 `/console.html#handoff=<交接码>`，不需要 IM 密码。
+坐席和管理员通过 `POST /v1/staff/login` 登录 IM。邀请只能使用一次，24 小时后过期。员工账号与平台账号相互独立。运营使用 `/console`。由平台登录的员工（`act: staff`）打开 `/#handoff=<交接码>`，管理员打开 `/console#handoff=<交接码>`，不需要 IM 密码。
 
 ## 部署架构
 

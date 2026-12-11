@@ -136,7 +136,7 @@ const content: HelpContent = {
               title: "第一个会话",
               blocks: [
                 { type: "steps", items: [
-                  ["在 Vite 打印的 Web 地址上打开 ", c("/console.html"), "，输入初始化码、你的组织和第一位管理员。"],
+                  ["在 Vite 打印的 Web 地址上打开 ", c("/console"), "，输入初始化码、你的组织和第一位管理员。"],
                   "在一个窗口中打开客服应用，以该管理员身份登录，选择“开始接待”。",
                   ["如果接入了平台，请在控制台的队列设置中开启“匿名访客”；未接入平台时任何人都可以聊天。"],
                   ["在隐私窗口中打开 ", c("/?tenant=<你的组织 ID>"), "，以访客身份进入并发起会话。会话会出现在工作台中。"],
@@ -182,7 +182,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: "接入平台时，管理员来自平台：发送 role 为 admin 的员工断言即可。不接平台时：" },
                 { type: "steps", items: [
-                  ["打开 ", c("/console.html"), "。在还没有管理员时，它会提供一次性初始化表单。"],
+                  ["打开 ", c("/console"), "。在还没有管理员时，它会提供一次性初始化表单。"],
                   "输入服务器日志中的初始化码（每个副本打印的初始化码相同）、组织名称和 ID，以及管理员的用户名和密码。",
                   "该组织成为运营方组织。管理员创建后，初始化码即失效。",
                 ] },
@@ -577,7 +577,7 @@ const content: HelpContent = {
               id: "spring-client-side",
               title: "打开客服页面",
               blocks: [
-                { type: "p", text: ["会话响应中带有 ", c("handoff.code"), "。用 ", c("#handoff=<code>"), " 打开客服页面：该码只能使用一次，且须在一分钟内使用，页面会用它换取自己的会话。员工用同样的方式打开工作台，管理员则打开 ", c("/console.html#handoff=<code>"), "。"] },
+                { type: "p", text: ["会话响应中带有 ", c("handoff.code"), "。用 ", c("#handoff=<code>"), " 打开客服页面：该码只能使用一次，且须在一分钟内使用，页面会用它换取自己的会话。员工用同样的方式打开工作台，管理员则打开 ", c("/console#handoff=<code>"), "。"] },
                 { type: "code", sample: s.frontendOpen },
                 { type: "note", tone: "warning", text: "不要把会话令牌放进链接。链接中的令牌可能被从浏览器历史中再次使用，或被发给他人，使其进入错误的会话。" },
               ],
@@ -642,7 +642,7 @@ const content: HelpContent = {
               id: "product-cards",
               title: "商品卡片",
               blocks: [
-                { type: "p", text: "顾客从商品页打开客服时，会话会带预览询问“要发送你正在浏览的商品吗？”。顾客选择“发送”之前不会发送任何内容，每个会话只询问一次。发送后，双方都会看到带图片、标题、价格、规格和商品链接的卡片。" },
+                { type: "p", text: "顾客从商品页打开客服时，会继续其未结束的会话，或新建一个以商品命名的会话，输入框上方的“正在咨询”栏会显示商品和已选的规格。顾客选择“发送商品”之前不会发送任何内容。每次访问都会再次显示该栏，直到会话的最后一张卡片就是该商品和规格，或顾客对其选择“不用了”。发送后，双方都会看到带图片、标题、价格、规格和商品链接的卡片。" },
                 { type: "list", items: [
                   ["在客服链接中加上 ", c("item_image"), "（https）和最多四个 ", c("item_field=名称:值"), "。卡片需要 ", c("item_title"), "；只有 ", c("item_type=product"), "（或不填类型）会作为卡片询问。"],
                   "标题最多 120 个字符，价格最多 32 个，规格名称最多 32 个、值最多 120 个。图片和链接必须是 https。",
@@ -1018,7 +1018,7 @@ const content: HelpContent = {
           id: "console",
           title: "运营控制台",
           intro: [
-            { type: "p", text: ["位于 ", a("console.html", "./console.html"), " 的控制台展示实时状态和滚动 24 小时数据。管理员通过 ", c("#handoff="), " 从你的平台打开，或直接登录。"] },
+            { type: "p", text: ["位于 ", a("/console", "/console"), " 的控制台展示实时状态和滚动 24 小时数据。管理员通过 ", c("#handoff="), " 从你的平台打开，或直接登录。"] },
           ],
           sections: [
             {

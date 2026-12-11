@@ -2,7 +2,7 @@
 
 [简体中文](console.zh-CN.md)
 
-A production web console at `/console.html`. It serves two kinds of users:
+A production web console at `/console` (views under `/console/*`; addresses in [routing.md](routing.md)). It serves two kinds of users:
 
 - **Platform operators**: administrators of the tenant named by `IM_OPERATOR_TENANT` or, without it, of the setup organization or the first top-level organization an assertion declares with type `platform`. They see every tenant, service health and GeoIP status, and they edit runtime settings with an audit trail.
 - **Tenant administrators**: they see their own tenant's live dashboard.

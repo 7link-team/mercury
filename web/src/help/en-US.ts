@@ -136,7 +136,7 @@ const content: HelpContent = {
               title: "First conversation",
               blocks: [
                 { type: "steps", items: [
-                  ["Open ", c("/console.html"), " on the web address Vite printed, enter the setup code, your organization and the first administrator."],
+                  ["Open ", c("/console"), " on the web address Vite printed, enter the setup code, your organization and the first administrator."],
                   "Open the support app in one window and sign in as that administrator; select Start accepting chats.",
                   ["In the console, on Queue settings, turn on Anonymous visitors if you use a platform; without a platform anyone may chat."],
                   ["In a private window, open ", c("/?tenant=<your organization ID>"), ", continue as a guest and start a conversation. It appears in the workbench."],
@@ -182,7 +182,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: "With a platform, administrators come from it: a staff assertion with role admin. Without one:" },
                 { type: "steps", items: [
-                  ["Open ", c("/console.html"), ". It offers a one-time setup form while no administrator exists."],
+                  ["Open ", c("/console"), ". It offers a one-time setup form while no administrator exists."],
                   "Enter the setup code from the server log (every replica prints the same code), the organization name and ID, and the administrator's username and password.",
                   "That organization becomes the operator organization. The code stops working once the administrator exists.",
                 ] },
@@ -577,7 +577,7 @@ const content: HelpContent = {
               id: "spring-client-side",
               title: "Open the support page",
               blocks: [
-                { type: "p", text: ["The session response carries ", c("handoff.code"), ". Open the support page with ", c("#handoff=<code>"), ": the code works once, within one minute, and the page exchanges it for its own session. Staff open the workbench the same way, and administrators ", c("/console.html#handoff=<code>"), "."] },
+                { type: "p", text: ["The session response carries ", c("handoff.code"), ". Open the support page with ", c("#handoff=<code>"), ": the code works once, within one minute, and the page exchanges it for its own session. Staff open the workbench the same way, and administrators ", c("/console#handoff=<code>"), "."] },
                 { type: "code", sample: s.frontendOpen },
                 { type: "note", tone: "warning", text: "Never put a session token in a link. A token in a link could be reused from browser history, or sent to someone else to put them in the wrong conversation." },
               ],
@@ -642,7 +642,7 @@ const content: HelpContent = {
               id: "product-cards",
               title: "Product cards",
               blocks: [
-                { type: "p", text: "When a customer opens support from a product page, the conversation asks \"Send the item you are viewing?\" with a preview. Nothing is sent until they select Send, and it is offered once per conversation. The card then appears to both sides with the image, title, price, details and a link to the item." },
+                { type: "p", text: "When a customer opens support from a product page, they continue their open conversation, or start one named after the product, and a \"You are asking about\" bar above the message box shows the product and the variant they chose. Nothing is sent until they select Send product. The bar comes back on each visit until the last card in the conversation is that product and variant, or until they select Not now for it. The card then appears to both sides with the image, title, price, details and a link to the item." },
                 { type: "list", items: [
                   ["Add ", c("item_image"), " (https) and up to four ", c("item_field=Label:Value"), " to the support link. A card needs ", c("item_title"), "; only ", c("item_type=product"), " (or no type) is offered as a card."],
                   "Title up to 120 characters, price up to 32, field labels up to 32 and values up to 120. Images and links must be https.",
@@ -1018,7 +1018,7 @@ const content: HelpContent = {
           id: "console",
           title: "Operations console",
           intro: [
-            { type: "p", text: ["The console at ", a("console.html", "./console.html"), " shows live state and rolling 24-hour figures. Administrators open it from your platform with ", c("#handoff="), ", or sign in."] },
+            { type: "p", text: ["The console at ", a("/console", "/console"), " shows live state and rolling 24-hour figures. Administrators open it from your platform with ", c("#handoff="), ", or sign in."] },
           ],
           sections: [
             {

@@ -32,6 +32,8 @@ button:disabled { opacity: .55; cursor: wait; transform: none; }
 .outline:hover { background: var(--soft); }
 button.link { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--link); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
 button.link:hover { background: none; }
+a.link-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; border-radius: 999px; font-weight: 700; color: var(--on-primary); background: var(--primary); text-decoration: none; }
+a.link-button:hover { background: var(--primary-dark); }
 .icon-button { display: inline-grid; place-items: center; width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; }
 .icon-button.ghost { color: var(--muted); background: transparent; border-color: transparent; box-shadow: none; }
 .icon-button.ghost:hover, .icon-button.ghost[aria-expanded=true] { color: var(--ink); background: var(--soft); }
@@ -104,14 +106,14 @@ main.app {
 
 /* Icon rail: one destination each, the name as a tooltip on hover and focus. */
 .rail { flex: none; position: relative; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; padding: 14px 0; border-right: 1px solid var(--line); background: var(--soft); }
-.rail button { position: relative; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: 16px; color: var(--muted); background: transparent; border: 1px solid transparent; }
-.rail button:hover { color: var(--ink); background: var(--soft); }
-.rail button[aria-current=page] { color: var(--ink); background: var(--surface-solid); border-color: var(--line); box-shadow: 0 1px 3px rgb(0 0 0 / 10%); }
-.rail button[aria-current=page]::before { content: ""; position: absolute; left: -14px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary); }
+.rail a { position: relative; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: 16px; color: var(--muted); background: transparent; border: 1px solid transparent; }
+.rail a:hover { color: var(--ink); background: var(--soft); }
+.rail a[aria-current=page] { color: var(--ink); background: var(--surface-solid); border-color: var(--line); box-shadow: 0 1px 3px rgb(0 0 0 / 10%); }
+.rail a[aria-current=page]::before { content: ""; position: absolute; left: -14px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--primary); }
 .rail svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .rail-sep { width: 28px; height: 1px; margin: 6px 0; background: var(--line-strong); }
 .rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.rail button:is(:hover, :focus-visible) .rail-label {
+.rail a:is(:hover, :focus-visible) .rail-label {
   width: auto; height: auto; clip-path: none; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
   padding: 6px 10px; border-radius: 10px; background: var(--primary); color: var(--on-primary); font-size: 13px; font-weight: 600; pointer-events: none; box-shadow: var(--shadow-lift);
 }
@@ -138,9 +140,9 @@ main.app {
 .list-foot { margin-top: 10px; }
 #inbox-status:not(:empty), #tickets-status:not(:empty), #knowledge-status:not(:empty), #kb-status:not(:empty) { padding: 8px 6px; color: var(--muted); font-size: 14px; }
 #inbox-more, #tickets-more, #knowledge-more, #kb-more { width: 100%; margin-top: 10px; }
-.room, .item { width: 100%; text-align: left; display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: transparent; color: var(--ink); font-weight: 600; border: 1px solid transparent; box-shadow: none; }
+.room, .item { width: 100%; text-align: left; text-decoration: none; display: grid; gap: 4px; padding: 12px 14px; border-radius: 16px; background: transparent; color: var(--ink); font-weight: 600; border: 1px solid transparent; box-shadow: none; }
 .room:hover, .item:hover { background: var(--soft); }
-.room[aria-pressed=true], .item[aria-pressed=true] { background: var(--surface-solid); border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 6px 18px rgb(120 90 60 / 8%); }
+.room[aria-current=page], .item[aria-current=page], .item[aria-pressed=true] { background: var(--surface-solid); border-color: var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 6px 18px rgb(120 90 60 / 8%); }
 .room strong, .item strong { overflow-wrap: anywhere; }
 .room-requester { color: var(--muted); font-weight: 500; overflow-wrap: anywhere; }
 .unread { width: fit-content; color: var(--on-primary); background: var(--primary); padding: 2px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 700; }
@@ -151,7 +153,7 @@ main.app {
 .inbox-empty { display: grid; justify-items: center; gap: 6px; padding: 36px 12px; text-align: center; }
 .inbox-empty strong { font-size: 16px; }
 .inbox-empty p { color: var(--muted); font-size: 14px; }
-.inbox-empty button { margin-top: 10px; }
+.inbox-empty .link-button { margin-top: 10px; }
 #create-dialog { width: min(440px, calc(100% - 32px)); padding: 24px; }
 #create-dialog form { margin: 0; gap: 10px; }
 #create-dialog h2 { margin-bottom: 6px; }
@@ -427,14 +429,13 @@ a.product-card-title:hover { text-decoration: underline; text-underline-offset: 
 .product-card-verified { font-weight: 700; color: var(--ok); }
 .product-card-verified::before { content: "✓" / ""; margin-inline-end: 4px; }
 .product-card-note { font-weight: 600; color: var(--warn); }
-/* Compact, for the offer above the composer: the image beside the details. */
-.product-card.compact { flex-direction: row; width: 100%; max-width: 560px; }
-.product-card.compact > :first-child { flex: none; width: 96px; margin: 10px 0 10px 10px; }
-.product-card.compact .product-card-media { aspect-ratio: 1; border-radius: 12px; }
-.product-card.compact .product-card-body { flex: 1 1 auto; gap: 6px; padding: 10px 12px; }
-.product-card.compact .product-card-price { font-size: 17px; }
-.product-card.compact .product-card-open { justify-self: start; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
-.product-card.compact .product-card-open:hover { background: var(--soft); }
+/* Medium product preview above the composer. */
+.product-card.medium { flex-direction: row; align-items: flex-start; width: 100%; max-width: 620px; }
+.product-card.medium > :first-child { flex: none; width: clamp(82px, 25%, 148px); margin: 10px 0 10px 10px; }
+.product-card.medium .product-card-media { border-radius: 12px; }
+.product-card.medium .product-card-body { flex: 1 1 auto; gap: 6px; padding: 10px 12px; }
+.product-card.medium .product-card-open { justify-self: start; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); }
+.product-card.medium .product-card-open:hover { background: var(--soft); }
 @media (max-width: 690px) {
   .bubble.has-card { max-width: 88%; }
   .product-card { width: 320px; }
@@ -442,11 +443,17 @@ a.product-card-title:hover { text-decoration: underline; text-underline-offset: 
 
 /* The offer above the composer: the card preview and two actions. */
 #card-offer { margin: 0; padding: 10px 18px 0; background: var(--soft); }
-.card-offer { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.card-offer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 650px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 .card-offer > p { margin: 0; font-weight: 600; }
-.card-offer .product-card { width: 100%; }
+.card-offer > .card-offer-variant { font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .card-offer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .card-offer-actions button { min-height: 44px; }
+@media (max-width: 480px) {
+  #card-offer { padding-inline: 8px; }
+  .card-offer { gap: 6px; padding: 8px; }
+  .product-card.medium .product-card-body { padding-inline: 8px; }
+  .product-card.medium .product-card-open { padding-inline: 8px; }
+}
 @media (forced-colors: active) { .product-card, .card-offer, .product-card-open { border: 1px solid CanvasText; } }
 
 /* Tablet and desktop: the drawer tabs repeat the rail, so only phones show them. */
@@ -473,10 +480,10 @@ a.product-card-title:hover { text-decoration: underline; text-underline-offset: 
   }
   .rail [data-panel]:not([data-rail=admin]), .rail-sep { display: none; }
   .rail [data-rail=admin] { display: flex; }
-  .rail button { flex: 1 1 0; max-width: 88px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 14px; }
-  .rail button[aria-current=page] { box-shadow: none; }
-  .rail button[aria-current=page]::before { display: none; }
-  .rail .rail-label, .rail button:is(:hover, :focus-visible) .rail-label {
+  .rail a { flex: 1 1 0; max-width: 88px; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 14px; }
+  .rail a[aria-current=page] { box-shadow: none; }
+  .rail a[aria-current=page]::before { display: none; }
+  .rail .rail-label, .rail a:is(:hover, :focus-visible) .rail-label {
     position: static; width: auto; max-width: 100%; height: auto; clip-path: none; transform: none; padding: 0; white-space: normal; text-align: center; line-height: 1.15; overflow-wrap: normal; letter-spacing: -0.01em;
     background: none; color: inherit; font-size: 11px; font-weight: 700; box-shadow: none;
   }

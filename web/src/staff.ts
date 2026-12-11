@@ -42,7 +42,7 @@ const strings = {
 type Locale = keyof typeof strings;
 const byID = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export function initStaffUI(start: (token: string, id: string, agent: boolean, admin?: boolean) => void) {
+export function initStaffUI(start: (token: string, id: string, agent: boolean, admin?: boolean, boundQueue?: string, tenant?: string) => void) {
   const signIn = byID<HTMLFormElement>("staff-login");
   const accept = byID<HTMLFormElement>("staff-accept");
   const invite = byID<HTMLFormElement>("staff-invite");
@@ -170,7 +170,7 @@ export function initStaffUI(start: (token: string, id: string, agent: boolean, a
       String(data.get("login")).trim(), String(data.get("password")));
     const identity = await new SupportClient(session.token).identity();
     signIn.reset();
-    start(session.token, session.actor_id, true, identity.admin);
+    start(session.token, session.actor_id, true, identity.admin, "", identity.tenant.slug);
   });
   wire(accept, async (data) => {
     await new SupportClient().acceptInvitation(String(data.get("token")).trim(), String(data.get("password")));

@@ -44,7 +44,7 @@ Included:
    - `docs/metrics.md` lists every metric with its labels and meaning.
    - The dashboard gets request-rate and error-ratio panels. The existing `IMHighAPIErrorRate` alert already covers the 5xx ratio, so no rule is added.
 5. **Help center.**
-   - `/help.html` is a public Vite page with a table of contents, in zh-CN, en-US and ms-MY. Chapters:
+   - `/help` is a public Vite page (`help.html`) with a table of contents, in zh-CN, en-US and ms-MY. Each article has its own address, `/help/{locale}/{article}`; see [routing.md](routing.md). Chapters:
      - Overview and roles.
      - Visitor (guest) workflow.
      - Signed-in customer and organization workflow.
@@ -111,7 +111,7 @@ Each assertion is accepted once, so a retry signs a new assertion with a new `jt
 | Exceptions | Docs off: 404. Unknown help chapter anchor: the page opens at the top. Unsupported locale: falls back to en-US. Old browsers without JavaScript: the help page shows a notice to enable JavaScript. |
 | Audit | None. The pages are read-only; access appears in gateway logs. |
 | Deletion and retention | None. |
-| Access control | `/docs`, `/openapi.*` and `/help.html` are public and contain no secrets or tenant data. `/metrics` stays on the internal port. The guide tells integrators to keep the signing key on the server. |
+| Access control | `/docs`, `/openapi.*` and `/help` (with `/help/*`) are public and contain no secrets or tenant data. `/metrics` stays on the internal port. The guide tells integrators to keep the signing key on the server. |
 | Calculations | Metrics only: the error ratio is `sum(rate(http_server_requests_total{status=~"5.."}[5m])) / sum(rate(http_server_requests_total[5m]))`. |
 | Modes | Docs: view and try requests in Scalar (calls go to the same origin). Help: view only, with a table of contents and a language switch. |
 | Field dependencies | None. |

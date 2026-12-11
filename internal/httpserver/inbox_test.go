@@ -114,4 +114,23 @@ func TestInboxMySQL(t *testing.T) {
 	if len(page.Items) != 1 || page.Items[0].Unread != 2 {
 		t.Fatalf("new assignee inherits wrong read marker: %+v", page)
 	}
+
+	// One conversation at its address has the inbox's visibility.
+	var item support.InboxItem
+	check("GET", base, guest.Token, "", 200, &item)
+	if item.ID != room.ID || item.Subject != "Support first" || item.Channel != "chat" {
+		t.Fatalf("requester's own conversation: %+v", item)
+	}
+	item = support.InboxItem{}
+	check("GET", base, next.Token, "", 200, &item)
+	if item.ID != room.ID || item.Unread != 2 || item.Requester == nil {
+		t.Fatalf("assignee's conversation: %+v", item)
+	}
+	check("GET", "/v1/conversations/"+second.ID.String(), agent.Token, "", 200, &item)
+	if item.ID != second.ID || item.AgentID != 0 {
+		t.Fatalf("waiting conversation in the agent's queues: %+v", item)
+	}
+	check("GET", base, agent.Token, "", 404, nil)
+	check("GET", base, other.Token, "", 404, nil)
+	check("GET", "/v1/conversations/not-a-conversation", guest.Token, "", 404, nil)
 }

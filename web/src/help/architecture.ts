@@ -229,7 +229,7 @@ const copy: Record<HelpLocale, Copy> = {
     zones: "网络分区", zonesText: "所有业务调用都由平台和客户端发往 IM。IM 只会通过 HTTPS 读取你公开的 JWKS 公钥（带缓存），从不调用你的业务接口。",
     exposure: "哪些公开、哪些在内网", exposureHead: ["地址或服务", "暴露范围", "凭证"],
     exposureRows: [
-      ["/、/console.html、/help.html", "公网", "无"],
+      ["/、/inbox 等工作台路径、/console/*、/help/*", "公网", "无"],
       ["/v1/*", "公网", "会话令牌"],
       ["/v1/platform/sessions、/revocations、/tenant-states", "公网路由，仅服务端调用", "签名断言"],
       ["/v1/session/handoffs/redeem", "公网", "一次性交接码"],
@@ -287,7 +287,7 @@ const copy: Record<HelpLocale, Copy> = {
     zones: "Network zones", zonesText: "All business calls go from the platform and the clients to IM. IM only reads your public JWKS keys over HTTPS (cached) and never calls your business API.",
     exposure: "What is public and what is private", exposureHead: ["Endpoint or service", "Exposure", "Credential"],
     exposureRows: [
-      ["/, /console.html, /help.html", "Public", "None"],
+      ["/, workbench paths such as /inbox, /console/*, /help/*", "Public", "None"],
       ["/v1/*", "Public", "Session token"],
       ["/v1/platform/sessions, /revocations, /tenant-states", "Public route, server-to-server only", "Signed assertion"],
       ["/v1/session/handoffs/redeem", "Public", "One-time hand-off code"],
@@ -345,7 +345,7 @@ const copy: Record<HelpLocale, Copy> = {
     zones: "Zon rangkaian", zonesText: "Semua panggilan perniagaan pergi daripada platform dan klien ke IM. IM hanya membaca kunci awam JWKS anda melalui HTTPS (dicache) dan tidak pernah memanggil API perniagaan anda.",
     exposure: "Apa yang awam dan apa yang peribadi", exposureHead: ["Titik akhir atau perkhidmatan", "Pendedahan", "Kelayakan"],
     exposureRows: [
-      ["/, /console.html, /help.html", "Awam", "Tiada"],
+      ["/, laluan meja kerja seperti /inbox, /console/*, /help/*", "Awam", "Tiada"],
       ["/v1/*", "Awam", "Token sesi"],
       ["/v1/platform/sessions, /revocations, /tenant-states", "Laluan awam, pelayan ke pelayan sahaja", "Penegasan bertandatangan"],
       ["/v1/session/handoffs/redeem", "Awam", "Kod serah sekali guna"],

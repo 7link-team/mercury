@@ -31,7 +31,7 @@ npm ci --prefix web && npm run dev --prefix web   # web pages on the Vite URL
 
 Then create the first administrator:
 
-1. Open `/console.html`.
+1. Open `/console`.
 2. Fill in the organization and admin account, and the **setup code** printed in the service log.
 3. Sign in to the workbench at `/` and invite agents.
 
@@ -47,12 +47,12 @@ Set one variable, `IM_PLATFORM_JWKS_URL`, to the HTTPS address where your platfo
 | `POST /v1/platform/revocations` | Ends a person's sessions. |
 | `POST /v1/platform/tenant-states` | Disables or restores an organization and everything below it. |
 
-- Staff need no IM password: open `/#handoff=<code>` (administrators: `/console.html#handoff=<code>`). Requesters open `/#handoff=<code>` too. The code works once, within one minute, so no session token appears in a link; SDKs take the token from your backend directly.
+- Staff need no IM password: open `/#handoff=<code>` (administrators: `/console#handoff=<code>`). Requesters open `/#handoff=<code>` too. The code works once, within one minute, so no session token appears in a link; SDKs take the token from your backend directly.
 - Anonymous visitors are closed in each organization until its admin turns on **Anonymous visitors** in the console.
 - Agents of a child organization can contact its parent from the workbench.
 - Parent admins see their children's statistics, never their conversations.
 
-Step-by-step guide with Spring Boot code: [docs/zero-config.md](docs/zero-config.md) and `/help.html#spring-boot`. Architecture and security: [docs/integration-architecture.md](docs/integration-architecture.md).
+Step-by-step guide with Spring Boot code: [docs/zero-config.md](docs/zero-config.md) and `/help/en-US/spring-boot`. Architecture and security: [docs/integration-architecture.md](docs/integration-architecture.md).
 
 ## Features
 
@@ -147,6 +147,7 @@ Production checklist, RDS TLS, monitoring, upgrades, tests and backup drills: [d
 | Engineering and release standards | [docs/engineering.md](docs/engineering.md) |
 | Metrics | [docs/metrics.md](docs/metrics.md) |
 | Voice providers | [docs/rtc-providers.md](docs/rtc-providers.md) |
+| Page addresses (URLs, back and forward, deep links) | [docs/routing.md](docs/routing.md) |
 
 ## License
 

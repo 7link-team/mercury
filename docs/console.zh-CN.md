@@ -2,7 +2,7 @@
 
 [English](console.md)
 
-位于 `/console.html` 的生产环境网页控制台，面向两类用户：
+位于 `/console` 的生产环境网页控制台（视图位于 `/console/*`，地址见 [routing.zh-CN.md](routing.zh-CN.md)），面向两类用户：
 
 - **平台运营**：`IM_OPERATOR_TENANT` 所指租户的管理员；未设置时为初始化表单创建的组织，或断言中第一个声明类型为 `platform` 的顶级组织的管理员。可查看所有租户、服务健康状况和 GeoIP 状态，并在保留审计记录的前提下编辑运行时设置。
 - **租户管理员**：查看本租户的实时看板。

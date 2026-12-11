@@ -6,6 +6,7 @@ import ms from "./help/ms-MY";
 import zh from "./help/zh-CN";
 import { architecture } from "./help/architecture";
 import type { Block, Chapter, Group, HelpContent, HelpLocale, Rich, Sample } from "./help/types";
+import { type HelpRoute, formatHelp, lastLocation, parseHelp, startHistory } from "./routes";
 
 /**
  * Public help center. The page is rendered from structured content with DOM
@@ -72,7 +73,7 @@ function rich(text: Rich): Node[] {
   return segments.map(segment => {
     if (typeof segment === "string") return document.createTextNode(segment);
     if ("code" in segment) return el("code", {}, segment.code);
-    if ("href" in segment) return el("a", { href: segment.href }, segment.text);
+    if ("href" in segment) return el("a", { href: segment.href.startsWith("#") ? addressOf(contents[state.locale], segment.href.slice(1)) : segment.href }, segment.text);
     return el("strong", {}, segment.strong);
   });
 }
@@ -198,14 +199,20 @@ function block(item: Block, ui: HelpContent["ui"]): Node {
 interface Located { article: Chapter; group: Group; section?: string }
 
 /** Finds the article for an id: an article or one of its sections. */
-function locate(help: HelpContent, id: string): Located {
+function locate(help: HelpContent, id: string): Located | undefined {
   for (const group of help.groups) {
     for (const article of group.articles) {
       if (article.id === id) return { article, group };
       if (article.sections.some(part => part.id === id)) return { article, group, section: id };
     }
   }
-  return { article: help.groups[0].articles[0], group: help.groups[0] };
+  return undefined;
+}
+
+/** The address of an article or section id; content links name ids ("#spring-boot") so they work in every language. */
+function addressOf(help: HelpContent, id: string) {
+  const place = locate(help, id);
+  return place ? formatHelp(help.locale, place.article.id, place.section) : "#" + id;
 }
 
 function articleView(help: HelpContent, place: Located) {
@@ -228,8 +235,22 @@ function articleView(help: HelpContent, place: Located) {
       el("h2", { id: part.id }, part.title),
       ...part.blocks.map(item => block(item, ui)))),
     el("nav", { class: "pager", "aria-label": ui.previous + " / " + ui.next },
-      previous ? el("a", { class: "pager-previous", href: "#" + previous.id }, el("span", {}, ui.previous), el("strong", {}, previous.title)) : el("span"),
-      next ? el("a", { class: "pager-next", href: "#" + next.id }, el("span", {}, ui.next), el("strong", {}, next.title)) : el("span")));
+      previous ? el("a", { class: "pager-previous", href: formatHelp(help.locale, previous.id) }, el("span", {}, ui.previous), el("strong", {}, previous.title)) : el("span"),
+      next ? el("a", { class: "pager-next", href: formatHelp(help.locale, next.id) }, el("span", {}, ui.next), el("strong", {}, next.title)) : el("span")));
+}
+
+/** An address that names no article: said inside the help center, with its menu and a way home. */
+const missingCopy: Record<HelpLocale, [string, string, string]> = {
+  "zh-CN": ["找不到这篇文章", "地址可能有误，或这篇文章已经不存在。", "返回帮助中心首页"],
+  "en-US": ["Article not found", "The address may be wrong, or the article no longer exists.", "Go to the help center home"],
+  "ms-MY": ["Artikel tidak ditemui", "Alamat mungkin salah, atau artikel ini tidak lagi wujud.", "Pergi ke laman utama pusat bantuan"],
+};
+function missingView(help: HelpContent) {
+  const [title, body, home] = missingCopy[help.locale];
+  return el("article", { class: "chapter", "aria-labelledby": "missing-title" },
+    el("h1", { id: "missing-title", tabindex: "-1" }, title),
+    el("p", {}, body),
+    el("p", {}, el("a", { href: formatHelp(help.locale, help.groups[0].articles[0].id) }, home)));
 }
 
 function menuList(help: HelpContent, current: string) {
@@ -237,7 +258,7 @@ function menuList(help: HelpContent, current: string) {
     el("section", { class: "toc-group", "aria-labelledby": "menu-" + group.id },
       el("p", { class: "toc-group-title", id: "menu-" + group.id }, group.title),
       el("ol", { class: "toc-list" }, ...group.articles.map(article => {
-        const link = el("a", { href: "#" + article.id, "data-target": article.id }, article.title);
+        const link = el("a", { href: formatHelp(help.locale, article.id), "data-target": article.id }, article.title);
         if (article.id === current) link.setAttribute("aria-current", "page");
         return el("li", {}, link);
       })))));
@@ -245,17 +266,14 @@ function menuList(help: HelpContent, current: string) {
 
 let teardown: (() => void) | undefined;
 
-/** The id in the address: an article, a section, or nothing for the first article. */
-function hashId() { return decodeURIComponent(location.hash.slice(1)); }
-
-function render() {
+/** Draws the help center for an article, or the not-found state when `place` is undefined. */
+function render(place: Located | undefined) {
   teardown?.();
   const help = contents[state.locale];
   const { ui } = help;
-  const place = locate(help, hashId());
-  state.current = place.article.id;
+  state.current = place?.article.id ?? "";
   document.documentElement.lang = state.locale;
-  document.title = place.article.title + " · " + ui.title + " · " + ui.brand;
+  document.title = (place ? place.article.title : missingCopy[state.locale][0]) + " · " + ui.title + " · " + ui.brand;
 
   const select = el("select", { id: "help-language" }, ...languages.map(([value, label]) => {
     const option = el("option", { value }, label);
@@ -265,10 +283,10 @@ function render() {
   select.addEventListener("change", () => switchLocale(select.value as HelpLocale));
 
   const header = el("header", { class: "help-mast" },
-    el("a", { class: "help-brand", href: "#" + help.groups[0].articles[0].id }, ui.brand, el("span", { class: "help-brand-sub" }, ui.title)),
+    el("a", { class: "help-brand", href: formatHelp(state.locale, help.groups[0].articles[0].id) }, ui.brand, el("span", { class: "help-brand-sub" }, ui.title)),
     el("nav", { class: "help-links", "aria-label": ui.brand },
-      el("a", { href: "./" }, ui.openApp),
-      el("a", { href: "./console.html" }, ui.console),
+      el("a", { href: "/" }, ui.openApp),
+      el("a", { href: "/console" }, ui.console),
       el("a", { href: "/docs" }, ui.apiReference)),
     el("div", { class: "help-language" }, el("label", { for: "help-language" }, ui.language), select, themeSwitch(state.locale)));
 
@@ -279,7 +297,7 @@ function render() {
   });
   measure.observe(header);
 
-  const menu = el("details", { class: "toc-menu" }, el("summary", {}, ui.contents), menuList(help, place.article.id));
+  const menu = el("details", { class: "toc-menu" }, el("summary", {}, ui.contents), menuList(help, state.current));
   menu.open = wide.matches;
   const toc = el("nav", { class: "help-toc", "aria-label": ui.contents }, menu);
   toc.addEventListener("click", event => {
@@ -288,7 +306,7 @@ function render() {
   const syncMenu = () => { menu.open = wide.matches; };
   wide.addEventListener("change", syncMenu);
 
-  const main = el("main", { id: "content", class: "help-content", tabindex: "-1" }, articleView(help, place));
+  const main = el("main", { id: "content", class: "help-content", tabindex: "-1" }, place ? articleView(help, place) : missingView(help));
 
   const root = document.getElementById("help")!;
   root.replaceChildren(
@@ -297,30 +315,76 @@ function render() {
     el("div", { class: "help-layout" }, toc, main));
 
   teardown = () => { wide.removeEventListener("change", syncMenu); };
-  return place;
 }
 
-function show(focus: boolean) {
-  const place = render();
+/** The page drawn last, so a change of fragment alone only scrolls. */
+let drawn = "";
+const lastHelp = "help";
+
+/**
+ * Shows what the address names. The bare entry goes to the remembered article
+ * (or the ?lang= language's first one); an old "#id" link goes to the article
+ * holding that id; a section id in the path becomes the article with a #section.
+ */
+/**
+ * Moves to the canonical address. The first apply runs while startHistory is
+ * still returning, before `nav` exists, so the move waits for it.
+ */
+function redirect(url: string) {
+  queueMicrotask(() => nav.go(url, { replace: true }));
+}
+
+function apply(route: HelpRoute) {
+  if (route.page === "entry") {
+    const linked = supported(route.lang);
+    const old = sectionID();
+    const remembered = linked || old ? undefined : lastLocation.read(lastHelp);
+    const locale = linked ?? state.locale;
+    const help = contents[locale];
+    const place = old ? locate(help, old) : undefined;
+    redirect(place ? formatHelp(locale, place.article.id, place.section) : old ? formatHelp(locale, old)
+      : remembered ?? formatHelp(locale, help.groups[0].articles[0].id));
+    return;
+  }
+  if (route.page === "article") state.locale = route.locale;
+  const help = contents[state.locale];
+  if (route.page === "article" && !route.article) { redirect(formatHelp(state.locale, help.groups[0].articles[0].id)); return; }
+  const place = route.page === "article" ? locate(help, route.article!) : undefined;
+  if (place?.section) { redirect(formatHelp(state.locale, place.article.id, place.section)); return; }
+  const key = state.locale + "|" + (place?.article.id ?? location.pathname);
+  if (key === drawn) return;
+  const first = !drawn;
+  drawn = key;
+  render(place);
+  if (place) lastLocation.write(lastHelp, location.pathname + location.hash);
   // Instant: smooth scrolling would be cut short by the layout work of a new article.
-  const target = place.section ? document.getElementById(place.section) : null;
+  const target = document.getElementById(sectionID());
   if (target) target.scrollIntoView({ block: "start", behavior: "instant" });
   else window.scrollTo({ top: 0, behavior: "instant" });
-  if (focus) document.getElementById(place.article.id)?.focus({ preventScroll: true });
+  // A new article moves focus to its title for screen readers.
+  if (!first) document.querySelector<HTMLElement>("#content h1")?.focus({ preventScroll: true });
+}
+
+function sectionID() {
+  try { return decodeURIComponent(location.hash.slice(1)); } catch { return ""; }
 }
 
 function switchLocale(locale: HelpLocale) {
   state = { locale, current: state.current };
   store(locale);
-  const url = new URL(location.href);
-  url.searchParams.set("lang", locale);
-  history.replaceState(history.state, "", url.pathname + url.search + url.hash);
-  show(false);
+  nav.go(formatHelp(locale, state.current || undefined) + location.hash, { replace: true });
   document.getElementById("help-language")?.focus({ preventScroll: true });
 }
 
-history.scrollRestoration = "manual";
-// Each menu entry, section link and pager link changes the hash; the page
-// shows that article and moves focus to its title for screen readers.
-window.addEventListener("hashchange", () => show(true));
-show(false);
+// Menu entries and pager links change the path; section links on the page only the fragment.
+const nav = startHistory({
+  parse: parseHelp,
+  owns: path => /^\/help(\/|$)/.test(path),
+  apply,
+  scrollers: [{ selector: "html" }],
+});
+addEventListener("hashchange", () => {
+  const route = nav.route();
+  if (route.page !== "article" || !route.article || !locate(contents[route.locale], route.article)) return;
+  lastLocation.write(lastHelp, location.pathname + location.hash);
+});

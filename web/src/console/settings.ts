@@ -1,5 +1,5 @@
 import { APIError, type ConsoleSetting, type ConsoleSettingChange, type ConsoleSettingValue, type SupportClient } from "../sdk";
-import { Freshness, type View, badge, dateTime, duration, errorText, h, notice, num, t, table, tCount, tOr } from "./ui";
+import { Freshness, type ConsoleAddress, type View, badge, dateTime, duration, errorText, h, notice, num, t, table, tCount, tOr } from "./ui";
 
 /** The sources accepted by `geoip.sources` when the server does not list them in `limits.values`. */
 const geoipSources = ["geolite2", "ip2location", "dbip", "ip2region"];
@@ -60,13 +60,27 @@ function limits(setting: ConsoleSetting) {
 }
 
 /** Runtime settings for operators, grouped, each with an inline editor. */
-export function settingsView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+export function settingsView(client: SupportClient, deny: (cause: unknown) => boolean, address: ConsoleAddress): View {
   const element = h("div", { class: "view" });
   const freshness = new Freshness();
   const drafts = new Map<string, Draft>();
   const notes = new Map<string, string>();
   let settings: ConsoleSetting[] | undefined;
   let request = 0;
+  /** The setting whose editor the address opens (/console/settings/{name}). */
+  let wanted = "";
+
+  /** Opens the wanted setting's editor once the list has it; editors of other settings close. */
+  function openWanted() {
+    for (const name of drafts.keys()) if (name !== wanted) drafts.delete(name);
+    const setting = settings?.find(item => item.name === wanted);
+    if (setting?.editable && !drafts.has(wanted)) {
+      drafts.set(wanted, { value: editable(setting), reason: "" });
+      notes.delete(wanted);
+      return true;
+    }
+    return false;
+  }
 
   function render() {
     const focused = document.activeElement?.id;
@@ -74,6 +88,7 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
     if (!settings) nodes.push(freshness.line(false));
     else if (freshness.failed) nodes.push(freshness.line(true));
     if (settings && !settings.length) nodes.push(notice(t("noSettings")));
+    if (settings && wanted && !settings.some(setting => setting.name === wanted)) nodes.push(notice(t("notFound") + " · " + wanted, "warn"));
     const groups = new Map<string, ConsoleSetting[]>();
     for (const setting of settings ?? []) groups.set(setting.group, [...groups.get(setting.group) ?? [], setting]);
     for (const [group, items] of groups) {
@@ -88,12 +103,7 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
     const draft = drafts.get(setting.name);
     const edit = h("button", { type: "button", class: "outline", id: fieldID(setting.name, "edit"), disabled: !setting.editable || !!draft,
       "aria-describedby": setting.editable ? undefined : fieldID(setting.name, "locked") }, t("edit"));
-    edit.addEventListener("click", () => {
-      drafts.set(setting.name, { value: editable(setting), reason: "" });
-      notes.delete(setting.name);
-      render();
-      document.getElementById(fieldID(setting.name, "value"))?.focus();
-    });
+    edit.addEventListener("click", () => address.go({ page: "settings", setting: setting.name }));
     const range = limits(setting);
     return h("article", { class: "setting", id: fieldID(setting.name, "row") },
       h("div", { class: "setting-head" },
@@ -175,7 +185,7 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
       if (setting.source === "console") actions.append(button(t("reset"), "outline", "reset", () => ask("reset")));
       actions.append(button(t("cancel"), "outline", "cancel", () => {
         drafts.delete(setting.name);
-        render();
+        address.up({ page: "settings" });
         document.getElementById(fieldID(setting.name, "edit"))?.focus();
       }));
     }
@@ -214,6 +224,7 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
       else await client.updateConsoleSetting(setting.name, payload(setting, draft), setting.revision, reason);
       drafts.delete(setting.name);
       notes.set(setting.name, kind === "reset" ? t("resetDone") : t("saved"));
+      if (wanted === setting.name) address.up({ page: "settings" });
       await load();
       document.getElementById(fieldID(setting.name, "edit"))?.focus();
       return;
@@ -242,10 +253,29 @@ export function settingsView(client: SupportClient, deny: (cause: unknown) => bo
       if (generation !== request || deny(cause)) return;
       freshness.fail(cause);
     }
+    const opened = wanted ? openWanted() : false;
     render();
+    if (opened) focusWanted();
   }
 
-  return { element, load, render, poll: false };
+  function focusWanted() {
+    document.getElementById(fieldID(wanted, "row"))?.scrollIntoView({ block: "nearest" });
+    document.getElementById(fieldID(wanted, "value"))?.focus({ preventScroll: true });
+  }
+
+  return {
+    element, load, render, poll: false,
+    route(next, shown) {
+      if (next.page !== "settings") return;
+      const before = wanted;
+      wanted = next.setting ?? "";
+      const opened = openWanted();
+      if (!shown || (before === wanted && !opened)) return;
+      render();
+      if (wanted) focusWanted();
+    },
+    title: () => wanted ? tOr("setting:" + wanted, wanted) : undefined,
+  };
 }
 
 function changeValue(value: unknown) {
@@ -312,7 +342,7 @@ function changeEntry(c: ConsoleSettingChange): HTMLElement {
 }
 
 /** The change history of runtime settings, newest first, 50 per page. */
-export function historyView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+export function historyView(client: SupportClient, deny: (cause: unknown) => boolean, address: ConsoleAddress): View {
   const element = h("div", { class: "view" });
   const freshness = new Freshness();
   let changes: ConsoleSettingChange[] | undefined;
@@ -321,14 +351,23 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
   let request = 0;
   let settingFilter = "";
   let search = "";
+  let typing = 0;
 
   function filters(names: string[]) {
     const select = h("select", { id: "history-setting" }, h("option", { value: "" }, t("allSettings")),
       ...names.map(name => h("option", { value: name, selected: name === settingFilter }, tOr("setting:" + name, name)))) as HTMLSelectElement;
-    select.addEventListener("change", () => { settingFilter = select.value; render(); document.getElementById("history-setting")?.focus(); });
+    select.addEventListener("change", () => {
+      settingFilter = select.value;
+      render();
+      document.getElementById("history-setting")?.focus();
+      address.go({ page: "history", setting: settingFilter || undefined, q: search.trim() || undefined });
+    });
     const input = h("input", { id: "history-search", type: "search", value: search, placeholder: t("searchHistory"), autocomplete: "off" }) as HTMLInputElement;
     input.addEventListener("input", () => {
       search = input.value;
+      // The address follows the search after a pause, replacing the entry rather than adding one per word.
+      window.clearTimeout(typing);
+      typing = window.setTimeout(() => address.go({ page: "history", setting: settingFilter || undefined, q: search.trim() || undefined }, true), 400);
       const at = input.selectionStart;
       render();
       const next = document.getElementById("history-search") as HTMLInputElement | null;
@@ -393,5 +432,16 @@ export function historyView(client: SupportClient, deny: (cause: unknown) => boo
     if (append) document.getElementById("history-more")?.focus();
   }
 
-  return { element, load: () => page(false), render, poll: false };
+  return {
+    element, load: () => page(false), render, poll: false,
+    route(next, shown) {
+      if (next.page !== "history") return;
+      const setting = next.setting ?? "";
+      const q = next.q ?? "";
+      if (setting === settingFilter && q === search.trim()) return;
+      settingFilter = setting;
+      search = q;
+      if (shown) render();
+    },
+  };
 }

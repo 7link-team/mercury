@@ -125,11 +125,16 @@ interface Options {
   organizationName(): string;
   /** The signed-in agent's display name, for {agent_name}. */
   agentName(): string;
-  /** Opens the Knowledge view (the caller then selects the Quick replies tab). */
-  showKnowledge(): void;
-  /** On phones, shows the editor screen after a reply is opened. */
-  showDetail(): void;
+  /**
+   * The management tab's address: rows are links, and opening, filtering and
+   * creating change the address, which comes back through `route`.
+   */
+  address: { link(place: ReplyPlace): string; go(place: ReplyPlace, replace?: boolean): void; tab(tab: KnowledgeTab): void };
 }
+
+export type KnowledgeTab = "articles" | "replies";
+/** What the address holds for the Quick replies tab. */
+export interface ReplyPlace { id?: string; create?: boolean; q?: string; owner?: "personal" | "shared" }
 
 type Scope = "organization" | "queue" | "product" | "variant";
 interface ReplyForm {
@@ -846,7 +851,8 @@ export function initQuickReplies(options: Options) {
   let busy = false;
   let tab: "articles" | "replies" = "articles";
 
-  function selectTab(next: "articles" | "replies", focus = false) {
+  /** Shows a tab; the Quick replies list loads through `route`. */
+  function selectTab(next: KnowledgeTab) {
     tab = next;
     view.dataset.tab = next;
     const chosen = tabList.querySelector<HTMLElement>(`[data-knowledge-tab="${next}"]`)!;
@@ -854,11 +860,34 @@ export function initQuickReplies(options: Options) {
     tabList.querySelectorAll<HTMLElement>("[role=tab]").forEach(button => {
       byID(button.getAttribute("aria-controls")!).hidden = button !== chosen;
     });
-    if (focus) chosen.focus();
-    if (next === "replies" && (!manageLoaded || manageStale)) void manageSearch(false);
     renderManage();
   }
-  initTabs(tabList, tab => selectTab(tab.dataset.knowledgeTab as "articles" | "replies"));
+  initTabs(tabList, chosen => options.address.tab(chosen.dataset.knowledgeTab as KnowledgeTab));
+  /** The address of what the tab shows now. */
+  const place = (): ReplyPlace => ({ id: selected?.id ?? (creating ? undefined : missing || undefined), create: creating || undefined,
+    q: manageQueryValue || undefined, owner: manageOwner || undefined });
+  /** A reply the address named that the server did not return. */
+  let missing = "";
+  let opening = 0;
+  /** Opens the reply the address names, from the list when it is there. */
+  async function openByID(id: string) {
+    const listed = manageEntries.find(reply => reply.id === id);
+    if (listed) { missing = ""; openReply(listed); return; }
+    const active = client;
+    if (!active) return;
+    const request = ++opening;
+    try {
+      const reply = await active.quickReply(id);
+      if (request !== opening || client !== active) return;
+      missing = "";
+      openReply(reply);
+    } catch (cause) {
+      if (request !== opening || client !== active) return;
+      openReply(undefined, false);
+      missing = id;
+      notice.textContent = t(cause instanceof APIError && (cause.status === 404 || cause.status === 403) ? "notFound" : "failed");
+    }
+  }
 
   async function manageSearch(append: boolean) {
     const active = client;
@@ -887,10 +916,10 @@ export function initQuickReplies(options: Options) {
     manageMore.textContent = t("more");
     manageList.replaceChildren(...manageEntries.map(reply => {
       const entry = document.createElement("li");
-      const button = document.createElement("button");
-      button.type = "button";
+      const button = document.createElement("a");
       button.className = "item qr-item";
-      button.setAttribute("aria-pressed", String(reply.id === selected?.id));
+      button.href = options.address.link({ ...place(), id: reply.id, create: undefined });
+      if (reply.id === selected?.id) button.setAttribute("aria-current", "page");
       const top = document.createElement("span");
       top.className = "item-top";
       const title = document.createElement("strong");
@@ -902,7 +931,6 @@ export function initQuickReplies(options: Options) {
       meta.append(tag(scopeLabel(reply, false), "tag-scope tag-" + reply.scope));
       meta.append(Object.assign(document.createElement("span"), { textContent: t("uses", { n: reply.use_count.toLocaleString(language.value) }) }));
       button.append(top, meta);
-      button.onclick = () => { openReply(reply); options.showDetail(); };
       entry.append(button);
       return entry;
     }));
@@ -915,19 +943,17 @@ export function initQuickReplies(options: Options) {
   ownerGroup.addEventListener("click", event => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-owner]");
     if (!button) return;
-    setOwnerFilter(button.dataset.owner as typeof manageOwner);
-    void manageSearch(false);
+    options.address.go({ ...place(), owner: (button.dataset.owner || undefined) as ReplyPlace["owner"] });
   });
   byID<HTMLFormElement>("qrm-search-form").addEventListener("submit", event => {
     event.preventDefault();
-    manageQueryValue = manageQuery.value.trim();
-    void manageSearch(false);
+    options.address.go({ ...place(), q: manageQuery.value.trim() || undefined });
   });
   manageQuery.addEventListener("input", () => {
-    if (!manageQuery.value && manageQueryValue) { manageQueryValue = ""; void manageSearch(false); }
+    if (!manageQuery.value && manageQueryValue) options.address.go({ ...place(), q: undefined }, true);
   });
   manageMore.onclick = () => void manageSearch(true);
-  newButton.onclick = () => { openReply(undefined); options.showDetail(); editor.title.focus(); };
+  newButton.onclick = () => { options.address.go({ ...place(), id: undefined, create: true }); editor.title.focus(); };
 
   function fillEditor(reply?: QuickReply) {
     clearErrors(editor);
@@ -943,9 +969,9 @@ export function initQuickReplies(options: Options) {
     editor.variant!.value = reply?.variant_id ?? "";
     showScopeFields(editor);
   }
-  function openReply(reply?: QuickReply) {
+  function openReply(reply?: QuickReply, create = !reply) {
     selected = reply;
-    creating = !reply;
+    creating = create;
     notice.textContent = "";
     fillEditor(reply);
     drawManage();
@@ -1009,10 +1035,13 @@ export function initQuickReplies(options: Options) {
         saved = await active.updateQuickReply(before, change);
       }
       if (client !== active) return;
+      const created = creating || !before;
       selected = saved;
       creating = false;
       fillEditor(saved);
       notice.textContent = t("saved");
+      // A new reply gets its own address once saved.
+      if (created) options.address.go({ ...place(), id: saved.id, create: undefined }, true);
       await manageSearch(false);
     } catch (cause) {
       if (client !== active) return;
@@ -1052,6 +1081,7 @@ export function initQuickReplies(options: Options) {
     try {
       await active.deleteQuickReply(reply.id);
       selected = undefined;
+      options.address.go({ ...place(), id: undefined }, true);
       notice.textContent = t("deleted");
       await manageSearch(false);
       newButton.focus();
@@ -1068,8 +1098,8 @@ export function initQuickReplies(options: Options) {
   });
 
   function openManagement() {
-    options.showKnowledge();
-    selectTab("replies", true);
+    options.address.tab("replies");
+    tabList.querySelector<HTMLElement>('[data-knowledge-tab="replies"]')!.focus();
   }
 
   function relabel() {
@@ -1121,6 +1151,22 @@ export function initQuickReplies(options: Options) {
       loaded = [];
     },
     openManagement,
+    selectTab,
+    /** Shows what the address holds: the search and owner filter, then the reply, a new one or nothing. */
+    route(next: ReplyPlace) {
+      const q = next.q ?? "";
+      const owner = next.owner ?? "";
+      if (q !== manageQueryValue || owner !== manageOwner || !manageLoaded || manageStale) {
+        manageQueryValue = manageQuery.value = q;
+        setOwnerFilter(owner);
+        void manageSearch(false);
+      }
+      if (next.create) { if (!creating) { missing = ""; openReply(undefined); } return; }
+      if (!next.id) { if (selected || creating || missing) { missing = ""; opening++; openReply(undefined, false); notice.textContent = ""; } return; }
+      if (next.id !== selected?.id && next.id !== missing) void openByID(next.id);
+    },
+    /** The open reply's title, or the new-reply label. */
+    title: () => creating ? t("newReply") : selected?.title,
     setClient(next?: SupportClient, isAgent = false, isAdmin = false) {
       close(false);
       if (saveDialog.open) saveDialog.close();
@@ -1138,6 +1184,8 @@ export function initQuickReplies(options: Options) {
       manageGeneration++;
       selected = undefined;
       creating = false;
+      missing = "";
+      opening++;
       manageStatus.textContent = notice.textContent = "";
       setOwnerFilter("");
       drawManage();

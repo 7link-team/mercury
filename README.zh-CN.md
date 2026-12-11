@@ -31,7 +31,7 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 
 然后创建第一位管理员：
 
-1. 打开 `/console.html`。
+1. 打开 `/console`。
 2. 填写组织和管理员账号，以及服务日志里打印的**初始化码**。
 3. 在 `/` 登录工作台，邀请坐席。
 
@@ -47,12 +47,12 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 | `POST /v1/platform/revocations` | 结束某人的所有会话。 |
 | `POST /v1/platform/tenant-states` | 停用或恢复一个组织及其所有下级。 |
 
-- 员工不需要 IM 密码，打开 `/#handoff=<交接码>` 即可（管理员打开 `/console.html#handoff=<交接码>`）。请求方同样打开 `/#handoff=<交接码>`。交接码只能用一次，一分钟内有效，链接里不会出现会话令牌；SDK 直接从你的后端拿令牌。
+- 员工不需要 IM 密码，打开 `/#handoff=<交接码>` 即可（管理员打开 `/console#handoff=<交接码>`）。请求方同样打开 `/#handoff=<交接码>`。交接码只能用一次，一分钟内有效，链接里不会出现会话令牌；SDK 直接从你的后端拿令牌。
 - 匿名访客默认关闭，各组织的管理员在控制台打开**匿名访客**后才能使用。
 - 下级组织的坐席可以在工作台联系上级。
 - 上级管理员能看到下级的统计，看不到会话内容。
 
-带 Spring Boot 代码的分步指南：[docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md) 和 `/help.html#spring-boot`。架构与安全：[docs/integration-architecture.zh-CN.md](docs/integration-architecture.zh-CN.md)。
+带 Spring Boot 代码的分步指南：[docs/zero-config.zh-CN.md](docs/zero-config.zh-CN.md) 和 `/help/zh-CN/spring-boot`。架构与安全：[docs/integration-architecture.zh-CN.md](docs/integration-architecture.zh-CN.md)。
 
 ## 功能
 
@@ -147,6 +147,7 @@ curl --fail http://127.0.0.1:18080/readyz
 | 工程与发布规范 | [docs/engineering.zh-CN.md](docs/engineering.zh-CN.md) |
 | 监控指标 | [docs/metrics.zh-CN.md](docs/metrics.zh-CN.md) |
 | 语音供应商 | [docs/rtc-providers.zh-CN.md](docs/rtc-providers.zh-CN.md) |
+| 页面地址（URL、前进后退、深链接） | [docs/routing.zh-CN.md](docs/routing.zh-CN.md) |
 
 ## 许可
 

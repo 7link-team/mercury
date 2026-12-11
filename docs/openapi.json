@@ -4039,7 +4039,7 @@
     }
   },
   "info": {
-    "description": "The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.\n\n## Connecting your application\n\n1. Publish your backend's public keys as a JWKS document and set `IM_PLATFORM_JWKS_URL` to its address. Nothing else is configured.\n2. When a user signs in to your application, your backend signs a short-lived assertion (RS256, ES256 or EdDSA; `aud` `7link-im`, at most 5 minutes, a unique `jti`) naming the organization, the person and optionally a queue.\n3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, queues and people are created on first use. The response holds a session token and a one-time `handoff` code.\n4. Open the support page with `#handoff=\u003ccode\u003e`, or pass the token to the Web, Android or iOS SDK. On sign-out, post a `revoke` assertion to **POST /v1/platform/revocations**.\n\nThe step-by-step guide is in the help center at [/help.html#integration-principle](/help.html#integration-principle).",
+    "description": "The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.\n\n## Connecting your application\n\n1. Publish your backend's public keys as a JWKS document and set `IM_PLATFORM_JWKS_URL` to its address. Nothing else is configured.\n2. When a user signs in to your application, your backend signs a short-lived assertion (RS256, ES256 or EdDSA; `aud` `7link-im`, at most 5 minutes, a unique `jti`) naming the organization, the person and optionally a queue.\n3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, queues and people are created on first use. The response holds a session token and a one-time `handoff` code.\n4. Open the support page with `#handoff=\u003ccode\u003e`, or pass the token to the Web, Android or iOS SDK. On sign-out, post a `revoke` assertion to **POST /v1/platform/revocations**.\n\nThe step-by-step guide is in the help center at [/help/en-US/integration-principle](/help/en-US/integration-principle).",
     "title": "7link-IM API",
     "version": "0.0.0"
   },
@@ -6923,6 +6923,132 @@
         ]
       }
     },
+    "/v1/conversations/{id}": {
+      "get": {
+        "operationId": "getConversation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
     "/v1/conversations/{id}/articles/{article}": {
       "get": {
         "operationId": "getSuggestedArticle",
@@ -8484,6 +8610,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConversationContext"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Conversations"
+        ]
+      }
+    },
+    "/v1/conversations/{id}/context/item": {
+      "put": {
+        "operationId": "changeConversationItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextItem"
                 }
               }
             },

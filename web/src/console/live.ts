@@ -3,8 +3,9 @@ import { type Choice, searchSelect } from "../search-select";
 import { alarmPanel, liveAlarms } from "./alarms";
 import { barChart, lineChart, sparkline } from "./chart";
 import {
-  Freshness, type View, badge, breakdown, clock, duration, figure, h, meter, notice, num, percent, section, shortDateTime, skeleton, status, t, table,
+  type ConsoleAddress, Freshness, type View, badge, breakdown, clock, duration, figure, h, meter, notice, num, percent, section, shortDateTime, skeleton, status, t, table,
 } from "./ui";
+import type { ConsoleRoute } from "../routes";
 
 type Agent = ConsoleLive["agents"]["list"][number];
 type Queue = ConsoleLive["conversations"]["queues"][number];
@@ -21,7 +22,7 @@ const slugPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
  * searched and loaded a page at a time, as a mall may hold tens of thousands.
  */
 export function liveView(client: SupportClient, operator: boolean, own: { slug: string; name: string }, deny: (cause: unknown) => boolean,
-  hasChildren = false): View {
+  hasChildren: boolean, address: ConsoleAddress): View {
   const element = h("div", { class: "view" });
   const freshness = new Freshness();
   let data: ConsoleLive | undefined;
@@ -34,6 +35,11 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
   let trendsKey = "";
   let trendsAt = 0;
   let trendsFailed = false;
+  /** Picker labels of organizations chosen in this page, for the address's slug. */
+  const labels = new Map<string, string>();
+  /** The address of a tenant and range; the own organization and 1h are the defaults. */
+  const go = (next: string, nextRange: ConsoleTrendRange) =>
+    address.go({ page: "live", tenant: next && next !== own.slug ? next : undefined, range: nextRange === "1h" ? undefined : nextRange });
 
   function picker() {
     const select = h("select", { id: "live-tenant", name: "tenant" }) as HTMLSelectElement;
@@ -58,12 +64,12 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
       text: () => ({ search: t("tenantSearch"), loading: t("loading"), empty: t("tenantNone"), failed: t("loadFailed"), more: t("tenantMore") }),
     });
     tenants.input.maxLength = 100;
-    select.addEventListener("change", () => choose(select.value, select.selectedOptions[0]?.text ?? ""));
-    form.addEventListener("submit", event => event.preventDefault());
-    form.querySelector("[data-all]")?.addEventListener("click", () => {
-      tenants.set({ value: "*", label: t("allTenants") });
-      choose("*", t("allTenants"));
+    select.addEventListener("change", () => {
+      labels.set(select.value, select.selectedOptions[0]?.text ?? "");
+      go(select.value, range);
     });
+    form.addEventListener("submit", event => event.preventDefault());
+    form.querySelector("[data-all]")?.addEventListener("click", () => go("*", range));
     return form;
   }
 
@@ -176,12 +182,7 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     const switcher = h("div", { class: "segmented", role: "group", "aria-label": t("rangeLabel") },
       ...(["1h", "6h", "24h"] as const).map(option => {
         const button = h("button", { type: "button", "aria-pressed": String(option === range) }, t(("range" + option) as "range1h"));
-        button.addEventListener("click", () => {
-          if (option === range) return;
-          range = option;
-          update();
-          void loadTrends(true);
-        });
+        button.addEventListener("click", () => { if (option !== range) go(tenant, option); });
         return button;
       }));
     const head = h("div", { class: "section-head" }, h("h2", { id: "trends-title" }, t("trendsTitle")), switcher);
@@ -247,6 +248,22 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     update();
   }
 
+  /** The tenant and range the address names; a shown dashboard reloads what changed. */
+  function route(next: ConsoleRoute, shown: boolean) {
+    if (next.page !== "live") return;
+    const wanted = next.tenant && next.tenant !== own.slug ? next.tenant : "";
+    const nextRange = next.range ?? "1h";
+    if (nextRange !== range) {
+      range = nextRange;
+      if (shown) { update(); void loadTrends(true); }
+    }
+    if (wanted === tenant) return;
+    const label = wanted === "*" ? t("allTenants") : labels.get(wanted) ?? "";
+    if (shown) { choose(wanted || own.slug, label); render(); return; }
+    tenant = wanted;
+    tenantLabel = label;
+  }
+
   render();
-  return { element, load, render, poll: true };
+  return { element, load, render, poll: true, route };
 }

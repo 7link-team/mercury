@@ -9,7 +9,7 @@ This page explains how your backend (any language; the examples use Spring Boot)
 - the deployment architecture;
 - security and performance.
 
-The step-by-step code guide is in the help center at `/help.html#spring-boot`, and the API reference at `/docs`.
+The step-by-step code guide is in the help center at `/help/en-US/spring-boot`, and the API reference at `/docs`.
 
 ## Parties
 
@@ -63,7 +63,7 @@ flowchart LR
   SB -- "HTTPS server-to-server<br/>POST platform/sessions<br/>signed assertion" --> II
   W -- "HTTPS /v1 + WSS /connection<br/>Bearer session token" --> II
   M -- "HTTPS /v1 + WSS /connection" --> II
-  S -- "HTTPS /v1, /console.html" --> II
+  S -- "HTTPS /v1, /console" --> II
   II --> GW
   GW --> IM1
   GW --> IM2
@@ -82,7 +82,7 @@ flowchart LR
 
 | Endpoint or service | Exposure | Caller | Credential |
 |---|---|---|---|
-| `/`, `/index.html`, `/console.html`, `/help.html` (static) | Public | Browsers | None |
+| `/`, `/index.html` and the workbench paths, `/console/*`, `/help/*` (static, see [routing.md](routing.md)) | Public | Browsers | None |
 | `/v1/*` except the next two rows | Public | Clients and staff | Session token (`Authorization: Bearer`) |
 | `/v1/platform/sessions`, `/revocations`, `/tenant-states` | Public route, server-to-server use only | Spring Boot backend | Assertion signed with the platform's private key, checked against `IM_PLATFORM_JWKS_URL` |
 | `/v1/tenants/{slug}/guest-sessions` | Public | Anonymous clients | None; 30 requests per minute per source |
@@ -189,7 +189,7 @@ A guest calls `POST /v1/tenants/{slug}/guest-sessions` directly from the page, w
 
 ### Staff
 
-Agents and administrators sign in to IM with `POST /v1/staff/login`. Invitations are single use and expire after 24 hours. Staff accounts are separate from platform accounts. Operators use `/console.html`. Staff signed in by the platform (`act: staff`) open `/#handoff=<code>`, administrators `/console.html#handoff=<code>`, with no IM password.
+Agents and administrators sign in to IM with `POST /v1/staff/login`. Invitations are single use and expire after 24 hours. Staff accounts are separate from platform accounts. Operators use `/console`. Staff signed in by the platform (`act: staff`) open `/#handoff=<code>`, administrators `/console#handoff=<code>`, with no IM password.
 
 ## Deployment architecture
 

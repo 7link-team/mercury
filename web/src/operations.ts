@@ -7,7 +7,10 @@ const translations = {
   "ms-MY": ["Laporan operasi","Tarikh mula (termasuk)","Tarikh akhir (termasuk)","Giliran","Jana laporan","Semua giliran","Giliran lalai","Memuatkan","Laporan gagal. Semak julat tarikh","Tutup","Lagi staf","Staf","Perbualan diagih","Aktif","Perbualan","Ditutup","Menunggu","Purata menunggu (s)","Purata respons pertama (s)","Tiket","Tiket selesai","Purata penyelesaian (s)","SLA respons pertama dicapai","SLA penyelesaian dicapai","sampel","Tiada perbualan dalam julat ini","Konsol operasi"],
 };
 
-export function initOperations(get: <T extends HTMLElement>(id: string) => T, language: HTMLSelectElement) {
+/** What the address holds for the report: UTC dates (inclusive) and the queue ("" all, "default" the default queue). */
+export interface ReportPlace { from?: string; to?: string; queue?: string }
+
+export function initOperations(get: <T extends HTMLElement>(id: string) => T, language: HTMLSelectElement, go: (place: ReportPlace) => void) {
   const consoleLink = get<HTMLAnchorElement>("console-link");
   const form = get<HTMLFormElement>("operations-filters");
   const from = get<HTMLInputElement>("operations-from");
@@ -24,7 +27,6 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
   let cursor = "";
   let request = 0;
   let filter: [string, string, string] | undefined;
-  let shown = false;
   const labels = () => translations[language.value as keyof typeof translations] ?? translations["zh-CN"];
   /** "All queues" and "Default queue" come first; the organization's queues are searched page by page. */
   const fixedQueues = () => [{ value: "", label: labels()[5] }, { value: "default", label: labels()[6] }];
@@ -104,29 +106,50 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
     }
   }
 
-  /** The first visit runs the report for the last seven days. */
-  function show() {
-    if (!client || shown) return;
-    shown = true;
-    if (!report) form.requestSubmit();
+  /** Without dates in the address the report covers the last seven days, today included. */
+  function lastWeek() {
+    const end = new Date();
+    const last = end.toISOString().slice(0, 10);
+    end.setUTCDate(end.getUTCDate() - 6);
+    return { from: end.toISOString().slice(0, 10), to: last };
   }
+  // Running the report puts its filters in the address, which runs it (route).
   form.onsubmit = event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
-    const end = new Date(to.value + "T00:00:00Z");
-    end.setUTCDate(end.getUTCDate() + 1);
-    void load([from.value + "T00:00:00Z", end.toISOString(), queue.value]);
+    go({ from: from.value, to: to.value, queue: queue.value || undefined });
   };
+  /** Shows the queue the address names in the picker, by name once known. */
+  function showQueue(value: string) {
+    if (queue.value === value) return;
+    const fixed = fixedQueues().find(choice => choice.value === value);
+    picker.set(fixed ?? { value, label: value });
+    const active = client;
+    if (fixed || !active) return;
+    void active.queuePolicy(value).then(policy => {
+      if (client === active && queue.value === value) picker.set({ value, label: policy.name || value });
+    }, () => undefined);
+  }
   more.onclick = () => { if (filter && cursor) void load(filter, true); };
   language.addEventListener("change", render);
   render();
 
   return {
-    show,
+    /** Runs the report the address names, unless it is the one shown. */
+    route(place: ReportPlace) {
+      if (!client) return;
+      const week = lastWeek();
+      from.value = place.from ?? week.from;
+      to.value = place.to ?? week.to;
+      showQueue(place.queue ?? "");
+      const end = new Date(to.value + "T00:00:00Z");
+      end.setUTCDate(end.getUTCDate() + 1);
+      const next: [string, string, string] = [from.value + "T00:00:00Z", end.toISOString(), queue.value];
+      if (filter?.join("|") !== next.join("|")) void load(next);
+    },
     setClient(next?: SupportClient) {
       client = next;
       request++;
-      shown = false;
       report = filter = undefined;
       cursor = "";
       status.textContent = "";
@@ -134,10 +157,7 @@ export function initOperations(get: <T extends HTMLElement>(id: string) => T, la
       picker.reset();
       picker.set(fixedQueues()[0]);
       run.disabled = more.disabled = false;
-      const end = new Date();
-      to.value = end.toISOString().slice(0, 10);
-      end.setUTCDate(end.getUTCDate() - 6);
-      from.value = end.toISOString().slice(0, 10);
+      ({ from: from.value, to: to.value } = lastWeek());
       render();
     },
   };

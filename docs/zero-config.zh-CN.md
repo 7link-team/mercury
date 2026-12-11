@@ -80,7 +80,7 @@ sequenceDiagram
 | `act` | 其他声明 | 作用 |
 |---|---|---|
 | `requester` | `sub`、`kind`（标签，如 `customer`、`resident`）、`name`、`org`（此人代表的组织）、`attributes`、`queue`（队列名称） | 请求方会话，1 小时 |
-| `staff` | `sub`、`name`、`role`（`agent` 或 `admin`）、`position`（职位，如 `客服`、`物业管家`）、`queues`（队列名称） | 员工会话，8 小时；打开工作台（`/#handoff=<交接码>`），管理员也可打开控制台（`/console.html#handoff=<交接码>`） |
+| `staff` | `sub`、`name`、`role`（`agent` 或 `admin`）、`position`（职位，如 `客服`、`物业管家`）、`queues`（队列名称） | 员工会话，8 小时；打开工作台（`/#handoff=<交接码>`），管理员也可打开控制台（`/console#handoff=<交接码>`） |
 | `revoke` | `target`（`requester` 或 `staff`）、`sub`、`org` | 结束该身份的会话和连接；员工被停用，直到下一次 `staff` 断言。被 IM 管理员停用的员工保持停用。 |
 | `tenant` | `disabled`（true 或 false） | 停用或恢复租户；停用的租户会封锁其下所有层级的组织 |
 
@@ -97,7 +97,7 @@ sequenceDiagram
 
 ### 不接平台时
 
-没有 `IM_PLATFORM_JWKS_URL`、数据库里也没有管理员时，`/console.html` 显示一次性表单：组织名称和标识、管理员登录名和密码。每个副本启动时都在日志里打印同一个 12 位初始化码（`setup_code`）；表单始终要求填写它，在服务器本机访问也一样。管理员创建后，表单和初始化码一起消失。脚本化安装仍可使用 `bootstrap-admin`。
+没有 `IM_PLATFORM_JWKS_URL`、数据库里也没有管理员时，`/console` 显示一次性表单：组织名称和标识、管理员登录名和密码。每个副本启动时都在日志里打印同一个 12 位初始化码（`setup_code`）；表单始终要求填写它，在服务器本机访问也一样。管理员创建后，表单和初始化码一起消失。脚本化安装仍可使用 `bootstrap-admin`。
 
 实现说明（2026-12-09）：设计最初只允许本机回环地址使用表单。网关转发每个请求时都带 `X-Forwarded-For`，容器部署永远看不到这个表单；因此改为 Jenkins、Grafana 采用的初始化码方式。后来本机访问的豁免也已取消，初始化码始终必填。
 

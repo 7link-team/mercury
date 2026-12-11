@@ -4,17 +4,17 @@ type Locale = "zh-CN" | "en-US" | "ms-MY";
 
 const copy = {
   "zh-CN": {
-    offer: "要发送你正在浏览的商品吗？", send: "发送", dismiss: "不用了", open: "查看商品",
+    offer: "正在咨询", send: "发送商品", dismiss: "不用了", open: "查看商品", chooseVariant: "请选择规格", toChoose: "{name}待选",
     unverified: "顾客提供，未经核实", card: "商品卡片", verified: "商家已核实", outOfStock: "缺货",
     productID: "商品编号", openLabel: "查看商品：{title}（在新标签页打开）",
   },
   "en-US": {
-    offer: "Send the item you are viewing?", send: "Send", dismiss: "Not now", open: "View item",
+    offer: "You are asking about", send: "Send product", dismiss: "Not now", open: "View item", chooseVariant: "Choose a variant", toChoose: "{name} to choose",
     unverified: "Provided by the customer, not verified", card: "Product card", verified: "Verified by the store", outOfStock: "Out of stock",
     productID: "Product ID", openLabel: "View item: {title} (opens in a new tab)",
   },
   "ms-MY": {
-    offer: "Hantar item yang sedang anda lihat?", send: "Hantar", dismiss: "Bukan sekarang", open: "Lihat item",
+    offer: "Anda sedang bertanya tentang", send: "Hantar produk", dismiss: "Bukan sekarang", open: "Lihat item", chooseVariant: "Pilih varian", toChoose: "{name} belum dipilih",
     unverified: "Diberikan oleh pelanggan, belum disahkan", card: "Kad produk", verified: "Disahkan oleh kedai", outOfStock: "Kehabisan stok",
     productID: "ID produk", openLabel: "Lihat item: {title} (dibuka dalam tab baharu)",
   },
@@ -124,13 +124,13 @@ export function productMedia(className: string, source?: string, alt = "") {
  * A card as it appears in the conversation: the image on top, the title, the
  * price and stock, the variant's options, "View item", then the product ID and
  * whether the store verified it. Images and links come from the shop, never
- * through the server; the image is sent without a referrer. `compact` lays the
- * card out in a row, for the offer above the composer.
+ * through the server; the image is sent without a referrer. The offer uses
+ * the medium layout above the composer.
  */
-export function cardView(card: Card, language: string, unverified: boolean, compact = false) {
+export function cardView(card: Card, language: string, unverified: boolean, layout: "full" | "medium" = "full") {
   const text = cardCopy(language);
   const box = document.createElement("div");
-  box.className = compact ? "product-card compact" : "product-card";
+  box.className = layout === "medium" ? "product-card medium" : "product-card";
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", text.card + ": " + card.title);
   const url = https(card.url ?? null);
@@ -226,8 +226,8 @@ export function stockBadge(label: string) {
   return badge;
 }
 
-/** The prompt above the composer: a preview of the card with Send and Not now. */
-export function cardOffer(card: Card, language: string, send: () => Promise<void>, dismiss: () => void) {
+/** The bar above the composer: the product being asked about, its variant state, and Send product and Not now. */
+export function cardOffer(card: Card, language: string, send: () => Promise<void>, dismiss: () => void, variant = "") {
   const text = cardCopy(language);
   const section = document.createElement("section");
   section.className = "card-offer";
@@ -249,6 +249,10 @@ export function cardOffer(card: Card, language: string, send: () => Promise<void
   later.textContent = text.dismiss;
   later.onclick = dismiss;
   actions.append(sendButton, later);
-  section.append(question, cardView(card, language, false, true), actions);
+  const state = document.createElement("p");
+  state.className = "card-offer-variant";
+  state.textContent = variant;
+  state.hidden = !variant;
+  section.append(question, cardView(card, language, false, "medium"), state, actions);
   return section;
 }

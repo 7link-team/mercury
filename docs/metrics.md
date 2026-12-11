@@ -55,4 +55,4 @@ The Go runtime (`go_*`), process (`process_*`) and MySQL connection pool (`go_sq
 | `IMHighAPIErrorRate` | More than 5% of API requests return 5xx for 5 minutes, with more than 1 request per second | warning |
 | `IMArchiveBacklog` | More than 10 000 conversations wait for archiving for 6 hours: object storage is failing or archiving cannot keep up | warning |
 
-Business figures (waiting conversations, agents, messages per minute, abandon rate) are not Prometheus metrics. The operations console shows them, with trends and alarms, at `/console.html`.
+Business figures (waiting conversations, agents, messages per minute, abandon rate) are not Prometheus metrics. The operations console shows them, with trends and alarms, at `/console/live`.

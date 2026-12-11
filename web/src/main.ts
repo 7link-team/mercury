@@ -14,11 +14,12 @@ import { initOperations } from "./operations";
 import { initTickets } from "./tickets";
 import { APIError, SupportClient, pageContext, type Card, type CatalogProduct, type ContextItem, type Conversation, type InboxItem, type Message } from "./sdk";
 import { cardCopy, cardOffer, cardView, launchCard } from "./cards";
-import { chooseVariant, initProductPicker, initialSelection, variantCard } from "./catalog";
+import { chooseVariant, initProductPicker, initialSelection, selectedVariant, variantCard } from "./catalog";
 import { VisitorPanel } from "./visitor";
 import { conversationErrorLabel, conversationLabel, type ConversationLabel } from "./conversation-copy";
 import { botExtras, createQueueBanner, queueCopy } from "./queue-banner";
-import { initLoginTabs, initMenu, initWorkspace } from "./workspace";
+import { initLoginTabs, initMenu, initWorkspace, type View } from "./workspace";
+import { formatWorkbench, lastLocation, parseWorkbench, startHistory, workbenchOwns, type Navigator, type WorkbenchRoute } from "./routes";
 
 function element<T extends HTMLElement>(id: string) {
   const value = document.getElementById(id);
@@ -39,6 +40,13 @@ let earlier: "none" | "more" | "loading" | "failed" = "none";
 const historyPage = 50;
 let actorID = "";
 let agent = false;
+let admin = false;
+/** The inbox as last listed. */
+let inboxRooms: InboxItem[] = [];
+/** A conversation the address named that the inbox does not have for this person. */
+let missingConversation = "";
+/** The conversation being fetched because the address named it. */
+let openingConversation = "";
 let syncClient: SupportClient | undefined;
 let pending = false;
 let createDraft: { subject: string; key: string; queue: string } | undefined;
@@ -94,16 +102,16 @@ language.after(appearance);
 
 const workspaceLabel = (key: string) => labelFor(key as ConversationLabel);
 const workspace = initWorkspace(workspaceLabel, {
-  view(view) {
-    if (view === "tickets") tickets.show();
-    else if (view === "knowledge") knowledgeView.show();
-    else if (view === "operations") operations.show();
-  },
+  // Knowledge and reports load what their address names (apply).
+  view(view) { if (view === "tickets") tickets.show(); },
   panel(panel) {
     if (panel === "staff") staffUI.show();
     else if (panel === "queues") queueUI.show();
     else if (panel === "schedule") routingUI.showSchedule();
   },
+  tab: panel => nav.go(formatWorkbench({ page: "admin", panel })),
+  closed: () => nav.up(background || home()),
+  back: () => nav.up(listAddress()),
 });
 const loginTabs = initLoginTabs(workspaceLabel);
 /** Connection state for the header: words for wide screens and assistive technology, a dot on phones. */
@@ -126,8 +134,11 @@ function renderConversationLabels() {
     if (prefix) prefix.textContent = labelFor("tenant") + labelFor("colon");
   }
   document.documentElement.lang = language.value;
-  document.title = "7link " + labelFor("brand");
-  element<HTMLAnchorElement>("help-link").href = "help.html?lang=" + encodeURIComponent(language.value);
+  renderTitle();
+  element<HTMLAnchorElement>("help-link").href = "/help/" + encodeURIComponent(language.value);
+  element("not-found-title").textContent = labelFor("notFoundTitle");
+  element("not-found-body").textContent = labelFor("notFoundBody");
+  element("not-found-home").textContent = labelFor("notFoundHome");
   const labels: Record<string, ConversationLabel> = {
     "#skip": "skip",
     ".brand-name span": "brand",
@@ -211,22 +222,26 @@ function emptyInbox() {
   if (!agent) {
     const hint = document.createElement("p");
     hint.textContent = labelFor("noConversationsHint");
-    const start = document.createElement("button");
-    start.type = "button";
+    const start = document.createElement("a");
+    start.className = "link-button";
+    start.href = formatWorkbench({ page: "conversations", create: true });
     start.textContent = labelFor("startChat");
-    start.onclick = openCreate;
     item.append(hint, start);
   }
   return item;
 }
-function openCreate() {
-  createDialog.showModal();
-  element<HTMLInputElement>("subject").focus();
-}
-createOpen.onclick = openCreate;
-element("create-cancel").onclick = () => { createDialog.close(); createForm.reset(); createDraft = undefined; };
+/** The new-conversation dialog has an address of its own (/conversations/new). */
+createOpen.onclick = () => nav.go(formatWorkbench({ page: "conversations", create: true, q: query || undefined }));
+element("create-cancel").onclick = () => createDialog.close();
+createDialog.addEventListener("close", () => {
+  createForm.reset();
+  createDraft = undefined;
+  if (route.page === "conversations" && route.create) nav.up(formatWorkbench({ page: "conversations", q: query || undefined }));
+});
 // Clearing the search box shows every conversation again.
-searchQuery.addEventListener("input", () => { if (!searchQuery.value && query) searchForm.requestSubmit(); });
+searchQuery.addEventListener("input", () => {
+  if (!searchQuery.value && query) nav.go(inboxAddress(current?.id, ""), { replace: true });
+});
 const attachments = new AttachmentPanel(element, () => language.value, () => void sync(), showError);
 const callPanel = new CallPanel({
   panel: element("call-panel"), text: element("call-status"), error: element("call-error"),
@@ -235,8 +250,10 @@ const callPanel = new CallPanel({
   playback: element("call-play"),
 }, () => current?.agent_id && !current.closed_at && current.channel !== "email" ? current.id : undefined,
 () => actorID, () => language.value);
-const tickets = initTickets(element, () => ({ client, current, agent, actorID }), () => language.value, showError,
-  { show: () => workspace.show("tickets"), detail: () => workspace.showDetail() });
+const tickets = initTickets(element, () => ({ client, current, agent, actorID }), () => language.value, showError, {
+  link: place => formatWorkbench({ page: "tickets", ...place }),
+  go: place => nav.go(formatWorkbench({ page: "tickets", ...place })),
+});
 const lifecycle = initLifecycle(() => ({ client, current, agent, actorID }), () => void sync(), (room) => {
   if (current?.id === room.id) { current = { ...current, ...room }; renderRoom(); }
 });
@@ -248,20 +265,17 @@ let loginForm: HTMLFormElement | undefined;
 loginSection.addEventListener("submit", event => { loginForm = event.target as HTMLFormElement; }, true);
 
 /**
- * The signed-in session and its open conversation, kept for this tab only, so
- * a reload returns to the same place. Cleared on sign-out and when the server
+ * The signed-in session, kept for this tab only, so a reload stays signed in;
+ * the address says what was open. Cleared on sign-out and when the server
  * refuses the token.
  */
-interface SavedSession { token: string; conversation?: string }
+interface SavedSession { token: string }
 const sessionKey = "im.session";
 let savedSession: SavedSession | undefined;
 function readSession(): SavedSession | undefined {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(sessionKey) ?? "null");
-    if (value && typeof value === "object" && typeof (value as SavedSession).token === "string") {
-      const { token, conversation } = value as SavedSession;
-      return { token, conversation: typeof conversation === "string" ? conversation : undefined };
-    }
+    if (value && typeof value === "object" && typeof (value as SavedSession).token === "string") return { token: (value as SavedSession).token };
   } catch { /* unreadable or unavailable: start signed out */ }
   return undefined;
 }
@@ -272,9 +286,6 @@ function saveSession(value?: SavedSession) {
     else sessionStorage.removeItem(sessionKey);
   } catch { /* storage unavailable: a reload signs out */ }
 }
-/** A conversation to reopen once the restored session's inbox has loaded. */
-let restoreConversation: string | undefined;
-
 function showError(cause: unknown) {
   const unauthorized = cause instanceof APIError && cause.status === 401;
   // A session the server no longer accepts must not come back on reload.
@@ -295,11 +306,6 @@ function clearError() {
   errorLabel = undefined;
   error.textContent = "";
   if (loginForm) formError(loginForm, "");
-}
-
-/** On a phone the list and the conversation are separate screens; opening one shows it. */
-function revealConversation() {
-  if (current) workspace.showDetail();
 }
 
 // Errors before signing in show on the sign-in card; afterwards under the conversation.
@@ -393,7 +399,20 @@ kbPanel.addEventListener("keydown", event => {
   if (event.key === "Escape") { event.preventDefault(); knowledgePanel(false); }
 });
 const tenantName = element("tenant-name");
-const launch = new URLSearchParams(location.search);
+/**
+ * Launch parameters (?tenant=, ?lang= and the integrator's ?item_…) come on the
+ * entry address. They are kept for the tab, so after the page moves on to
+ * /conversations a reload still knows the product the customer came from.
+ */
+const launch = (() => {
+  const entry = parseWorkbench(location.pathname).page === "entry";
+  try {
+    if (!entry) return new URLSearchParams(sessionStorage.getItem("im.launch") ?? "");
+    if (location.search) sessionStorage.setItem("im.launch", location.search);
+    else sessionStorage.removeItem("im.launch");
+  } catch { /* storage unavailable: the address alone */ }
+  return new URLSearchParams(entry ? location.search : "");
+})();
 if (launch.get("tenant")) element<HTMLInputElement>("tenant").value = launch.get("tenant")!.trim().slice(0, 63);
 
 /**
@@ -412,52 +431,142 @@ function launchItem(): ContextItem | undefined {
 }
 
 const launchedCard = launchCard(launch);
-const cardOfferBox = element("card-offer");
-/** Conversations whose card offer was sent or dismissed; remembered for the tab. */
-const cardHandled = new Set<string>();
-const cardKeys = new Map<string, string>();
-const handledKey = (id: string) => "card-offer:" + id;
-function cardDone(id: string) {
-  cardHandled.add(id);
-  try { sessionStorage.setItem(handledKey(id), "1"); } catch { /* the set still holds it */ }
+let launchRoom = "";
+try {
+  if (parseWorkbench(location.pathname, location.search).page === "entry") sessionStorage.removeItem("im.launch-room");
+  else launchRoom = sessionStorage.getItem("im.launch-room") ?? "";
+} catch { /* unavailable storage */ }
+function rememberLaunchRoom(id: string) {
+  launchRoom = id;
+  try { sessionStorage.setItem("im.launch-room", id); } catch { /* unavailable storage */ }
 }
-function cardWasHandled(id: string) {
-  if (cardHandled.has(id)) return true;
-  try { return sessionStorage.getItem(handledKey(id)) === "1"; } catch { return false; }
+const cardOfferBox = element("card-offer");
+const cardKeys = new Map<string, string>();
+let olderCard: Card | undefined;
+let checkedCardHistory = false;
+/** The launched product and variant, as one key; dismissals and sent variants are remembered under it. */
+const launchKey = launchedCard ? [launchedCard.id ?? launchedCard.title, launchedCard.variant_id ?? launch.get("item_variant") ?? ""].join("|") : "";
+const offerKey = (room: string, kind: "dismissed" | "sent") => "im.card-offer:" + kind + ":" + room + "|" + launchKey;
+function remembered(room: string, kind: "dismissed" | "sent") {
+  try { return localStorage.getItem(offerKey(room, kind)) ?? undefined; } catch { return undefined; }
+}
+function remember(room: string, kind: "dismissed" | "sent", value: string) {
+  try { localStorage.setItem(offerKey(room, kind), value); } catch { /* the bar shows again after a reload */ }
+}
+/** The catalog lookup follows the context write, which grants this room access to the product. */
+const barProducts = new Map<string, Promise<CatalogProduct | undefined>>();
+function barProduct(active: SupportClient, room: string, id: string) {
+  let product = barProducts.get(room);
+  if (!product) {
+    product = updateContextItem(active, room).then(() => active.catalogProduct(id, room)).catch(() => undefined);
+    barProducts.set(room, product);
+  }
+  return product;
 }
 
-/** Offers the launched product once per conversation, to the requester only, never automatically. */
+/**
+ * Whether the conversation's last card is the launched product and variant,
+ * which hides the bar: the page's variant ID, or the variant the customer
+ * chose when they last sent it from this page.
+ */
+function lastCardIsLaunched(room: string) {
+  if (!launchedCard) return false;
+  const last = latestCard(messages) ?? olderCard;
+  if (!last || (last.id ?? last.title) !== (launchedCard.id ?? launchedCard.title)) return false;
+  const variant = launchedCard.variant_id ?? remembered(room, "sent") ?? "";
+  return (last.variant_id ?? "") === variant;
+}
+
+function latestCard(page: Message[]) {
+  for (let index = page.length - 1; index >= 0; index--) {
+    if (page[index].kind === "card" && page[index].card) return page[index].card;
+  }
+}
+
+/** The page's variant as option values, such as "White / L", from "Colour: White / Size: L". */
+function describedValues(described: string) {
+  return described.split(/[/,;，；|]/).map((part) => part.split(/[:：]/).slice(1).join(":").trim() || part.trim()).filter(Boolean);
+}
+
+/**
+ * What the bar says about the variant: the chosen values when the page chose
+ * every option, the chosen ones and the options still to choose, or a prompt
+ * when the catalog says the product varies and the page chose none.
+ */
+function variantState(product: CatalogProduct | undefined) {
+  const text = cardCopy(language.value);
+  const described = launch.get("item_variant") ?? "";
+  const variant = product?.variants.find((item) => item.id === launchedCard?.variant_id);
+  if (product && variant) return product.options.map((option) => variant.options[option.name]).filter(Boolean).join(" / ");
+  if (!product || !product.variants.length) return describedValues(described).join(" / ");
+  const selection = initialSelection(product, "", described);
+  const chosen = product.options.filter((option) => selection[option.name]);
+  if (!chosen.length) return text.chooseVariant;
+  const open = product.options.filter((option) => !selection[option.name]).map((option) => text.toChoose.replace("{name}", option.name));
+  return [chosen.map((option) => selection[option.name]).join(" / "), ...open].join(" · ");
+}
+
+/**
+ * Shows the product the customer came from above the composer on every page
+ * load, to the requester only, and never sends it by itself. It is hidden when
+ * the conversation's last card is that product and variant, or after the
+ * customer dismissed it for this conversation, product and variant.
+ */
 function renderCardOffer(canWrite: boolean) {
   const room = current;
-  const offering = !agent && canWrite && !!room && !!launchedCard && !cardWasHandled(room.id) &&
-    !messages.some((message) => message.kind === "card" && message.author_id === actorID);
+  const offering = !agent && canWrite && !!room && room.id === launchRoom && !!launchedCard
+    && checkedCardHistory && !remembered(room.id, "dismissed") && !lastCardIsLaunched(room.id);
   if (!offering || !room || !launchedCard) {
     cardOfferBox.hidden = true;
     cardOfferBox.replaceChildren();
     delete cardOfferBox.dataset.for;
     return;
   }
-  const key = room.id + "|" + language.value;
+  const key = room.id + "|" + language.value + "|" + catalogEnabled;
   if (cardOfferBox.dataset.for === key) return;
   cardOfferBox.dataset.for = key;
   cardOfferBox.hidden = false;
-  cardOfferBox.replaceChildren(cardOffer(launchedCard, language.value, async () => {
-    if (!client) return;
-    try {
-      const card = await offeredCard(client, room.id, launchedCard);
-      if (!card || !client) return;
-      // One key per conversation and variant, so a retry of the same card is not sent twice.
-      const attempt = room.id + "|" + (card.variant_id ?? "");
-      const requestKey = cardKeys.get(attempt) ?? crypto.randomUUID();
-      cardKeys.set(attempt, requestKey);
-      await client.sendCard(room.id, card, requestKey);
-      cardDone(room.id);
-      await sync();
-    } catch (error) { showError(error); }
-  }, () => {
-    cardDone(room.id);
-    renderRoom();
-  }));
+  const draw = (product?: CatalogProduct) => {
+    if (cardOfferBox.dataset.for !== key) return;
+    const selection = product && initialSelection(product, launchedCard.variant_id, launch.get("item_variant") ?? "");
+    const variant = product && selection ? selectedVariant(product, selection) : undefined;
+    const card = product && variant ? variantCard(launchedCard, product, variant) :
+      product ? { ...launchedCard, image: launchedCard.image ?? product.image, price: launchedCard.price ?? product.price, url: launchedCard.url ?? product.url } : launchedCard;
+    cardOfferBox.replaceChildren(cardOffer(card, language.value, async () => {
+      if (!client) return;
+      try {
+        const active = client;
+        const sent = await offeredCard(active, room.id, launchedCard);
+        if (!sent || client !== active || current?.id !== room.id) return;
+        // One key per conversation and variant, so a retry of the same card is not sent twice.
+        const attempt = room.id + "|" + (sent.variant_id ?? "");
+        const requestKey = cardKeys.get(attempt) ?? crypto.randomUUID();
+        cardKeys.set(attempt, requestKey);
+        await active.sendCard(room.id, sent, requestKey);
+        remember(room.id, "sent", sent.variant_id ?? "");
+        await sync();
+      } catch (error) { showError(error); }
+    }, () => {
+      remember(room.id, "dismissed", "1");
+      renderRoom();
+    }, variantState(product)));
+  };
+  draw();
+  if (catalogEnabled && client && launchedCard.id) void barProduct(client, room.id, launchedCard.id).then((product) => { if (product) draw(product); });
+}
+
+/**
+ * Points the requester's open conversation at the product they came back
+ * from, once per page load; the server keeps the rest of its context.
+ */
+const contextUpdates = new Map<string, Promise<unknown>>();
+function updateContextItem(active: SupportClient, room: string): Promise<unknown> {
+  const previous = contextUpdates.get(room);
+  if (previous) return previous;
+  const item = pageContext({ item: launchItem() }).item;
+  const update = item ? active.changeConversationItem(room, item) : Promise.resolve();
+  contextUpdates.set(room, update);
+  return update;
 }
 
 /**
@@ -470,15 +579,17 @@ async function offeredCard(active: SupportClient, room: string, card: Card): Pro
   if (!catalogEnabled || !card.id) return card;
   let product: CatalogProduct;
   try {
+    await updateContextItem(active, room);
     product = await active.catalogProduct(card.id, room);
   } catch (cause) {
     if (cause instanceof APIError && cause.status === 404) return { ...card, variant_id: undefined };
     throw cause;
   }
   if (!product.variants.length) return { ...card, variant_id: undefined };
-  const selected = product.variants.find((variant) => variant.id === card.variant_id);
+  const selection = initialSelection(product, card.variant_id, launch.get("item_variant") ?? "");
+  const selected = selectedVariant(product, selection);
   if (selected) return variantCard(card, product, selected);
-  const chosen = await chooseVariant(product, language.value, initialSelection(product, "", launch.get("item_variant") ?? ""), cardCopy(language.value).send);
+  const chosen = await chooseVariant(product, language.value, selection, cardCopy(language.value).send);
   return chosen && variantCard(card, product, chosen);
 }
 
@@ -490,13 +601,10 @@ function requesterLabel(room?: Pick<InboxItem, "requester">) {
 }
 
 function renderRoom() {
-  if (savedSession && client && !restoreConversation && savedSession.conversation !== current?.id) {
-    saveSession({ token: savedSession.token, conversation: current?.id });
-  }
   callPanel.render();
   lifecycle.render();
   tickets.render();
-  element("title").textContent = current?.subject || labelFor("select");
+  element("title").textContent = current?.subject || labelFor(missingConversation ? "unavailableResource" : "select");
   element("title").title = current?.subject ?? "";
   element("title").closest(".chat")?.toggleAttribute("data-empty", !current);
   visitorPanel.render(agent && current?.channel === "chat" ? current.id : undefined);
@@ -512,6 +620,9 @@ function renderRoom() {
   composer.hidden = !canWrite || (current?.channel === "email" && !current.email_reply_enabled);
   attachments.render(client, current?.id, canWrite && current?.channel !== "email");
   renderCardOffer(canWrite && current?.channel !== "email");
+  if (!agent && client && canWrite && current?.channel === "chat" && current.id === launchRoom) {
+    void updateContextItem(client, current.id).catch(() => undefined);
+  }
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
   queueBanner.render(client, current, agent);
   earlierButton.textContent = labelFor(earlier === "loading" ? "earlierLoading" : earlier === "failed" ? "earlierFailed" : "earlier");
@@ -570,6 +681,7 @@ function renderRoom() {
     return bubble;
   }));
   if (atBottom) log.scrollTop = log.scrollHeight;
+  renderTitle();
 }
 
 async function sync() {
@@ -598,24 +710,25 @@ async function sync() {
       inboxMore.disabled = false;
       inboxStatus.textContent = query && partial ? inboxCopy()[6] : query && rooms.length === 0 ? inboxCopy()[3] : "";
       if (current) {
-        const refreshed = rooms.find(({ id }) => id === current?.id);
-        if (!refreshed) messages = [];
-        current = refreshed;
-      }
-      if (restoreConversation) {
-        const id = restoreConversation;
-        restoreConversation = undefined;
-        if (!current) {
-          current = rooms.find((room) => room.id === id);
-          revealConversation();
+        // The open conversation may be beyond the pages listed: ask for it alone.
+        const id = current.id;
+        const refreshed = rooms.find((room) => room.id === id) ?? await source.conversation(id).catch((cause) => {
+          if (cause instanceof APIError && (cause.status === 404 || cause.status === 403)) return undefined;
+          throw cause;
+        });
+        if (client !== source) return;
+        if (current?.id === id) {
+          if (!refreshed) { messages = []; missingConversation = id; }
+          current = refreshed;
         }
       }
       roomList.replaceChildren(...rooms.map((room) => {
         const item = document.createElement("li");
-        const button = document.createElement("button");
-        button.type = "button";
+        const button = document.createElement("a");
         button.className = "room";
-        button.setAttribute("aria-pressed", String(room.id === current?.id));
+        button.dataset.id = room.id;
+        button.href = inboxAddress(room.id);
+        if (room.id === current?.id) button.setAttribute("aria-current", "page");
         const subject = document.createElement("strong");
         subject.textContent = room.subject;
         const progress = document.createElement("small");
@@ -656,21 +769,11 @@ async function sync() {
           badge.textContent = room.unread + " " + inboxCopy()[4];
           button.append(badge);
         }
-        button.onclick = () => {
-          if (current?.id !== room.id) {
-            messages = [];
-            log.replaceChildren();
-            element<HTMLTextAreaElement>("text").value = sendDraft?.id === room.id ? sendDraft.body : "";
-          }
-          current = room;
-          renderRoom();
-          revealConversation();
-          void sync();
-        };
         item.append(button);
         return item;
       }));
       if (rooms.length === 0 && !query) roomList.replaceChildren(emptyInbox());
+      inboxRooms = rooms;
       renderRoom();
       const selected = current;
       if (selected && (!agent || selected.agent_id === actorID)) {
@@ -697,6 +800,19 @@ async function sync() {
           after = last;
         }
         if (client !== source) return;
+        if (selected.id === current?.id && selected.id === launchRoom && launchedCard && !checkedCardHistory) {
+          let before = messages[0]?.sequence ?? 1;
+          if (!latestCard(messages)) {
+            while (before > 1) {
+              const page = await source.earlierHistory(selected.id, before, historyPage);
+              if (client !== source || current?.id !== selected.id) return;
+              olderCard = latestCard(page);
+              if (olderCard || page.length < historyPage) break;
+              before = page[0].sequence;
+            }
+          }
+          checkedCardHistory = true;
+        }
         renderRoom();
         const tail = messages.at(-1)?.sequence;
         if (current?.id === selected.id && tail && tail > (current.read_sequence ?? 0) && document.visibilityState === "visible"
@@ -714,8 +830,8 @@ async function sync() {
 }
 
 const staffUI = initStaffUI(start);
-const queueUI = initQueues();
-const operations = initOperations(element, language);
+const queueUI = initQueues(queue => nav.go(formatWorkbench({ page: "admin", panel: "queues", id: queue || undefined })));
+const operations = initOperations(element, language, place => nav.go(formatWorkbench({ page: "operations", ...place })));
 const knowledgeSide = initKnowledge("kb-", language, {
   canInsert: () => !!current && !current.closed_at && current.agent_id === actorID,
   insert(body) {
@@ -731,7 +847,11 @@ const knowledgeSide = initKnowledge("kb-", language, {
   close: () => knowledgePanel(false),
 });
 const knowledgeView = initKnowledge("knowledge-", language, {
-  canInsert: () => false, insert: () => false, opened: () => workspace.showDetail(),
+  canInsert: () => false, insert: () => false,
+  address: {
+    link: place => formatWorkbench({ page: "articles", ...place }),
+    go: (place, replace) => nav.go(formatWorkbench({ page: "articles", ...place }), { replace }),
+  },
 });
 const quickReplies = initQuickReplies({
   language,
@@ -739,8 +859,11 @@ const quickReplies = initQuickReplies({
   canWrite: () => !!current && !current.closed_at && current.agent_id === actorID && current.channel !== "email",
   organizationName: () => tenantName.dataset.name ?? "",
   agentName: () => agentName,
-  showKnowledge: () => workspace.show("knowledge"),
-  showDetail: () => workspace.showDetail(),
+  address: {
+    link: place => formatWorkbench({ page: "quick-replies", ...place }),
+    go: (place, replace) => nav.go(formatWorkbench({ page: "quick-replies", ...place }), { replace }),
+    tab: tab => nav.go(formatWorkbench({ page: tab === "replies" ? "quick-replies" : "articles" })),
+  },
 });
 const productPicker = initProductPicker({
   language,
@@ -762,7 +885,7 @@ platformContact.onclick = async () => {
     // The new window gets a one-time code, never the session token.
     const handoff = await new SupportClient(session.token).createHandoff();
     target.opener = null;
-    target.location.href = location.pathname + location.search + "#handoff=" + encodeURIComponent(handoff.code);
+    target.location.href = "/#handoff=" + encodeURIComponent(handoff.code);
   } catch (cause) {
     target.close();
     showError(cause);
@@ -771,10 +894,12 @@ platformContact.onclick = async () => {
   }
 };
 
-function start(token: string, id: string, isAgent: boolean, admin = false, boundQueue = "") {
+function start(token: string, id: string, isAgent: boolean, isAdmin = false, boundQueue = "", tenant = "") {
   stopWatching?.();
   actorID = id;
   agent = isAgent;
+  admin = isAdmin;
+  scope = tenant + "/" + id;
   if (savedSession?.token !== token) saveSession({ token });
   const selectedClient = new SupportClient(token);
   client = selectedClient;
@@ -827,7 +952,37 @@ function start(token: string, id: string, isAgent: boolean, admin = false, bound
     connectionLabel = statusLabels[state] ?? "disconnected";
     renderConnection();
   });
+  const arriving = !isAgent && nav.route().page === "entry" && !!launchItem();
+  nav.go(landing(), { replace: true });
   void sync();
+  if (arriving) void continueLaunched(selectedClient, boundQueue);
+}
+
+/**
+ * A customer who arrives from a product page continues their most recent open
+ * conversation in the queue they were sent to (any queue when unbound), or
+ * starts one about the product when they have none.
+ */
+async function continueLaunched(active: SupportClient, queue: string) {
+  const arrival = here();
+  let target = formatWorkbench({ page: "conversations", create: true });
+  try {
+    let cursor = "";
+    while (client === active && here() === arrival) {
+      const result = await active.inbox("", cursor);
+      const open = result.items.find((room) => !room.closed_at && room.channel === "chat" && (!queue || room.queue_id === queue));
+      if (open) {
+        if (client !== active || here() !== arrival) return;
+        rememberLaunchRoom(open.id);
+        target = formatWorkbench({ page: "conversations", id: open.id });
+        break;
+      }
+      cursor = result.next_cursor ?? "";
+      if (!cursor) break;
+    }
+  } catch { return; }
+  // The customer may have moved on while the list loaded.
+  if (client === active && here() === arrival) nav.go(target, { replace: true });
 }
 
 function onSubmit(id: string, handler: (data: FormData) => Promise<void>) {
@@ -844,11 +999,8 @@ function onSubmit(id: string, handler: (data: FormData) => Promise<void>) {
   });
 }
 
-onSubmit("inbox-search", async (data) => {
-  query = String(data.get("query")).trim();
-  pages = 1;
-  await sync();
-});
+// A search is part of the address; the open conversation stays open.
+onSubmit("inbox-search", async (data) => nav.go(inboxAddress(current?.id, String(data.get("query")).trim())));
 inboxMore.onclick = () => {
   inboxMore.disabled = true;
   pages++;
@@ -861,6 +1013,7 @@ language.addEventListener("change", event => {
   renderInboxLabels();
   renderRoom();
   void sync();
+  renderTitle();
 });
 /** Prepends the page before the oldest loaded message and keeps the reader's place. */
 async function loadEarlier() {
@@ -904,13 +1057,14 @@ document.addEventListener("visibilitychange", () => {
 });
 
 onSubmit("guest", async (data) => {
-  const session = await new SupportClient().openGuest(String(data.get("tenant")).trim());
-  start(session.token, session.actor_id, false);
+  const tenant = String(data.get("tenant")).trim();
+  const session = await new SupportClient().openGuest(tenant);
+  start(session.token, session.actor_id, false, false, "", tenant.toLowerCase());
 });
 async function openRequester(token: string) {
   const requester = await new SupportClient(token).identity();
   if (requester.role !== "guest") throw new Error(labelFor("requesterTokenError"));
-  start(token, requester.actor_id, false, false, requester.queue_id ?? "");
+  start(token, requester.actor_id, false, false, requester.queue_id ?? "", requester.tenant.slug);
 }
 onSubmit("requester", async (data) => {
   await openRequester(String(data.get("token")).trim());
@@ -919,8 +1073,221 @@ onSubmit("requester", async (data) => {
 async function openAgent(token: string) {
   const agent = await new SupportClient(token).identity();
   if (agent.role !== "agent") throw new Error(labelFor("badToken"));
-  start(token, agent.actor_id, true, agent.admin);
+  start(token, agent.actor_id, true, agent.admin, "", agent.tenant.slug);
 }
+// ------------------------------------------------------------------ Addresses
+// Every view, open item, editor and drawer has its own address (docs/routing.md):
+// links and actions change the address, and apply() shows what it names.
+
+/** The route last applied. */
+let route: WorkbenchRoute = { page: "entry" };
+/** Whose remembered address this is: organization and person. */
+let scope = "";
+/** The address under the admin drawer, where closing it returns. */
+let background = "";
+/** The last address of each rail view, which its rail item leads back to. */
+const sectionLinks: Partial<Record<View, string>> = {};
+const notFound = element("not-found");
+const here = () => location.pathname + location.search;
+const home = () => agent ? "/inbox" : "/conversations";
+/** A conversation's address on this person's side, keeping the search unless one is given. */
+function inboxAddress(id?: string, q = query) {
+  return formatWorkbench(agent ? { page: "inbox", id, q: q || undefined } : { page: "conversations", id, q: q || undefined });
+}
+/** The list an open item belongs to, where the phone's back button returns. */
+function listAddress() {
+  switch (route.page) {
+    case "inbox": case "conversations": return inboxAddress();
+    case "tickets": return formatWorkbench({ page: "tickets", status: route.status });
+    case "articles": return formatWorkbench({ page: "articles", q: route.q });
+    case "quick-replies": return formatWorkbench({ page: "quick-replies", q: route.q, owner: route.owner });
+    default: return home();
+  }
+}
+
+/**
+ * The route as this person may open it. Agents and customers share
+ * conversation links (/inbox/conversations/{id} and /conversations/{id});
+ * undefined when the role cannot open it, which shows the not-found page.
+ */
+function permitted(next: WorkbenchRoute): WorkbenchRoute | undefined {
+  switch (next.page) {
+    case "inbox": return agent ? next : { page: "conversations", id: next.id, q: next.q };
+    case "conversations": return !agent ? next : { page: "inbox", id: next.create ? undefined : next.id, q: next.q };
+    case "tickets": case "quick-replies": return agent ? next : undefined;
+    case "articles": return agent && (!next.create || admin) ? next : undefined;
+    case "operations": case "admin": return agent && admin ? next : undefined;
+    default: return undefined;
+  }
+}
+
+/**
+ * Where a person goes on signing in. A deep link is kept. The bare entry (/)
+ * goes to the person's last address while their role may still open it, else
+ * to their inbox; a customer who arrives with a product (?item_…) starts at
+ * the conversation list until continueLaunched finds their open conversation.
+ */
+function landing() {
+  const current = nav.route();
+  if (current.page !== "entry") {
+    const allowed = permitted(current);
+    return allowed ? formatWorkbench(allowed) : here();
+  }
+  if (!agent && launchItem()) return home();
+  const last = scope ? lastLocation.read(scope) : undefined;
+  if (last) {
+    const url = new URL(last, location.origin);
+    const remembered = permitted(parseWorkbench(url.pathname, url.search));
+    if (remembered) return formatWorkbench(remembered);
+  }
+  return home();
+}
+
+function showNotFound(on: boolean) {
+  notFound.hidden = !on;
+  if (!on) return;
+  workspace.closeDrawer();
+  if (createDialog.open) createDialog.close();
+  loginSection.hidden = true;
+  document.querySelectorAll<HTMLElement>("#main > .view, #main > .page-view").forEach(view => { view.hidden = true; });
+  workspace.setPane(false);
+}
+
+/** Opens the conversation the address names, from the inbox or on its own; none for a list address. */
+async function selectConversation(id = "") {
+  if (id === (current?.id ?? "") && !missingConversation && !openingConversation) return;
+  if (id && (id === missingConversation || id === openingConversation)) return;
+  if (current?.id !== id) {
+    messages = [];
+    earlier = "none";
+    log.replaceChildren();
+    element<HTMLTextAreaElement>("text").value = id && sendDraft?.id === id ? sendDraft.body : "";
+  }
+  missingConversation = "";
+  openingConversation = "";
+  current = id ? inboxRooms.find((room) => room.id === id) : undefined;
+  roomList.querySelectorAll<HTMLAnchorElement>("a.room").forEach(link => {
+    if (link.dataset.id === id) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  const source = client;
+  if (id && !current && source) {
+    openingConversation = id;
+    renderRoom();
+    try {
+      const item = await source.conversation(id);
+      if (client !== source || openingConversation !== id) return;
+      current = item;
+    } catch (cause) {
+      if (client !== source || openingConversation !== id) return;
+      missingConversation = id;
+      if (!(cause instanceof APIError && (cause.status === 404 || cause.status === 403))) showError(cause);
+    } finally {
+      if (openingConversation === id) openingConversation = "";
+    }
+  }
+  renderRoom();
+  if (current) void sync();
+}
+
+function apply(next: WorkbenchRoute) {
+  route = next;
+  const allowed = client ? permitted(next) : undefined;
+  const missing = next.page === "not-found" || (!!client && next.page !== "entry" && !allowed);
+  showNotFound(missing);
+  if (missing || !client) {
+    if (!client && !missing) loginSection.hidden = false;
+    renderTitle();
+    return;
+  }
+  if (!allowed) { nav.go(landing(), { replace: true }); return; }
+  // One address per view: parents, the other side's conversation links and unknown filters settle on the canonical one.
+  const address = formatWorkbench(allowed);
+  if (address !== here()) { nav.go(address, { replace: true }); return; }
+  route = allowed;
+  lastLocation.write(scope, address);
+  if (allowed.page === "admin") {
+    workspace.open(allowed.panel);
+    if (allowed.panel === "queues") queueUI.route(allowed.id);
+    renderTitle();
+    return;
+  }
+  background = address;
+  workspace.closeDrawer();
+  const view: View = allowed.page === "inbox" || allowed.page === "conversations" ? "conversations"
+    : allowed.page === "articles" || allowed.page === "quick-replies" ? "knowledge" : allowed.page === "tickets" ? "tickets" : "operations";
+  sectionLinks[view] = address;
+  workspace.setLinks(sectionLinks);
+  workspace.show(view);
+  const item = "id" in allowed && !!allowed.id || "create" in allowed && !!allowed.create && allowed.page !== "conversations";
+  workspace.setPane(item);
+  switch (allowed.page) {
+    case "inbox":
+    case "conversations": {
+      const q = allowed.q ?? "";
+      if (q !== query) {
+        query = searchQuery.value = q;
+        pages = 1;
+        void sync();
+      }
+      const create = allowed.page === "conversations" && !!allowed.create;
+      if (create && !createDialog.open) {
+        // A conversation about the launched product is named after it until the customer types another subject.
+        const subject = element<HTMLInputElement>("subject");
+        if (!subject.value && !agent) subject.value = launchItem()?.title?.slice(0, 160) ?? "";
+        createDialog.showModal();
+        element<HTMLInputElement>("subject").focus();
+      } else if (!create && createDialog.open) createDialog.close();
+      void selectConversation(allowed.id);
+      break;
+    }
+    case "tickets": tickets.route({ id: allowed.id, status: allowed.status }); break;
+    case "articles":
+      quickReplies.selectTab("articles");
+      knowledgeView.route({ id: allowed.id, create: allowed.create, q: allowed.q });
+      break;
+    case "quick-replies":
+      quickReplies.selectTab("replies");
+      quickReplies.route({ id: allowed.id, create: allowed.create, q: allowed.q, owner: allowed.owner });
+      break;
+    case "operations": operations.route({ from: allowed.from, to: allowed.to, queue: allowed.queue }); break;
+  }
+  renderTitle();
+}
+
+/** The tab title names the open item and the view. */
+function renderTitle() {
+  const parts: (string | undefined)[] = [];
+  if (!notFound.hidden) parts.push(labelFor("notFoundTitle"));
+  else if (!client) parts.push(labelFor("signInTitle"));
+  else {
+    switch (route.page) {
+      case "inbox": case "conversations":
+        parts.push(current?.subject || (missingConversation ? labelFor("unavailableResource") : undefined), labelFor("conversations"));
+        break;
+      case "tickets": parts.push(tickets.title(), labelFor("tickets")); break;
+      case "articles": parts.push(knowledgeView.title(), labelFor("knowledge")); break;
+      case "quick-replies": parts.push(quickReplies.title(), labelFor("quickReplies")); break;
+      case "operations": parts.push(labelFor("operations")); break;
+      case "admin": parts.push(labelFor(route.panel), labelFor("admin")); break;
+    }
+  }
+  document.title = [...parts, labelFor("brand")].filter(Boolean).join(" · ");
+}
+// Item headings change as details load; the title follows them.
+const headings = new MutationObserver(() => renderTitle());
+for (const id of ["ticket-heading", "knowledge-heading", "qrm-heading"]) headings.observe(element(id), { childList: true, characterData: true, subtree: true });
+
+const nav: Navigator<WorkbenchRoute> = startHistory({
+  parse: parseWorkbench,
+  owns: workbenchOwns,
+  apply,
+  scrollers: [
+    { selector: ".list-scroll" }, { selector: "#messages", bottom: true }, { selector: ".detail-scroll" },
+    { selector: ".timeline", bottom: true }, { selector: ".page-scroll" }, { selector: ".drawer-body" },
+  ],
+});
+
 {
   // A page opened for a signed-in person carries a one-time code in the
   // fragment, which is never sent to a server: a workbench opens platform
@@ -930,7 +1297,7 @@ async function openAgent(token: string) {
   const fragment = new URLSearchParams(location.hash.slice(1));
   const code = fragment.get("handoff");
   if (code) {
-    history.replaceState(null, "", location.pathname + location.search);
+    history.replaceState(history.state, "", location.pathname + location.search);
     // A window opened from a signed-in tab starts with a copy of its storage;
     // it belongs to the person the code names, never to the opener.
     saveSession();
@@ -942,19 +1309,17 @@ async function openAgent(token: string) {
       await (who.role === "agent" ? openAgent(session.token) : openRequester(session.token));
     })().catch(showError);
   } else {
-    // After a reload, return to the session and conversation this tab had open.
+    // After a reload, return to the session this tab had; the address says what was open.
     const saved = readSession();
     if (saved) {
       savedSession = saved;
-      restoreConversation = saved.conversation;
       void new SupportClient(saved.token).identity().then((who) => {
         if (client || savedSession?.token !== saved.token) return;
-        if (who.role === "agent") start(saved.token, who.actor_id, true, who.admin);
-        else if (who.role === "guest") start(saved.token, who.actor_id, false, false, who.queue_id ?? "");
-        else { saveSession(); restoreConversation = undefined; }
+        if (who.role === "agent") start(saved.token, who.actor_id, true, who.admin, "", who.tenant.slug);
+        else if (who.role === "guest") start(saved.token, who.actor_id, false, false, who.queue_id ?? "", who.tenant.slug);
+        else saveSession();
       }, (cause) => {
         if (client || savedSession?.token !== saved.token) return;
-        restoreConversation = undefined;
         if (cause instanceof APIError && cause.status === 401) saveSession();
       });
     }
@@ -970,14 +1335,14 @@ onSubmit("create", async (data) => {
   const subject = String(data.get("subject")).trim();
   const queue = String(data.get("queue") ?? "");
   if (createDraft?.subject !== subject || createDraft.queue !== queue) createDraft = { subject, queue, key: crypto.randomUUID() };
-  current = await client.create(subject, createDraft.key, queue, pageContext({ item: launchItem(), locale: language.value }));
-  if (query) { query = ""; pages = 1; searchForm.reset(); }
+  const created = await client.create(subject, createDraft.key, queue, pageContext({ item: launchItem(), locale: language.value }));
   createDraft = undefined;
-  createForm.reset();
-  createDialog.close();
-  messages = [];
-  await sync();
-  revealConversation();
+  if (launchItem() && !launchRoom) {
+    rememberLaunchRoom(created.id);
+    contextUpdates.set(created.id, Promise.resolve());
+  }
+  // The new conversation takes the dialog's place in history; the address closes the dialog.
+  nav.go(formatWorkbench({ page: "conversations", id: created.id }), { replace: true });
 });
 onSubmit("composer", async (data) => {
   if (!client || !current) return;
@@ -1023,8 +1388,18 @@ element("logout").onclick = () => {
   stopWatching?.();
   const active = client;
   client = undefined;
+  rememberLaunchRoom("");
+  barProducts.clear();
+  contextUpdates.clear();
+  cardKeys.clear();
+  olderCard = undefined;
+  checkedCardHistory = false;
   saveSession();
-  restoreConversation = undefined;
+  scope = "";
+  admin = false;
+  inboxRooms = [];
+  missingConversation = openingConversation = background = "";
+  for (const view of Object.keys(sectionLinks) as View[]) delete sectionLinks[view];
   staffUI.setClient();
   operations.setClient();
   knowledgeSide.setClient();
@@ -1065,6 +1440,7 @@ element("logout").onclick = () => {
   connectionLabel = "signedOut";
   renderConnection();
   renderRoom();
+  nav.go("/", { replace: true });
 };
 // Every module labels itself on change, so a page that starts in another
 // language than the HTML relabels once.

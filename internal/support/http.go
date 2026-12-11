@@ -60,6 +60,18 @@ func Register(api huma.API, s *Service) {
 		}
 		return s.conversationContext(ctx, a, id)
 	})
+	// changeConversationItem lets the requester point their own open
+	// conversation at the product they came back from. Agents see it as unverified.
+	secured(api, "PUT", "/v1/conversations/{id}/context/item", "changeConversationItem", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+		Body ContextItem
+	}) (ContextItem, error) {
+		id, err := s.resolveConversationID(ctx, a.tenantID, in.ID)
+		if err != nil {
+			return ContextItem{}, err
+		}
+		return s.changeContextItem(ctx, a, id, in.Body)
+	})
 	secured(api, "GET", "/v1/realtime/users", "listRealtimeUsers", func(ctx context.Context, a actor, _ *struct{}) (RealtimeUsers, error) {
 		return s.realtimeUsers(ctx, a)
 	})
@@ -75,6 +87,11 @@ func Register(api huma.API, s *Service) {
 		Limit  int    `query:"limit" minimum:"1" maximum:"100" default:"30"`
 	}) (InboxPage, error) {
 		return s.inbox(ctx, a, in.Query, in.Cursor, in.Limit)
+	})
+	secured(api, "GET", "/v1/conversations/{id}", "getConversation", func(ctx context.Context, a actor, in *struct {
+		ConversationPath
+	}) (InboxItem, error) {
+		return s.inboxItem(ctx, a, in.ID)
 	})
 	secured(api, "PUT", "/v1/conversations/{id}/read", "markConversationRead", func(ctx context.Context, a actor, in *struct {
 		ConversationPath

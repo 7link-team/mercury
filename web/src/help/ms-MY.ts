@@ -136,7 +136,7 @@ const content: HelpContent = {
               title: "Perbualan pertama",
               blocks: [
                 { type: "steps", items: [
-                  ["Buka ", c("/console.html"), " pada alamat Web yang dicetak oleh Vite, masukkan kod persediaan, organisasi anda dan pentadbir pertama."],
+                  ["Buka ", c("/console"), " pada alamat Web yang dicetak oleh Vite, masukkan kod persediaan, organisasi anda dan pentadbir pertama."],
                   "Buka aplikasi sokongan dalam satu tetingkap dan log masuk sebagai pentadbir tersebut; pilih \"Mula terima sembang\".",
                   ["Dalam konsol, pada Tetapan giliran, hidupkan Pelawat tanpa nama jika anda menggunakan platform; tanpa platform, sesiapa sahaja boleh bersembang."],
                   ["Dalam tetingkap peribadi, buka ", c("/?tenant=<your organization ID>"), ", teruskan sebagai tetamu dan mulakan perbualan. Ia muncul dalam meja kerja."],
@@ -182,7 +182,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: "Dengan platform, pentadbir datang daripadanya: penegasan staf dengan role admin. Tanpa platform:" },
                 { type: "steps", items: [
-                  ["Buka ", c("/console.html"), ". Ia menawarkan borang persediaan sekali guna selagi belum ada pentadbir."],
+                  ["Buka ", c("/console"), ". Ia menawarkan borang persediaan sekali guna selagi belum ada pentadbir."],
                   "Masukkan kod persediaan daripada log pelayan (setiap replika mencetak kod yang sama), nama dan ID organisasi, serta nama pengguna dan kata laluan pentadbir.",
                   "Organisasi itu menjadi organisasi pengendali. Kod berhenti berfungsi sebaik sahaja pentadbir wujud.",
                 ] },
@@ -577,7 +577,7 @@ const content: HelpContent = {
               id: "spring-client-side",
               title: "Buka halaman sokongan",
               blocks: [
-                { type: "p", text: ["Respons sesi membawa ", c("handoff.code"), ". Buka halaman sokongan dengan ", c("#handoff=<code>"), ": kod berfungsi sekali sahaja, dalam masa satu minit, dan halaman menukarnya dengan sesinya sendiri. Staf membuka meja kerja dengan cara yang sama, dan pentadbir membuka ", c("/console.html#handoff=<code>"), "."] },
+                { type: "p", text: ["Respons sesi membawa ", c("handoff.code"), ". Buka halaman sokongan dengan ", c("#handoff=<code>"), ": kod berfungsi sekali sahaja, dalam masa satu minit, dan halaman menukarnya dengan sesinya sendiri. Staf membuka meja kerja dengan cara yang sama, dan pentadbir membuka ", c("/console#handoff=<code>"), "."] },
                 { type: "code", sample: s.frontendOpen },
                 { type: "note", tone: "warning", text: "Jangan letakkan token sesi dalam pautan. Token dalam pautan boleh digunakan semula daripada sejarah pelayar, atau dihantar kepada orang lain untuk meletakkan mereka dalam perbualan yang salah." },
               ],
@@ -642,7 +642,7 @@ const content: HelpContent = {
               id: "product-cards",
               title: "Kad produk",
               blocks: [
-                { type: "p", text: "Apabila pelanggan membuka sokongan dari halaman produk, perbualan bertanya \"Hantar item yang sedang anda lihat?\" bersama pratonton. Tiada apa-apa dihantar sehingga mereka memilih Hantar, dan ia ditawarkan sekali bagi setiap perbualan. Kad itu kemudian dipaparkan kepada kedua-dua pihak dengan imej, tajuk, harga, butiran dan pautan ke item." },
+                { type: "p", text: "Apabila pelanggan membuka sokongan dari halaman produk, mereka meneruskan perbualan terbuka mereka, atau memulakan perbualan yang dinamakan sempena produk itu, dan bar \"Anda sedang bertanya tentang\" di atas kotak mesej memaparkan produk serta varian yang dipilih. Tiada apa-apa dihantar sehingga mereka memilih Hantar produk. Bar itu dipaparkan semula pada setiap lawatan sehingga kad terakhir dalam perbualan ialah produk dan varian itu, atau sehingga mereka memilih Bukan sekarang untuknya. Kad itu kemudian dipaparkan kepada kedua-dua pihak dengan imej, tajuk, harga, butiran dan pautan ke item." },
                 { type: "list", items: [
                   ["Tambah ", c("item_image"), " (https) dan sehingga empat ", c("item_field=Label:Nilai"), " pada pautan sokongan. Kad memerlukan ", c("item_title"), "; hanya ", c("item_type=product"), " (atau tanpa jenis) ditawarkan sebagai kad."],
                   "Tajuk sehingga 120 aksara, harga sehingga 32, label butiran sehingga 32 dan nilai sehingga 120. Imej dan pautan mesti https.",
@@ -1018,7 +1018,7 @@ const content: HelpContent = {
           id: "console",
           title: "Konsol operasi",
           intro: [
-            { type: "p", text: ["Konsol di ", a("console.html", "./console.html"), " menunjukkan keadaan langsung dan angka bergulir 24 jam. Pentadbir membukanya dari platform anda dengan ", c("#handoff="), ", atau log masuk."] },
+            { type: "p", text: ["Konsol di ", a("/console", "/console"), " menunjukkan keadaan langsung dan angka bergulir 24 jam. Pentadbir membukanya dari platform anda dengan ", c("#handoff="), ", atau log masuk."] },
           ],
           sections: [
             {

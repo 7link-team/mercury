@@ -21,6 +21,9 @@ button:active { transform: translateY(1px); }
 button:disabled { opacity: .5; cursor: not-allowed; transform: none; }
 .outline { color: var(--ink); border-color: var(--line-strong); background: var(--surface); box-shadow: var(--highlight); }
 .outline:hover { background: var(--soft); border-color: var(--muted); }
+a.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 20px; border: 1px solid transparent; border-radius: 999px; font-weight: 700; text-decoration: none; }
+a.button:not(.outline) { color: var(--on-primary); background: var(--primary); }
+a.button:not(.outline):hover { background: var(--primary-dark); }
 .danger { background: var(--bad); color: #fff; }
 .danger:hover { background: var(--bad); filter: brightness(.92); }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

@@ -182,6 +182,37 @@ func TestVisitorContextMySQL(t *testing.T) {
 	check("GET", "/v1/conversations/"+room.ID.String()+"/context", outsider.Token, "", 404, nil)
 	check("GET", "/v1/conversations/"+room.ID.String()+"/context", "", "", 401, nil)
 
+	// The requester who comes back from another product points their open
+	// conversation at it; the rest of the context stays.
+	itemPath := "/v1/conversations/" + room.ID.String() + "/context/item"
+	var changed support.ContextItem
+	check("PUT", itemPath, customer.Token, `{"type":"product","id":"sku-tee","title":"Tee","price":"RM 59.00","variant_id":"tee-01","variant":"Colour: White / Size: L"}`, 200, &changed)
+	if changed.ID != "sku-tee" || changed.VariantID != "tee-01" {
+		t.Fatalf("changed item: %+v", changed)
+	}
+	got = nil
+	check("GET", "/v1/conversations/"+room.ID.String()+"/context", agent.Token, "", 200, &got)
+	if item, _ := got["item"].(map[string]any); item["id"] != "sku-tee" || item["variant"] != "Colour: White / Size: L" || item["url"] != nil ||
+		got["channel"] != "h5" || got["client_ip"] != "203.0.113.7" {
+		t.Fatalf("context after the item changed: %+v", got)
+	}
+	// Only the requester changes it, validated like creation, and only while the conversation is open.
+	check("PUT", itemPath, agent.Token, `{"type":"product","id":"x"}`, 403, nil)
+	check("PUT", itemPath, outsider.Token, `{"type":"product","id":"x"}`, 403, nil)
+	var stranger support.Session
+	check("POST", "/v1/tenants/"+tenant+"/guest-sessions", "", "", 200, &stranger)
+	check("PUT", itemPath, stranger.Token, `{"type":"product","id":"x"}`, 404, nil)
+	check("PUT", itemPath, "", `{"type":"product","id":"x"}`, 401, nil)
+	check("PUT", itemPath, customer.Token, `{"type":"product","url":"javascript:alert(1)"}`, 400, nil)
+	check("PUT", itemPath, customer.Token, `{"type":"product","title":"Refund ‮00.1$"}`, 400, nil)
+	if resp := chatRequest(api, "PUT", itemPath, customer.Token, `{"type":"car"}`); resp.Code != 422 {
+		t.Fatalf("unknown item type returned %d", resp.Code)
+	}
+	var closing support.Conversation
+	send("POST", "/v1/conversations", customer.Token, `{"request_key":"ctx-close","subject":"Done"}`, headers, "10.1.2.3:5000", 200, &closing)
+	check("POST", "/v1/conversations/"+closing.ID.String()+"/close", customer.Token, "", 200, nil)
+	check("PUT", "/v1/conversations/"+closing.ID.String()+"/context/item", customer.Token, `{"type":"product","id":"x"}`, 409, nil)
+
 	// An untrusted peer cannot spoof its address, and a guest without context still records network details.
 	var guest support.Session
 	check("POST", "/v1/tenants/"+tenant+"/guest-sessions", "", "", 200, &guest)

@@ -44,7 +44,7 @@
    - `docs/metrics.md` 列出每个指标及其标签和含义。
    - 看板增加请求速率和错误比例面板。现有的 `IMHighAPIErrorRate` 告警已覆盖 5xx 比例，因此不新增规则。
 5. **帮助中心。**
-   - `/help.html` 是公开的 Vite 页面，带目录，提供 zh-CN、en-US 和 ms-MY。章节：
+   - `/help` 是公开的 Vite 页面（`help.html`），带目录，每篇文章有自己的地址 `/help/{locale}/{article}`，见 [routing.zh-CN.md](routing.zh-CN.md)；提供 zh-CN、en-US 和 ms-MY。章节：
      - 概览与角色。
      - 匿名访客流程。
      - 已登录顾客与组织的流程。
@@ -111,7 +111,7 @@
 | 异常 | 文档关闭：404。未知的章节锚点：页面从顶部打开。不支持的语言：回退到 en-US。未启用 JavaScript 的浏览器：帮助页面提示启用 JavaScript。 |
 | 审计 | 无。页面只读，访问记录在网关日志中。 |
 | 删除与保留 | 无。 |
-| 权限 | `/docs`、`/openapi.*` 和 `/help.html` 公开，不包含任何密钥或租户数据。`/metrics` 保留在内网端口。指南要求集成方把签名私钥保留在服务端。 |
+| 权限 | `/docs`、`/openapi.*` 和 `/help`（含 `/help/*`）公开，不包含任何密钥或租户数据。`/metrics` 保留在内网端口。指南要求集成方把签名私钥保留在服务端。 |
 | 计算 | 仅指标：错误比例为 `sum(rate(http_server_requests_total{status=~"5.."}[5m])) / sum(rate(http_server_requests_total[5m]))`。 |
 | 模式 | 文档：在 Scalar 中查看和试调接口（请求发往同源）。帮助：只读，带目录和语言切换。 |
 | 字段依赖 | 无。 |

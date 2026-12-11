@@ -1,3 +1,4 @@
+import type { ConsoleRoute } from "../routes";
 import { APIError } from "../sdk";
 
 export type Locale = "zh-CN" | "en-US" | "ms-MY";
@@ -24,6 +25,7 @@ const en = {
   signInFailed: "Sign-in failed. Check the organization, account and password.", sessionExpired: "Your session has ended. Sign in again.",
   operator: "Platform operator", tenantAdmin: "Organization administrator",
   navLive: "Live dashboard", navOverview: "Platform overview", navSettings: "Runtime settings", navHistory: "Change history",
+  notFound: "Page not found", notFoundBody: "The address may be wrong, or the page no longer exists.", notFoundHome: "Go to the live dashboard",
   noAccess: "No access", noAccessBody: "The operations console is available to administrators only. Ask an administrator of your organization for access.",
   loading: "Loading…", loadFailed: "Loading failed.", retry: "Try again", updatedAt: "Updated {time}",
   staleSince: "Showing data from {time}. Updates have failed since then; retrying every 5 seconds.",
@@ -95,6 +97,7 @@ const zh: Record<Key, string> = {
   signInFailed: "登录失败，请检查组织、账号和密码。", sessionExpired: "会话已结束，请重新登录。",
   operator: "平台运营", tenantAdmin: "组织管理员",
   navLive: "实时看板", navOverview: "平台总览", navSettings: "运行时设置", navHistory: "变更记录",
+  notFound: "找不到这个页面", notFoundBody: "地址可能有误，或这个页面已经不存在。", notFoundHome: "前往实时看板",
   noAccess: "无权访问", noAccessBody: "运营控制台仅向管理员开放。请联系所在组织的管理员。",
   loading: "加载中…", loadFailed: "加载失败。", retry: "重试", updatedAt: "更新于 {time}",
   staleSince: "当前显示 {time} 的数据，此后更新失败，每 5 秒重试。",
@@ -165,6 +168,7 @@ const ms: Record<Key, string> = {
   signInFailed: "Log masuk gagal. Semak organisasi, akaun dan kata laluan.", sessionExpired: "Sesi anda telah tamat. Sila log masuk semula.",
   operator: "Pengendali platform", tenantAdmin: "Pentadbir organisasi",
   navLive: "Papan pemuka langsung", navOverview: "Gambaran keseluruhan platform", navSettings: "Tetapan masa jalan", navHistory: "Sejarah perubahan",
+  notFound: "Halaman tidak ditemui", notFoundBody: "Alamat mungkin salah, atau halaman ini tidak lagi wujud.", notFoundHome: "Pergi ke papan pemuka langsung",
   noAccess: "Tiada akses", noAccessBody: "Konsol operasi hanya tersedia untuk pentadbir. Minta akses daripada pentadbir organisasi anda.",
   loading: "Memuatkan…", loadFailed: "Gagal dimuatkan.", retry: "Cuba lagi", updatedAt: "Dikemas kini {time}",
   staleSince: "Memaparkan data daripada {time}. Kemas kini gagal sejak itu; mencuba semula setiap 5 saat.",
@@ -374,7 +378,23 @@ export function errorText(cause: unknown) {
 }
 
 /** A console view: `load` fetches and renders, `render` redraws cached data after a language change. */
-export interface View { element: HTMLElement; load(): Promise<void>; render(): void; poll: boolean }
+export interface View {
+  element: HTMLElement; load(): Promise<void>; render(): void; poll: boolean;
+  /**
+   * Shows what the address holds for this view: filters and the open item.
+   * `shown` is true while the view is on screen, so a change reloads what it
+   * affects; otherwise the next load uses it.
+   */
+  route?(route: ConsoleRoute, shown: boolean): void;
+  /** The open item, for the tab title. */
+  title?(): string | undefined;
+}
+
+/** How a view changes the address: a new entry or the current one replaced, or back up to a parent. */
+export interface ConsoleAddress {
+  go(route: ConsoleRoute, replace?: boolean): void;
+  up(route: ConsoleRoute): void;
+}
 
 /** Tracks the last successful load so a failed poll keeps old data with a "stale since" note. */
 export class Freshness {

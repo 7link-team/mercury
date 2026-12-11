@@ -6,7 +6,8 @@ import { liveView } from "./console/live";
 import { overviewView } from "./console/overview";
 import { queuesView } from "./console/queues";
 import { historyView, settingsView } from "./console/settings";
-import { type Key, type Locale, type View, errorText, h, initialLocale, locales, onLocale, setLocale, t, timeZone } from "./console/ui";
+import { type ConsoleAddress, type Key, type Locale, type View, errorText, h, initialLocale, locales, onLocale, setLocale, t, timeZone } from "./console/ui";
+import { type ConsolePage, type ConsoleRoute, type Navigator, formatConsole, lastLocation, parseConsole, startHistory } from "./routes";
 
 const byID = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const main = byID<HTMLElement>("main");
@@ -19,16 +20,19 @@ const who = byID<HTMLElement>("who");
 const signOutButton = byID<HTMLButtonElement>("sign-out");
 const tokenKey = "console.session";
 
-type Route = "live" | "queues" | "overview" | "settings" | "history";
+type Route = ConsolePage;
 const routeLabels: Record<Route, Key> = { live: "navLive", queues: "navQueues", overview: "navOverview", settings: "navSettings", history: "navHistory" };
 
 let client: SupportClient | undefined;
 let session: SessionInfo | undefined;
 let views: Partial<Record<Route, View>> = {};
+/** The view on screen. */
 let route: Route = "live";
+/** The address as last applied. */
+let address: ConsoleRoute = { page: "entry" };
 let timer = 0;
 let polling = 0;
-let screen: "login" | "denied" | "views" | "loading" = "loading";
+let screen: "login" | "denied" | "views" | "loading" | "missing" = "loading";
 let loginMessage = "";
 
 const storage = {
@@ -48,9 +52,16 @@ language.addEventListener("change", () => {
 });
 onLocale(() => { chrome(); if (screen === "views") views[route]?.render(); else show(); });
 
+/** The tab title names the open item and the view: "Queue A · Queues · Operations console". */
+function renderTitle() {
+  const view = screen === "views" ? views[route] : undefined;
+  const parts = screen === "missing" ? [t("notFound")] : view ? [view.title?.(), t(routeLabels[route])] : [];
+  document.title = [...parts, t("title")].filter(Boolean).join(" · ");
+}
+
 /** Updates the localized header, navigation, and role line. */
 function chrome() {
-  document.title = t("title");
+  renderTitle();
   byID("brand").textContent = t("title");
   byID("skip").textContent = t("skip");
   byID("zone").textContent = t("timeZone") + ": " + timeZone();
@@ -62,10 +73,11 @@ function chrome() {
   signOutButton.textContent = t("signOut");
   const help = byID<HTMLAnchorElement>("help-link");
   help.textContent = t("help");
-  help.href = "help.html?lang=" + encodeURIComponent(document.documentElement.lang || "en-US") + "#console";
+  help.href = "/help/" + encodeURIComponent(document.documentElement.lang || "en-US") + "/console";
   who.textContent = session ? session.tenant.name + " · " + (session.operator ? t("operator") : t("tenantAdmin")) : "";
   navList.replaceChildren(...Object.keys(views).map(name => {
-    const link = h("a", { href: "#" + name, "aria-current": name === route ? "page" : undefined }, navIcon(name as Route), h("span", {}, t(routeLabels[name as Route])));
+    const current = screen === "views" && name === route;
+    const link = h("a", { href: formatConsole({ page: name as Route }), "aria-current": current ? "page" : undefined }, navIcon(name as Route), h("span", {}, t(routeLabels[name as Route])));
     link.addEventListener("click", () => closeNav());
     return h("li", {}, link);
   }));
@@ -105,9 +117,9 @@ document.addEventListener("keydown", event => {
   if (event.key === "Escape" && nav.classList.contains("open")) { openNav(false); toggle.focus(); }
 });
 
-/** Renders the screen that is not a data view: sign-in, loading, or no access. */
+/** Renders the screen that is not a data view: sign-in, loading, no access or an unknown address. */
 function show() {
-  const signedIn = screen === "views";
+  const signedIn = screen === "views" || screen === "missing";
   nav.hidden = toggle.hidden = !signedIn;
   signOutButton.hidden = screen === "login" || screen === "loading";
   who.hidden = !signedIn;
@@ -116,7 +128,13 @@ function show() {
     main.replaceChildren(h("section", { class: "state-page", "aria-labelledby": "denied-title" },
       h("h1", { id: "denied-title" }, t("noAccess")), h("p", {}, t("noAccessBody"))));
   }
+  if (screen === "missing") {
+    main.replaceChildren(h("section", { class: "state-page", "aria-labelledby": "missing-title" },
+      h("h1", { id: "missing-title" }, t("notFound")), h("p", {}, t("notFoundBody")),
+      h("p", {}, h("a", { class: "button", href: formatConsole({ page: "live" }) }, t("notFoundHome")))));
+  }
   if (screen === "login") main.replaceChildren(setupAvailable ? setupForm() : loginForm());
+  renderTitle();
 }
 
 /** Set once per page: the server offers setup only before the first administrator exists. */
@@ -219,15 +237,16 @@ async function start(token: string) {
     // One row is enough to know whether to offer the picker; it loads its own pages.
     const hasChildren = await next.consoleChildren({ limit: 1 }).then(page => page.items.length > 0, () => false);
     if (client !== next) return;
-    views = { live: liveView(next, !!info.operator, info.tenant, deny, hasChildren), queues: queuesView(next, deny) };
+    views = { live: liveView(next, !!info.operator, info.tenant, deny, hasChildren, addresses), queues: queuesView(next, deny, addresses) };
     if (info.operator) {
-      views.overview = overviewView(next, deny);
-      views.settings = settingsView(next, deny);
-      views.history = historyView(next, deny);
+      views.overview = overviewView(next, deny, addresses);
+      views.settings = settingsView(next, deny, addresses);
+      views.history = historyView(next, deny, addresses);
     }
+    scope = "console:" + info.tenant.slug + "/" + info.actor_id;
     screen = "views";
     show();
-    navigate();
+    router.go(landing(), { replace: true });
   } catch (cause) {
     if (client !== next) return;
     if (!deny(cause)) reset(errorText(cause));
@@ -239,6 +258,7 @@ function reset(message = "") {
   storage.clear();
   client = session = undefined;
   views = {};
+  scope = "";
   loginMessage = message;
   screen = "login";
   closeNav();
@@ -252,23 +272,64 @@ signOutButton.addEventListener("click", () => {
   void active?.logout().catch(() => undefined);
 });
 
-/** Shows the view named by the location hash, falling back to the live dashboard. */
-function navigate() {
-  if (screen !== "views") return;
-  const wanted = location.hash.slice(1) as Route;
-  const next = views[wanted] ? wanted : "live";
-  const changed = next !== route || main.firstElementChild !== views[next]!.element;
-  route = next;
-  chrome();
-  if (!changed) return;
-  const view = views[route]!;
-  view.render();
-  main.replaceChildren(view.element);
-  stopPolling();
-  void refresh(view);
-  if (wanted && document.activeElement !== toggle) main.focus({ preventScroll: true });
+/** Whose remembered address this is: organization and administrator. */
+let scope = "";
+const here = () => location.pathname + location.search;
+
+/**
+ * Where an administrator goes on signing in: a deep link is kept; the bare
+ * entry (/console) goes to their last console address while they may still
+ * open it, else to the live dashboard.
+ */
+function landing() {
+  const current = router.route();
+  if (current.page !== "entry") return current.page === "not-found" ? here() : formatConsole(current);
+  const last = scope ? lastLocation.read(scope) : undefined;
+  if (last) {
+    const url = new URL(last, location.origin);
+    const remembered = parseConsole(url.pathname, url.search);
+    if (remembered.page !== "entry" && remembered.page !== "not-found" && views[remembered.page]) return formatConsole(remembered);
+  }
+  return formatConsole({ page: "live" });
 }
-addEventListener("hashchange", navigate);
+
+/** Shows the view the address names, with its filters and open item; unknown addresses and views this role lacks are not found. */
+function apply(next: ConsoleRoute) {
+  address = next;
+  if (screen !== "views" && screen !== "missing") return;
+  if (next.page === "entry") { router.go(landing(), { replace: true }); return; }
+  const view = next.page === "not-found" ? undefined : views[next.page];
+  if (next.page === "not-found" || !view) {
+    stopPolling();
+    screen = "missing";
+    closeNav();
+    chrome();
+    show();
+    return;
+  }
+  const canonical = formatConsole(next);
+  if (canonical !== here()) { router.go(canonical, { replace: true }); return; }
+  lastLocation.write(scope, canonical);
+  const changed = screen !== "views" || next.page !== route || main.firstElementChild !== view.element;
+  screen = "views";
+  route = next.page;
+  if (changed) {
+    show();
+    view.route?.(next, false);
+    view.render();
+    main.replaceChildren(view.element);
+    stopPolling();
+    void refresh(view);
+    if (document.activeElement !== toggle) main.focus({ preventScroll: true });
+  } else view.route?.(next, true);
+  chrome();
+}
+
+/** How views change the address. */
+const addresses: ConsoleAddress = {
+  go: (next, replace) => router.go(formatConsole(next), { replace }),
+  up: next => router.up(formatConsole(next)),
+};
 
 function stopPolling() { clearTimeout(timer); timer = 0; polling++; }
 
@@ -287,12 +348,21 @@ document.addEventListener("visibilitychange", () => {
   else if (view?.poll && screen === "views") void refresh(view);
 });
 
+const router: Navigator<ConsoleRoute> = startHistory({
+  parse: parseConsole,
+  owns: path => /^\/console(\/|$)/.test(path),
+  apply,
+  scrollers: [{ selector: "#main" }, { selector: ".drawer-body" }, { selector: "html" }],
+});
+// Views re-render on every poll; the title follows the open item.
+new MutationObserver(renderTitle).observe(main, { childList: true, subtree: true, characterData: true });
+
 chrome();
 // An integrating platform opens the console for a signed-in administrator with
 // #handoff=<code>: a one-time code, valid for a minute, never the session token.
 const fragment = new URLSearchParams(location.hash.slice(1));
 const handoff = fragment.get("handoff");
-if (handoff || fragment.has("staff")) history.replaceState(null, "", location.pathname + location.search);
+if (handoff || fragment.has("staff")) history.replaceState(history.state, "", location.pathname + location.search);
 void (async () => {
   if (handoff) {
     try { storage.set((await new SupportClient().redeemHandoff(handoff)).token); } catch { /* expired or used: sign in instead */ }

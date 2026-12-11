@@ -344,7 +344,7 @@ public class SupportSessionController {
     Issued issued = new Issued(shopOrg(shop), "staff", subject, null);
     SupportSession created = support.staff(issued.tenant(), subject, user.displayName(), role.manager(), role.title(), List.of("Pre-sales", "After-sales"));
     remember(session, issued);
-    // The page opens support_url + "#handoff=" + code; managers can also open "/console.html#handoff=" + code.
+    // The page opens support_url + "#handoff=" + code; managers can also open "/console#handoff=" + code.
     return new SessionResponse(created.handoff().code(), created.expiresAt(), properties.baseUrl().toString());
   }
 
@@ -439,7 +439,7 @@ async function openSupport(shop, item) {
 }
 // Result: https://support.example.com/?item_type=product&item_id=sku-1001&...#handoff=CODE
 // Staff: POST /api/support/workbench, then open support_url + "#handoff=" + code
-// (administrators: support_url + "console.html#handoff=" + code).` };
+// (administrators: support_url + "console#handoff=" + code).` };
 
 export const sdkOpen: Sample = { lang: "ts", code: `import { SupportClient, pageContext } from "@sevenlink/support-sdk";
 

@@ -4,9 +4,9 @@ import { type SearchSelect, pickerText, searchSelect, staffPages } from "./searc
 const priorities: TicketPriority[] = ["low", "normal", "high", "urgent"];
 const statuses: TicketStatus[] = ["open", "pending", "resolved"];
 const messages = {
-  "zh-CN": { details: "工单详情", properties: "工单属性", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", agent: "坐席", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", noSla: "未设置时限", due: "截止", resolvedAt: "解决于", escalated: "已升级", assignment: "分派", priority: "优先级", note: "内部备注", notePlaceholder: "添加内部备注（仅坐席可见）", status: "状态", history: "动态", add: "添加备注", unassigned: "待分派", loading: "加载中", failed: "无法完成工单操作", saveFailed: "保存失败，已恢复原值", stale: "工单已变化，已刷新为最新内容", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
-  "en-US": { details: "Ticket details", properties: "Ticket properties", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", agent: "Agent", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", noSla: "No target set", due: "Due", resolvedAt: "Resolved", escalated: "Escalated", assignment: "Assignee", priority: "Priority", note: "Internal note", notePlaceholder: "Add an internal note (agents only)", status: "Status", history: "Activity", add: "Add note", unassigned: "Unassigned", loading: "Loading", failed: "Could not complete the ticket operation", saveFailed: "Not saved. The previous value is back", stale: "The ticket changed and has been refreshed", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
-  "ms-MY": { details: "Butiran tiket", properties: "Sifat tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", agent: "Ejen", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", noSla: "Tiada sasaran", due: "Tarikh akhir", resolvedAt: "Diselesaikan", escalated: "Dinaik taraf", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", notePlaceholder: "Tambah nota dalaman (ejen sahaja)", status: "Status", history: "Aktiviti", add: "Tambah nota", unassigned: "Belum diagih", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", saveFailed: "Tidak disimpan. Nilai asal dipulihkan", stale: "Tiket berubah dan telah dimuat semula", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
+  "zh-CN": { details: "工单详情", properties: "工单属性", sla: "解决时限", sla_escalation: "SLA 自动升级", system: "系统", agent: "坐席", running: "计时中", overdue: "已超时", met: "按时解决", breached: "超时解决", noSla: "未设置时限", due: "截止", resolvedAt: "解决于", escalated: "已升级", assignment: "分派", priority: "优先级", note: "内部备注", notePlaceholder: "添加内部备注（仅坐席可见）", status: "状态", history: "动态", add: "添加备注", unassigned: "待分派", loading: "加载中", failed: "无法完成工单操作", missing: "找不到该工单，或你已无法访问。", saveFailed: "保存失败，已恢复原值", stale: "工单已变化，已刷新为最新内容", low: "低", normal: "普通", high: "高", urgent: "紧急", open: "处理中", pending: "待跟进", resolved: "已解决" },
+  "en-US": { details: "Ticket details", properties: "Ticket properties", sla: "Resolution SLA", sla_escalation: "SLA escalation", system: "System", agent: "Agent", running: "Running", overdue: "Overdue", met: "Met", breached: "Breached", noSla: "No target set", due: "Due", resolvedAt: "Resolved", escalated: "Escalated", assignment: "Assignee", priority: "Priority", note: "Internal note", notePlaceholder: "Add an internal note (agents only)", status: "Status", history: "Activity", add: "Add note", unassigned: "Unassigned", loading: "Loading", failed: "Could not complete the ticket operation", missing: "This ticket is missing or no longer accessible.", saveFailed: "Not saved. The previous value is back", stale: "The ticket changed and has been refreshed", low: "Low", normal: "Normal", high: "High", urgent: "Urgent", open: "Open", pending: "Pending", resolved: "Resolved" },
+  "ms-MY": { details: "Butiran tiket", properties: "Sifat tiket", sla: "SLA penyelesaian", sla_escalation: "Peningkatan SLA", system: "Sistem", agent: "Ejen", running: "Sedang berjalan", overdue: "Lewat", met: "Dicapai", breached: "Melebihi sasaran", noSla: "Tiada sasaran", due: "Tarikh akhir", resolvedAt: "Diselesaikan", escalated: "Dinaik taraf", assignment: "Penerima tugas", priority: "Keutamaan", note: "Nota dalaman", notePlaceholder: "Tambah nota dalaman (ejen sahaja)", status: "Status", history: "Aktiviti", add: "Tambah nota", unassigned: "Belum diagih", loading: "Sedang memuatkan", failed: "Operasi tiket gagal", missing: "Tiket ini tiada atau tidak lagi boleh diakses.", saveFailed: "Tidak disimpan. Nilai asal dipulihkan", stale: "Tiket berubah dan telah dimuat semula", low: "Rendah", normal: "Biasa", high: "Tinggi", urgent: "Segera", open: "Terbuka", pending: "Menunggu", resolved: "Selesai" },
 };
 const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
 
@@ -16,6 +16,7 @@ const sendIcon = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="t
  */
 export function initTicketWork(
   panel: HTMLElement, context: () => { client?: SupportClient; actorID?: string }, locale: () => string, onChange: (ticket: Ticket) => void,
+  onMissing?: (id: string) => void,
 ) {
   let selected = "";
   let generation = 0;
@@ -57,6 +58,7 @@ export function initTicketWork(
     try {
       const [loaded, targets] = await Promise.all([client.ticket(id), client.ticketAssignees(id)]);
       if (!current()) return;
+      onChange(loaded);
       let ticket = loaded;
       let fields = 0;
       for (const target of targets) names.set(target.id, staffName(target));
@@ -252,8 +254,11 @@ export function initTicketWork(
       feedback.textContent = notice;
       panel.replaceChildren(properties, main, feedback);
       await loadEvents();
-    } catch {
-      if (current()) feedback.textContent = text.failed;
+    } catch (error) {
+      if (!current()) return;
+      const missing = error instanceof APIError && (error.status === 404 || error.status === 403);
+      feedback.textContent = missing ? text.missing : text.failed;
+      if (missing) onMissing?.(id);
     }
   }
 

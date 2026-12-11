@@ -36,8 +36,10 @@ test("language switching preserves an active browser call", { timeout: 60000 }, 
   });
   const root = resolve(__dirname, "../../web");
   const { createServer } = await import(pathToFileURL(resolve(root, "node_modules/vite/dist/node/index.js")).href);
+  // The same path addresses as the gateway (docs/routing.md).
+  const { historyFallback } = await import(pathToFileURL(resolve(root, "vite.config.js")).href);
   const frontend = await createServer({
-    root, configFile: false, logLevel: "silent",
+    root, configFile: false, logLevel: "silent", plugins: [historyFallback()],
     server: { host: "127.0.0.1", port: 0, hmr: false, proxy: { "/v1": { target: backend }, "/connection": { target: backend, ws: true } } },
   });
   await frontend.listen();

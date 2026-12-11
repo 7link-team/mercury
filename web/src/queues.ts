@@ -8,7 +8,8 @@ const copy = {
   "ms-MY": { manage:"Urus giliran", slaQueue:"Giliran SLA", firstResponse:"Sasaran respons pertama (minit)", slaMinutes:"Sasaran penyelesaian (minit)", slaHelp:"Masukkan 0 untuk nyahdayakan. Sasaran digunakan pada perbualan atau tiket baharu.", slaSave:"Simpan SLA", slaEscalate:"Naik taraf perbualan dan tiket lewat secara automatik", name:"Nama giliran", create:"Cipta giliran", queue:"Giliran sokongan", agent:"Staf", add:"Tambah ke giliran", remove:"Alih keluar dari giliran", default:"Giliran lalai", saved:"Disimpan", busy:"Selesaikan atau pindahkan perbualan aktif staf dalam giliran ini dahulu.", failure:"Tindakan gagal. Cuba lagi.", more:"Tunjuk lebih banyak ahli" },
 };
 
-export function initQueues() {
+/** `choose` puts the queue picked for membership in the address (/admin/queues/{id}), which comes back through `route`. */
+export function initQueues(choose: (queue: string) => void) {
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   const language = get<HTMLSelectElement>("staff-language");
   const queueSelect = get<HTMLSelectElement>("queue-admin-select");
@@ -133,6 +134,7 @@ export function initQueues() {
     create.reset();
     pickers.forEach((picker) => picker.reset());
     adminPicker.set({ value: queue.id, label: queue.name });
+    choose(queue.id);
     await loadMembers(active);
   });
   submit(assignment, async (active, event) => {
@@ -173,16 +175,26 @@ export function initQueues() {
       void manage(active).catch(() => { if (active === client) status.textContent = t().failure; });
     }
   }
-  queueSelect.onchange = () => {
-    if (client) {
-      const active = client;
-      void loadMembers(active).catch(() => { if (active === client) status.textContent = t().failure; });
-    }
-  };
+  queueSelect.onchange = () => choose(queueSelect.value);
+  function members() {
+    if (!client) return;
+    const active = client;
+    void loadMembers(active).catch(() => { if (active === client) status.textContent = t().failure; });
+  }
   language.addEventListener("change", chooseLabels);
 
   return {
     show,
+    /** Selects the queue the address names and lists its members; its name comes from the queue settings. */
+    route(queue = "") {
+      if (!client || !canAdmin || queueSelect.value === queue) return;
+      adminPicker.set(queue ? { value: queue, label: queue } : undefined);
+      members();
+      const active = client;
+      if (queue) void active.queuePolicy(queue).then(policy => {
+        if (client === active && queueSelect.value === queue) adminPicker.set({ value: queue, label: policy.name || queue });
+      }, () => { if (client === active && queueSelect.value === queue) status.textContent = t().failure; });
+    },
     setClient(next?: SupportClient, isAgent = false, admin = false, boundQueue = "") {
       bound = boundQueue;
       client = next;

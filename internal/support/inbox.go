@@ -109,12 +109,30 @@ func (s *Service) inbox(ctx context.Context, caller actor, query, cursor string,
 		}
 		after = &inboxCursor{created: created, id: id}
 	}
-	page, err := s.inboxPage(ctx, caller, query, after, limit, true)
+	page, err := s.inboxPage(ctx, caller, query, after, limit, true, 0)
 	if query != "" && isQueryTimeout(err) {
-		page, err = s.inboxPage(ctx, caller, query, after, limit, false)
+		page, err = s.inboxPage(ctx, caller, query, after, limit, false, 0)
 		page.Partial = true
 	}
 	return page, err
+}
+
+// inboxItem is one conversation as the caller's inbox lists it, so a page
+// opened at a conversation's address shows it even when it is not on the
+// first inbox page. A conversation outside the caller's inbox is not found.
+func (s *Service) inboxItem(ctx context.Context, caller actor, key string) (InboxItem, error) {
+	id, err := s.resolveConversationID(ctx, caller.tenantID, key)
+	if err != nil {
+		return InboxItem{}, err
+	}
+	page, err := s.inboxPage(ctx, caller, "", nil, 1, false, id)
+	if err != nil {
+		return InboxItem{}, err
+	}
+	if len(page.Items) == 0 {
+		return InboxItem{}, ErrNotFound
+	}
+	return page.Items[0], nil
 }
 
 type inboxCursor struct {
@@ -129,9 +147,14 @@ type inboxCursor struct {
 //     conversations in its queues (conversation_waiting), each branch limited
 //     to the page, instead of filtering and sorting every visible row.
 //
-// bodies includes message text of the caller's own conversations in a search.
-func (s *Service) inboxPage(ctx context.Context, caller actor, query string, after *inboxCursor, limit int, bodies bool) (InboxPage, error) {
+// bodies includes message text of the caller's own conversations in a search;
+// a non-zero only keeps that one conversation.
+func (s *Service) inboxPage(ctx context.Context, caller actor, query string, after *inboxCursor, limit int, bodies bool, only guid.ID) (InboxPage, error) {
 	branch := func(where string, args []any, hint string) (string, []any) {
+		if only != 0 {
+			where += " AND c.id = ?"
+			args = append(args, only)
+		}
 		if after != nil {
 			where += " AND (c.created_at < ? OR (c.created_at = ? AND c.id < ?))"
 			args = append(args, after.created, after.created, after.id)

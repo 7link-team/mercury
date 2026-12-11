@@ -334,3 +334,48 @@ func (s *Service) conversationContext(ctx context.Context, caller actor, id guid
 	}
 	return result, nil
 }
+
+// changeContextItem replaces the item of the requester's own open
+// conversation, such as when they come back from another product page.
+// Only the requester may change it, and it is validated like the item
+// reported when the conversation was created.
+func (s *Service) changeContextItem(ctx context.Context, caller actor, id guid.ID, item ContextItem) (ContextItem, error) {
+	if caller.role != "guest" {
+		return ContextItem{}, ErrForbidden
+	}
+	if err := (&ClientContext{Item: &item}).validate(); err != nil {
+		return ContextItem{}, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return ContextItem{}, err
+	}
+	defer tx.Rollback()
+	conversation, err := scanConversation(tx.QueryRowContext(ctx, "SELECT "+conversationColumns+
+		" FROM conversations WHERE tenant_id = ? AND id = ? FOR UPDATE", caller.tenantID, id))
+	if err != nil {
+		return ContextItem{}, err
+	}
+	if conversation.RequesterID != caller.id {
+		return ContextItem{}, ErrNotFound
+	}
+	if conversation.ClosedAt != nil {
+		return ContextItem{}, ErrConflict
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO conversation_contexts (tenant_id, conversation_id, item_type, item_id, item_title, item_url, item_price,
+		item_variant_id, item_variant, created_by) VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?)
+		ON DUPLICATE KEY UPDATE item_type = VALUES(item_type), item_id = VALUES(item_id), item_title = VALUES(item_title), item_url = VALUES(item_url),
+		item_price = VALUES(item_price), item_variant_id = VALUES(item_variant_id), item_variant = VALUES(item_variant)`,
+		caller.tenantID, id, item.Type, item.ID, item.Title, item.URL, item.Price, item.VariantID, item.Variant, caller.id)
+	if err != nil {
+		return ContextItem{}, err
+	}
+	channel := queueChannel(caller.tenantID)
+	if !conversation.AgentID.Zero() {
+		channel = actorChannel(caller.tenantID, conversation.AgentID)
+	}
+	if err := s.notify(ctx, tx, actorChannel(caller.tenantID, caller.id), channel); err != nil {
+		return ContextItem{}, err
+	}
+	return item, tx.Commit()
+}

@@ -1,13 +1,13 @@
 import type { ConsoleOverview, SupportClient } from "../sdk";
 import { alarmPanel, overviewAlarms } from "./alarms";
-import { Freshness, type View, badge, dateTime, duration, figure, h, notice, num, relative, section, skeleton, status, t, table } from "./ui";
+import { Freshness, type ConsoleAddress, type View, badge, dateTime, duration, figure, h, notice, num, relative, section, skeleton, status, t, table } from "./ui";
 
 type Tenant = ConsoleOverview["tenants"][number];
 type Replica = ConsoleOverview["replicas"][number];
 type Feed = ConsoleOverview["geoip"][number];
 
 /** Platform overview for operators: totals, tenants, replicas, dependencies, outbox and GeoIP feeds. */
-export function overviewView(client: SupportClient, deny: (cause: unknown) => boolean): View {
+export function overviewView(client: SupportClient, deny: (cause: unknown) => boolean, address: ConsoleAddress): View {
   const element = h("div", { class: "view" });
   const body = h("div", { class: "view-body" });
   const freshness = new Freshness();
@@ -20,7 +20,8 @@ export function overviewView(client: SupportClient, deny: (cause: unknown) => bo
     const clear = h("button", { type: "button", class: "outline" }, t("clearFilter"));
     const form = h("form", { class: "toolbar", role: "search" }, h("label", { for: "overview-q" }, t("filterSlug")), input,
       h("button", { type: "submit" }, t("filter")), clear);
-    const apply = (next: string) => { query = next; data = undefined; freshness.failed = false; update(); void load(); };
+    // The filter is part of the address, which comes back through route.
+    const apply = (next: string) => address.go({ page: "overview", q: next || undefined });
     form.addEventListener("submit", event => { event.preventDefault(); apply(input.value.trim().toLowerCase()); });
     clear.addEventListener("click", () => { input.value = ""; apply(""); });
     return form;
@@ -100,5 +101,13 @@ export function overviewView(client: SupportClient, deny: (cause: unknown) => bo
   return {
     element, load, poll: true,
     render() { filterForm = filter(); render(); },
+    route(next, shown) {
+      if (next.page !== "overview" || (next.q ?? "") === query) return;
+      query = next.q ?? "";
+      data = undefined;
+      freshness.failed = false;
+      filterForm = filter();
+      if (shown) { update(); void load(); }
+    },
   };
 }

@@ -10,9 +10,14 @@ const labels = {
 
 type GetElement = <T extends HTMLElement>(id: string) => T;
 type Context = { client?: SupportClient; current?: Conversation; agent: boolean; actorID: string };
-interface Navigation { show(): void; detail(): void }
+/** What the address holds for this view: the status filter and the open ticket. */
+export interface TicketPlace { id?: string; status?: TicketStatus }
+interface Navigation { link(place: TicketPlace): string; go(place: TicketPlace): void }
 
-/** The ticket view: a filtered list on the left and the selected ticket on the right. */
+/**
+ * The ticket view: a filtered list on the left and the selected ticket on the
+ * right. The address decides both (route); rows are links to their tickets.
+ */
 export function initTickets(element: GetElement, context: () => Context, locale: () => string, onError: (error: unknown) => void, nav: Navigation) {
   const create = element<HTMLButtonElement>("ticket-create");
   const refresh = element<HTMLButtonElement>("tickets-refresh");
@@ -24,8 +29,11 @@ export function initTickets(element: GetElement, context: () => Context, locale:
   const summary = element("ticket-summary");
   const work = initTicketWork(element("ticket-work"), context, locale, (changed) => {
     items = items.map(ticket => ticket.id === changed.id ? changed : ticket);
+    if (opened?.id === changed.id) opened = changed;
     draw();
   });
+  /** The open ticket as last loaded, for a ticket the list does not show (another filter or page). */
+  let opened: Ticket | undefined;
   const pageSize = 30;
   let revision = 0;
   let cursor = "";
@@ -33,6 +41,7 @@ export function initTickets(element: GetElement, context: () => Context, locale:
   let filter: TicketStatus | "" = "";
   let selected = "";
   let loaded = false;
+  let loading = false;
   let renderedLocale = "";
 
   const copy = () => labels[locale() as keyof typeof labels] ?? labels["zh-CN"];
@@ -58,10 +67,10 @@ export function initTickets(element: GetElement, context: () => Context, locale:
     const text = copy();
     list.replaceChildren(...items.map((ticket) => {
       const entry = document.createElement("li");
-      const row = document.createElement("button");
-      row.type = "button";
+      const row = document.createElement("a");
       row.className = "item";
-      row.setAttribute("aria-pressed", String(ticket.id === selected));
+      row.href = nav.link({ id: ticket.id, status: filter || undefined });
+      if (ticket.id === selected) row.setAttribute("aria-current", "page");
       const top = document.createElement("span");
       top.className = "item-top";
       const subject = document.createElement("strong");
@@ -79,7 +88,6 @@ export function initTickets(element: GetElement, context: () => Context, locale:
       row.append(top, meta);
       const sla = slaLine(ticket);
       if (sla) row.append(sla);
-      row.onclick = () => select(ticket);
       entry.append(row);
       return entry;
     }));
@@ -89,21 +97,23 @@ export function initTickets(element: GetElement, context: () => Context, locale:
 
   function drawDetail() {
     const text = copy();
-    const ticket = items.find(({ id }) => id === selected);
+    const ticket = items.find(({ id }) => id === selected) ?? (opened?.id === selected ? opened : undefined);
     heading.textContent = ticket?.subject ?? text.select;
     summary.textContent = ticket ? [text[ticket.status], text[ticket.priority], assignee(ticket)].join(" · ") : text.selectHint;
   }
 
-  function select(ticket: Ticket) {
-    selected = ticket.id;
+  /** Opens the ticket the address names, or none. */
+  function select(id: string) {
+    if (id === selected) return;
+    selected = id;
+    if (opened?.id !== id) opened = undefined;
     draw();
-    void work.open(ticket.id);
-    nav.detail();
+    if (id) void work.open(id);
+    else work.reset();
   }
 
   function busy(value: boolean) {
     create.disabled = refresh.disabled = more.disabled = value;
-    list.querySelectorAll("button").forEach(button => { button.disabled = value; });
   }
 
   async function load(append = false, chosen?: Ticket) {
@@ -111,6 +121,7 @@ export function initTickets(element: GetElement, context: () => Context, locale:
     if (!client) return false;
     const request = ++revision;
     busy(true);
+    loading = true;
     status.textContent = copy().loading;
     try {
       const page = await client.tickets(append ? cursor : "", filter || undefined);
@@ -126,16 +137,16 @@ export function initTickets(element: GetElement, context: () => Context, locale:
       if (request === revision) status.textContent = copy().failed;
       return false;
     } finally {
-      if (request === revision) busy(false);
+      if (request === revision) { busy(false); loading = false; }
     }
   }
 
-  initTabs(filters, tab => {
-    markTab(filters, tab);
-    filter = (tab.dataset.status ?? "") as TicketStatus | "";
-    cursor = "";
-    void load();
-  });
+  // A filter is part of the address; the open ticket stays open.
+  initTabs(filters, tab => nav.go({ id: selected || undefined, status: (tab.dataset.status || undefined) as TicketStatus | undefined }));
+  function setFilter(next: TicketStatus | "") {
+    filter = next;
+    markTab(filters, filters.querySelector<HTMLElement>(`[data-status="${next}"]`)!);
+  }
   refresh.onclick = () => { work.reload(); void load(); };
   more.onclick = () => void load(true);
   create.onclick = async () => {
@@ -146,10 +157,9 @@ export function initTickets(element: GetElement, context: () => Context, locale:
     try {
       const ticket = await client.createTicket(current.id);
       if (request !== revision || client !== context().client || current.id !== context().current?.id) return;
-      nav.show();
-      filter = "";
-      markTab(filters, filters.querySelector<HTMLElement>('[data-status=""]')!);
-      if (await load(false, ticket)) select(items.find(({ id }) => id === ticket.id) ?? ticket);
+      opened = ticket;
+      setFilter("");
+      if (await load(false, ticket)) nav.go({ id: ticket.id });
     } catch (error) {
       if (request === revision) onError(error);
     } finally {
@@ -159,7 +169,19 @@ export function initTickets(element: GetElement, context: () => Context, locale:
 
   return {
     /** Loads the list when the view opens. */
-    show() { if (!loaded && !refresh.disabled) void load(); },
+    show() { if (!loaded && !loading) void load(); },
+    /** Shows what the address holds: the filter (reloading the list when it changes) and the open ticket. */
+    route(place: TicketPlace) {
+      const next = place.status ?? "";
+      if (next !== filter) {
+        setFilter(next);
+        cursor = "";
+        void load();
+      }
+      select(place.id ?? "");
+    },
+    /** The open ticket's subject, once known. */
+    title: () => selected ? (items.find(({ id }) => id === selected) ?? opened)?.subject : undefined,
     render() {
       const { client, current, agent, actorID } = context();
       const text = copy();
@@ -182,9 +204,9 @@ export function initTickets(element: GetElement, context: () => Context, locale:
       items = [];
       cursor = "";
       selected = "";
-      filter = "";
-      loaded = false;
-      markTab(filters, filters.querySelector<HTMLElement>('[data-status=""]')!);
+      opened = undefined;
+      loaded = loading = false;
+      setFilter("");
       list.replaceChildren();
       status.textContent = "";
       busy(false);

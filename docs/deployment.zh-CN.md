@@ -9,7 +9,7 @@
 | 镜像 | 内容 | 作用 |
 |---|---|---|
 | `ghcr.io/7link-team/mercury-api:<版本>` | Go 服务 `7link-im` | 服务端：HTTP API、WebSocket、数据库迁移、后台任务。部署两个或更多副本。 |
-| `ghcr.io/7link-team/mercury-gateway:<版本>` | Nginx + 构建好的网页（`/`、`/console.html`、`/help.html`） | 提供网页，并把 `/v1` 和 `/connection` 转发到各 API 副本。已有自己的入口和静态托管时可以不用。 |
+| `ghcr.io/7link-team/mercury-gateway:<版本>` | Nginx + 构建好的网页（`/` 及工作台路径、`/console/*`、`/help/*`；见 [routing.zh-CN.md](routing.zh-CN.md)） | 提供网页，并把 `/v1` 和 `/connection` 转发到各 API 副本。已有自己的入口和静态托管时可以不用。 |
 
 ## 生产架构
 

@@ -491,6 +491,9 @@ export class SupportClient {
     return this.request<InboxPage>("GET", "/v1/conversations/page?" + params);
   }
 
+  /** One conversation as the inbox lists it; 404 when it is not in the caller's inbox. */
+  conversation(id: string) { return this.request<InboxItem>("GET", this.room(id)); }
+
   markRead(id: string, sequence: number) {
     return this.request<{ completed: boolean }>("PUT", this.room(id) + "/read", { sequence });
   }
@@ -594,6 +597,10 @@ export class SupportClient {
 
   /** Returns what agents may see about the requester of a chat conversation. */
   conversationContext(id: string) { return this.request<ConversationContext>("GET", this.room(id) + "/context"); }
+  /** Points the requester's own open conversation at another item, such as a product they came back from. */
+  changeConversationItem(id: string, item: ContextItem) {
+    return this.request<ContextItem>("PUT", this.room(id) + "/context/item", item);
+  }
   /** The requester's place in the queue. */
   queueStatus(id: string) { return this.request<QueueStatus>("GET", this.room(id) + "/queue"); }
   /** Leaves contact details instead of waiting; the conversation stays in its queue. */

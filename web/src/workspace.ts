@@ -8,7 +8,6 @@ export type Panel = "staff" | "queues" | "schedule" | "capacity";
 type Label = (key: string) => string;
 
 const views: View[] = ["conversations", "tickets", "knowledge", "operations"];
-const panels: Panel[] = ["staff", "queues", "schedule", "capacity"];
 const byID = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Roving focus and arrow keys for a row of tabs; `select` runs on click and on arrows. */
@@ -37,17 +36,34 @@ function mark(list: HTMLElement, chosen: HTMLElement) {
 }
 export { tabs as initTabs, mark as markTab };
 
-export function initWorkspace(label: Label, hooks: { view(view: View): void; panel(panel: Panel): void }) {
+export interface WorkspaceHooks {
+  view(view: View): void;
+  panel(panel: Panel): void;
+  /** A drawer tab was chosen. */
+  tab(panel: Panel): void;
+  /** The person closed the drawer (button, backdrop or Esc). */
+  closed(): void;
+  /** The back button of an open item on a phone. */
+  back(): void;
+}
+
+/**
+ * The workbench shows what the address names (main.ts reads it); this only
+ * shows and hides. Rail items are links to their views, so they open in a new
+ * tab as well, and the address bar decides which one is current.
+ */
+export function initWorkspace(label: Label, hooks: WorkspaceHooks) {
   const main = byID("main");
   const rail = byID("rail");
-  const items = Array.from(rail.querySelectorAll<HTMLButtonElement>("[data-rail]"));
+  const items = Array.from(rail.querySelectorAll<HTMLAnchorElement>("[data-rail]"));
   const drawer = byID<HTMLDialogElement>("admin-drawer");
   const drawerTabs = byID("drawer-tabs");
   const phone = window.matchMedia("(max-width: 690px)");
   let current: View = "conversations";
   let panel: Panel = "staff";
   let opener: HTMLElement | undefined;
-  let detailEntry = false;
+  /** Set while the drawer closes because the address changed, not because the person closed it. */
+  let closing = false;
 
   function active() {
     const shown = drawer.open ? panel : current;
@@ -63,66 +79,49 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
     current = view;
     main.dataset.view = view;
     for (const name of views) byID(name + "-view").hidden = name !== view || !main.hasAttribute("data-signed-in");
-    showList();
     active();
     hooks.view(view);
   }
 
-  function open(next: Panel, from?: HTMLElement) {
+  function open(next: Panel) {
+    const changed = panel !== next || !drawer.open;
     panel = next;
     drawer.querySelectorAll<HTMLElement>("[data-drawer-panel]").forEach(section => { section.hidden = section.dataset.drawerPanel !== next; });
     const tab = drawerTabs.querySelector<HTMLElement>(`[data-drawer="${next}"]`)!;
     mark(drawerTabs, tab);
     byID("drawer-title").textContent = label(next);
     if (!drawer.open) {
-      opener = from ?? (document.activeElement as HTMLElement | null) ?? undefined;
+      opener = document.activeElement as HTMLElement | null ?? undefined;
       drawer.showModal();
     }
+    rail.querySelector<HTMLAnchorElement>("[data-rail=admin]")!.href = "/admin/" + next;
     active();
-    hooks.panel(next);
+    if (changed) hooks.panel(next);
+  }
+
+  function closeDrawer() {
+    if (!drawer.open) return;
+    closing = true;
+    drawer.close();
+    closing = false;
   }
 
   drawer.addEventListener("close", () => {
     active();
-    opener?.focus();
+    if (opener?.isConnected && !opener.closest("dialog")) opener.focus();
     opener = undefined;
+    if (!closing) hooks.closed();
   });
   // A click on the backdrop (outside the sheet) closes it, as in most side sheets.
   drawer.addEventListener("click", event => { if (event.target === drawer) drawer.close(); });
   byID("drawer-close").onclick = () => drawer.close();
-  tabs(drawerTabs, tab => open(tab.dataset.drawer as Panel));
+  tabs(drawerTabs, tab => hooks.tab(tab.dataset.drawer as Panel));
 
-  for (const item of items) {
-    item.onclick = () => {
-      const name = item.dataset.rail!;
-      if (name === "admin") open(panel, item);
-      else if ((panels as string[]).includes(name)) open(name as Panel, item);
-      else show(name as View);
-    };
+  /** Phones show one pane at a time: the list, or the item the address opens. */
+  function setPane(detail: boolean) {
+    document.body.dataset.pane = detail ? "detail" : "list";
   }
-
-  /** Phones show one pane at a time: the list, or the item opened from it. */
-  function showDetail() {
-    if (document.body.dataset.pane === "detail") return;
-    document.body.dataset.pane = "detail";
-    if (phone.matches) {
-      history.pushState({ pane: "detail" }, "");
-      detailEntry = true;
-    }
-  }
-  function showList() {
-    if (document.body.dataset.pane === "list") return;
-    document.body.dataset.pane = "list";
-    if (detailEntry) {
-      detailEntry = false;
-      if (history.state?.pane === "detail") history.back();
-    }
-  }
-  window.addEventListener("popstate", () => {
-    detailEntry = false;
-    document.body.dataset.pane = "list";
-  });
-  for (const id of ["chat-back", "ticket-back", "article-back", "qrm-back"]) byID(id).onclick = () => showList();
+  for (const id of ["chat-back", "ticket-back", "article-back", "qrm-back"]) byID(id).onclick = () => hooks.back();
 
   // Header settings: inline on wide screens, a small menu on phones.
   const prefsToggle = byID<HTMLButtonElement>("prefs-toggle");
@@ -163,17 +162,25 @@ export function initWorkspace(label: Label, hooks: { view(view: View): void; pan
   return {
     relabel,
     show,
-    showDetail,
-    showList,
+    setPane,
+    open,
+    closeDrawer,
     view: () => current,
+    /** Where each rail item leads: the last address of its view. */
+    setLinks(links: Partial<Record<View, string>>) {
+      for (const item of items) {
+        const link = links[item.dataset.rail as View];
+        if (link) item.href = link;
+      }
+    },
     /** Signed in as an agent shows the rail; admins also get the admin items. */
     setRole(signedIn: boolean, agent = false, admin = false) {
-      if (drawer.open) drawer.close();
+      closeDrawer();
       main.toggleAttribute("data-signed-in", signedIn);
       rail.hidden = !agent;
       rail.querySelectorAll<HTMLElement>("[data-admin]").forEach(item => { item.hidden = !admin; });
       byID("login").hidden = signedIn;
-      show("conversations");
+      for (const name of views) byID(name + "-view").hidden = name !== current || !signedIn;
     },
   };
 }
