@@ -48,4 +48,4 @@ Production uses one replicated Go service with embedded Centrifuge, RDS MySQL, a
 
 - The user authorized the demo restart, commit, push and first production release. Previous pre-release tags and Releases had already been removed.
 - Release gate fixes: desktop smoke covers inline localized login errors and the conversation dialog/path. Restore rehearsal compares the restored message history to its captured source, including bot events and the attachment. Both checks passed locally, including S3 restore.
-- Next: monitor the v1.0.0 tag workflow and verify the published GitHub Release, assets, and both container manifests.
+- Published v1.0.0 at 93ffb51. GitHub Actions run 48704311447 passed on attempt 2 after Android recovered from Maven Central HTTP 429. The public release has 15 assets including SHA256SUMS. Both GHCR manifests independently verified for linux/amd64 and linux/arm64. The first unpublished tag target was replaced after fixing the desktop smoke viewport. No release work remains.
