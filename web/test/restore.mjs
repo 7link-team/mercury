@@ -137,7 +137,8 @@ try {
       originalObjectKey = id;
       objectPath = "/attachments/" + id;
     }
-    return { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content };
+    const history = await api(url, path + "/messages", { token: guest.token });
+    return { guest, path, body, first, ticket, updatedTicket, ticketEvents, attachment, content, history };
   });
 
   const tenantID = mysqlCommand("SELECT id FROM " + source + ".tenants WHERE slug = '" + tenants[0] + "'")
@@ -172,12 +173,12 @@ try {
     assert.match(restoredRoom.id, /^[1-9][0-9]{0,18}$/);
     const history = await api(url, path + "/messages", { token: guest.token });
     assert.deepEqual(await api(url, "/v1/conversations/" + restoredRoom.id + "/messages", { token: guest.token }), history);
-    assert.equal(history.length, attachment ? 2 : 1);
-    assert.match(history[0].id, /^[1-9][0-9]{0,18}$/);
-    assert.equal(history[0].sequence, first.sequence);
-    assert.equal(history[0].body, first.body);
+    assert.deepEqual(history, seed.history);
+    const restoredFirst = history.find(message => message.sequence === first.sequence);
+    assert.match(restoredFirst.id, /^[1-9][0-9]{0,18}$/);
+    assert.equal(restoredFirst.body, first.body);
     if (attachment) {
-      assert.equal(history[1].attachment.name, "restore.bin");
+      assert.equal(history.find(message => message.sequence === attachment.sequence).attachment.name, "restore.bin");
       const attachmentID = execFileSync(mysql, [...connection,
         "--batch", "--skip-column-names", "--database=" + target,
         "--execute=SELECT object_id FROM conversation_attachments WHERE message_seq IS NOT NULL"
@@ -202,19 +203,19 @@ try {
     assert.deepEqual(await api(url, ticketPath + "/events", { token: agent.token }), ticketEvents);
     const guestIdentity = await api(url, "/v1/session", { token: guest.token });
     assert.match(guestIdentity.actor_id, /^[1-9][0-9]{0,18}$/);
-    assert.equal(history[0].author_id, guestIdentity.actor_id);
+    assert.equal(restoredFirst.author_id, guestIdentity.actor_id);
     assert.equal(restoredRoom.requester_id, guestIdentity.actor_id);
     await api(url, ticketPath, { token: outsider.token, status: 404 });
     await api(url, path + "/messages", { token: outsider.token, status: 404 });
     const duplicate = await api(url, path + "/messages", { method: "POST", token: guest.token, body });
-    assert.equal(duplicate.id, history[0].id);
+    assert.equal(duplicate.id, restoredFirst.id);
     assert.equal(duplicate.sequence, first.sequence);
     const newMessage = await api(url, path + "/messages", {
       method: "POST", token: agent.token, body: { body: "恢复后新消息", request_key: randomUUID() },
     });
-    const previous = attachment?.sequence ?? first.sequence;
+    const previous = history.at(-1).sequence;
     assert.match(newMessage.id, /^[1-9][0-9]{0,18}$/);
-    assert.notEqual(newMessage.id, history[0].id);
+    assert.notEqual(newMessage.id, restoredFirst.id);
     assert.equal(newMessage.sequence, previous + 1);
     const latest = await api(url, path + "/messages?after=" + previous, { token: guest.token });
     assert.deepEqual(latest.map((message) => message.body), [newMessage.body]);

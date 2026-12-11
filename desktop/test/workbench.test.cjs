@@ -9,10 +9,12 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   const dist = resolve(__dirname, "../../web/dist");
   const types = { html: "text/html", js: "text/javascript", css: "text/css" };
   const session = { token: "demo-token", actor_id: "visitor", expires_at: "2030-01-01T00:00:00Z" };
-  let capabilitiesRequests = 0;
+  const room = { id: "1", subject: "Desktop smoke test", channel: "chat", last_sequence: 0 };
+  let guestSignIns = 0;
   const server = createServer(async (request, response) => {
     const path = new URL(request.url, "http://localhost").pathname;
     if (path === "/v1/tenants/demo/guest-sessions" && request.method === "POST") {
+      guestSignIns++;
       return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(session));
     }
     if (path === "/v1/tenants/missing/guest-sessions" && request.method === "POST") {
@@ -23,20 +25,21 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
       if (request.headers.authorization !== "Bearer demo-token") return response.writeHead(401).end();
       if (path === "/v1/session") {
         return response.writeHead(200, { "Content-Type": "application/json" })
-          .end(JSON.stringify({ actor_id: session.actor_id, role: "guest", admin: false }));
+          .end(JSON.stringify({ actor_id: session.actor_id, role: "guest", admin: false, tenant: { slug: "demo" } }));
       }
       if (path === "/v1/capabilities") {
-        if (++capabilitiesRequests === 1) {
+        if (guestSignIns === 1) {
           return response.writeHead(503, { "Content-Type": "application/json" })
             .end(JSON.stringify({ detail: "voice capability unavailable" }));
         }
         return response.writeHead(200, { "Content-Type": "application/json" })
           .end(JSON.stringify({ voice: false, attachments: false }));
       }
-      const json = path === "/v1/conversations/page" ? { items: [] } : [];
+      const json = path === "/v1/conversations/page" ? { items: [] } :
+        path === "/v1/conversations" || path === "/v1/conversations/1" ? room : [];
       return response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(json));
     }
-    const file = path === "/" ? "index.html" : path.slice(1);
+    const file = /^(?:\/|\/conversations(?:\/new)?)$/.test(path) ? "index.html" : path.slice(1);
     if (file !== "index.html" && !/^assets\/[\w.-]+$/.test(file)) return response.writeHead(404).end();
     try {
       const data = await readFile(resolve(dist, file));
@@ -57,7 +60,7 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   await screen.locator("#staff-language").selectOption("en-US");
   await screen.locator("#tenant").fill("missing");
   await screen.getByRole("button", { name: "Continue as guest" }).click();
-  const error = screen.locator("#error");
+  const error = screen.locator("#guest .form-error");
   await error.getByText("This item is missing or no longer accessible.").waitFor();
   await screen.locator("#staff-language").selectOption("ms-MY");
   await error.getByText("Item ini tiada atau tidak lagi boleh diakses.").waitFor();
@@ -66,8 +69,12 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   await screen.locator("#tenant").fill("demo");
   await screen.locator("#guest button").focus();
   await screen.keyboard.press("Enter");
-  await screen.locator("#create").waitFor({ state: "visible" });
-  assert.equal(await error.textContent(), "");
+  await screen.locator("#create-open").waitFor({ state: "visible" });
+  await error.waitFor({ state: "hidden" });
+  await screen.locator("#create-open").click();
+  await screen.locator("#subject").fill(room.subject);
+  await screen.locator("#create-submit").click();
+  await screen.waitForURL(origin + "/conversations/1");
   const callError = screen.locator("#call-error");
   await callError.getByText("客服服务暂时不可用，请稍后重试。").waitFor();
   await screen.locator("#staff-language").selectOption("en-US");
@@ -84,10 +91,12 @@ test("desktop opens the workbench and can sign in as a visitor", async (t) => {
   const requesterToken = screen.getByLabel("Customer session token");
   await requesterToken.fill("expired-token");
   await requesterToken.press("Enter");
-  await error.waitFor({ state: "visible" });
+  const requesterError = screen.locator("#requester .form-error");
+  await requesterError.waitFor({ state: "visible" });
   await requesterToken.fill(session.token);
   await requesterToken.press("Enter");
-  await screen.locator("#create").waitFor({ state: "visible" });
+  await screen.waitForURL(origin + "/conversations/1");
+  await screen.locator("#title").getByText(room.subject).waitFor();
   assert.equal(await requesterToken.inputValue(), "");
-  assert.equal(await error.textContent(), "");
+  await requesterError.waitFor({ state: "hidden" });
 });

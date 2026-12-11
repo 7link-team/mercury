@@ -180,7 +180,11 @@ function renderConversationLabels() {
   workspace.relabel();
   loginTabs.relabel();
   renderConnection();
-  if (errorLabel) error.textContent = labelFor(errorLabel);
+  if (errorLabel) {
+    const loginError = loginForm?.querySelector(".form-error");
+    if (loginError && !loginSection.hidden) loginError.textContent = labelFor(errorLabel);
+    else error.textContent = labelFor(errorLabel);
+  }
 }
 const inboxCopy = () => ({
   "zh-CN": ["搜索会话","搜索","加载更多","没有符合条件的会话。","条未读","已读","搜索耗时过长，仅匹配了标题。请换一个更具体的词。"],
