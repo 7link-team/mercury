@@ -571,7 +571,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: [c("IM_PUSH_CONFIG"), " 是一个 JSON 文件的路径，文件中是每个应用的推送凭据：", c("apps"), " 把应用 ID（小写字母、数字、", c("_"), " 和 ", c("-"), "）对应到它的 ", c("apns"), " 和 ", c("fcm"), " 设置，可以配置 1 到 32 个应用。APNs 使用 ", c("key_file"), "、", c("key_id"), "、", c("team_id"), "、", c("topic"), " 和 ", c("sandbox"), "；如需后台来电，请开启 ", c("pushkit"), "。FCM 使用 ", c("credentials_file"), " 和 ", c("project_id"), "。"] },
                 { type: "code", sample: s.pushConfig },
-                { type: "note", tone: "note", text: ["以前的单应用文件（", c("apns"), " 和 ", c("fcm"), " 位于顶层）仍然有效，会成为应用 ", c("default"), "。同一个文件不能混用两种写法。短信、邮件和 WhatsApp 也在这个文件中配置：见", a("短信、邮件与 WhatsApp", "#channels-messaging"), "。"] },
+                { type: "note", tone: "note", text: ["以前的单应用文件（", c("apns"), " 和 ", c("fcm"), " 位于顶层）仍然有效，会成为应用 ", c("default"), "。同一个文件不能混用两种写法。短信、邮件和 WhatsApp 也在这个文件中配置：见", a("短信、邮件与 WhatsApp", "#channels-messaging"), "。运营方也可以在控制台配置推送应用，并上传密钥文件：见", a("集成配置", "#console-integrations"), "。"] },
                 { type: "p", text: ["设备属于已登录的这个人，每个组织各一份，而不属于注册它的会话。用 ", c("PUT /v1/devices/{installation_id}/{platform}"), "（", c("apns"), "、", c("pushkit"), " 或 ", c("fcm"), "）注册。除 ", c("token"), " 外，请求体还可以带可选的 ", c("app_id"), "（默认 ", c("default"), "；其他应用必须已在配置中）、", c("locale"), "（BCP 47，决定通知文字的语言）和 ", c("time_zone"), "（IANA 时区）。各 SDK 的 ", c("registerDevice"), " 目前只发送令牌，因此这些设备使用应用 ", c("default"), "。"] },
                 { type: "code", sample: s.deviceRegistration },
                 { type: "list", items: [
@@ -586,7 +586,7 @@ const content: HelpContent = {
               id: "channels-messaging",
               title: "短信、邮件与 WhatsApp",
               blocks: [
-                { type: "p", text: ["你的后端发送的通知也可以通过短信、邮件和 WhatsApp 模板消息发出。它们的凭据放在同一个 ", c("IM_PUSH_CONFIG"), " 文件中，与 ", c("apps"), " 并列，分别是可选的 ", c("sms"), "、", c("email"), " 和 ", c("whatsapp"), " 部分。通知要求使用某个没有配置的渠道时返回 503；某个部分配置无效时，服务端启动失败。"] },
+                { type: "p", text: ["你的后端发送的通知也可以通过短信、邮件和 WhatsApp 模板消息发出。运营方在运营控制台的", a("集成配置", "#console-integrations"), "中配置服务商，可以先测试，保存后无需重启即应用到所有副本。它们也可以（或改为）放在同一个 ", c("IM_PUSH_CONFIG"), " 文件中，与 ", c("apps"), " 并列，分别是可选的 ", c("sms"), "、", c("email"), " 和 ", c("whatsapp"), " 部分，字段见下文，与控制台相同；文件提供初始值，控制台的值覆盖对应项，“重置”恢复文件中的值。通知要求使用某个没有服务商的渠道时返回 503；某个部分配置无效时，服务端启动失败。"] },
                 { type: "code", sample: s.messagingConfig },
                 { type: "table", head: ["部分", "字段"], rows: [
                   [[c("sms.providers")], ["1–16 个命名的服务商。", c("type"), " 为 ", c("aliyun"), " 时需要 ", c("access_key_id"), "、", c("access_key_secret"), " 和 ", c("sign_name"), "（已审核的签名）；+86 的号码发送时不带国家代码。", c("type"), " 为 ", c("onewaysms"), " 时需要 ", c("username"), "、", c("password"), " 和 ", c("sender_id"), "，可选的 ", c("prefix"), " 会加在每条短信前面，例如马来西亚的 ", c("RM0.00 "), "。两者都可以另设 ", c("endpoint"), "，以及 32–256 个可打印字符的 ", c("callback_key"), "，它是下文该服务商自己回执地址的一部分。"]],
@@ -595,7 +595,7 @@ const content: HelpContent = {
                   [[c("email")], ["HTTP 邮件网关的 ", c("url"), " 和 ", c("token"), "（至少 32 个字符），网关使用与 ", c("IM_MAIL_CONFIG"), " 外发相同的协议；另有发件地址 ", c("from"), "、", c("message_id_domain"), "、", c("public_url"), "（本服务的公网 https 地址，用于退订链接）和 ", c("callback_key"), "（至少 32 个字符）。它与客服邮箱相互独立。"]],
                   [[c("whatsapp")], ["WhatsApp Cloud API 的 ", c("phone_number_id"), " 和 ", c("access_token"), "、Meta 的 ", c("app_secret"), "（至少 32 个字符，用于校验回执签名），以及至少 16 个字符的 ", c("verify_token"), "；可选 ", c("api_version"), "（默认 ", c("v21.0"), "）。"]],
                 ] },
-                { type: "p", text: ["服务商回执把消息从 accepted 变为 delivered 或 rejected，失败时开始下一个降级步骤。请在各服务商处填写以下地址，主机为本服务的公网 https 地址。在运营控制台保存的服务商和邮件网关会自动生成密钥，“集成配置”页面显示完整地址供复制，并可轮换密钥；旧地址立即失效。"] },
+                { type: "p", text: ["服务商回执把消息从 accepted 变为 delivered 或 rejected，失败时开始下一个降级步骤。请在各服务商处填写以下地址，主机为本服务的公网 https 地址。在控制台保存的短信服务商和邮件网关会在首次保存时生成密钥：从", a("集成配置", "#console-integrations"), "复制完整地址并粘贴到服务商处；“轮换密钥”会替换它，旧地址立即失效。"] },
                 { type: "table", head: ["服务商", "填写位置", "回执地址"], rows: [
                   ["阿里云短信", "短信控制台 通用设置 → 回执消息：以 HTTP 批量推送接收 SmsReport", [c("POST /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
                   ["OneWaySMS", ["账号的送达回执地址；OneWaySMS 会附加 ", c("mtid"), " 和 ", c("status")], [c("GET /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
@@ -775,6 +775,7 @@ const content: HelpContent = {
                 ] },
                 { type: "code", sample: s.notifyPolicy },
                 { type: "p", text: ["管理员用 ", c("GET /v1/console/notification-policy"), " 查看本组织自己的策略和实际生效的策略（", c("{own, effective}"), "）；运营方可以传 ", c("tenant"), " 查看其他组织。"] },
+                { type: "p", text: ["运营方也可以在控制台编辑平台默认策略：在平台自身的组织下打开 通知记录 → 策略，点击“编辑平台默认策略”。留空表示不限制。保存需要填写 1 到 200 个字符的原因并确认，变更记入审计，对象为 ", c("policy"), "，来源为 ", c("console"), "。各组织自己的策略不受影响。对应接口是 ", c("PUT /v1/console/notification-policy"), "，请求体为 ", c("{policy, reason}"), "；", c("GET"), " 还会返回 ", c("default"), "，即平台默认策略本身。"] },
                 { type: "code", sample: s.notificationPolicy },
               ],
             },
@@ -1070,7 +1071,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "table", head: ["角色", "访问权限"], rows: [
                   ["组织管理员", "本组织的实时看板和队列设置，以及其直接下级的统计数据"],
-                  ["平台运营人员", "所有组织、平台总览、运行时设置和变更历史"],
+                  ["平台运营人员", "所有组织、平台总览、运行时设置和变更历史，以及集成配置"],
                   ["其他员工和请求方", "无权访问"],
                 ] },
               ],
@@ -1119,6 +1120,34 @@ const content: HelpContent = {
                   ["密钥类设置仅可写入，且需要 ", c("IM_SETTINGS_KEY"), "。"],
                   "变更历史列出每次变更的旧值和新值（密钥已遮盖）、原因、操作人和时间。",
                 ] },
+              ],
+            },
+            {
+              id: "console-integrations",
+              title: "集成配置（通知服务商）",
+              blocks: [
+                { type: "p", text: ["运营方在 ", a("/console/integrations", "/console/integrations"), " 配置通知服务商，无需修改 ", c("IM_PUSH_CONFIG"), " 再重启。标签页：推送应用、短信、短信路由、邮件、WhatsApp 和变更记录。组织管理员看不到此页面。"] },
+                { type: "list", items: [
+                  ["推送应用：APNs（密钥 ID、团队 ID、topic、PushKit、沙盒）和 FCM（项目 ID），各有一个开关。上传 ", c(".p8"), " 密钥和服务账号 JSON（最大 64 KB），或粘贴其文本；控制台不接受文件路径。"],
+                  ["短信：每个服务商名称对应一个阿里云或 OneWaySMS 账号。短信路由：把 1–8 位国际区号前缀对应到已启用的服务商，并用 ", c("*"), " 接收其余号码。在路由存在之前保存的服务商不发送。"],
+                  "邮件：HTTP 邮件网关（地址、令牌、发件地址、Message-ID 域名、公网地址）。WhatsApp：电话号码 ID、访问令牌、应用密钥和验证令牌。",
+                  "密钥只写不读：显示“已设置”或“未设置”，输入或上传新值即替换，从不返回。",
+                  "“测试”用表单中的值（无论是否已保存）发送一条推送、短信、WhatsApp 消息或邮件。不保存任何内容；测试会被记录。",
+                  ["保存、“启用”开关和“重置”都要求填写 1 到 200 个字符的原因并确认；基于旧版本的保存会被拒绝。“变更记录”列出每次保存、停用、重置和测试，包括操作人、原因以及文档（密钥显示为 ", c("***"), "）。"],
+                  "保存的修改 5 秒内应用到所有副本，无需重启；进行中的投递使用开始时的服务商完成。",
+                ] },
+                { type: "steps", items: [
+                  "保存短信服务商或邮件网关。它的回执密钥在首次保存时生成。",
+                  ["从编辑面板复制“送达回执地址”：", c("/v1/notification-callbacks/sms/{provider}/{key}"), " 或 ", c("/v1/notification-callbacks/email/{key}"), "，前面是控制台的地址，必须是本服务的公网 https 源地址。"],
+                  ["把它粘贴到服务商处；填写位置见", a("短信、邮件与 WhatsApp", "#channels-messaging"), "。地址中含有密钥，只提供给该服务商。"],
+                  "“轮换密钥”（需要填写原因）会替换密钥。旧地址立即失效，请马上把新地址粘贴到服务商处。",
+                ] },
+                { type: "table", head: ["变量", "对页面的影响"], rows: [
+                  [[c("IM_SETTINGS_KEY")], "保存时必需：用于加密密钥。未设置时页面只读并显示提示，仍可测试。所有副本使用同一个密钥；已保存的密钥无法解密时，该项标记为无法读取，继续使用环境变量的值，需要重新输入所有密钥。"],
+                  [[c("IM_PUSH_CONFIG")], ["每一项的初始值（来源为环境变量）。控制台的值覆盖该项；“重置为环境变量的值”删除控制台的值。只存在于控制台的项则会被删除。见", a("邮件、推送与通话", "#channels"), "。"]],
+                  [[c("IM_CONSOLE_LOCK")], ["以逗号分隔、保留在环境变量中的类型：", c("push"), "、", c("sms"), "（含其路由）、", c("sms_routes"), "、", c("email"), "、", c("whatsapp"), "。被锁定的类型只读（保存和重置返回 409），已保存的控制台值被忽略；仍可测试。未知的类型会导致服务端启动失败。"]],
+                ] },
+                { type: "note", tone: "note", text: ["v2.1.0 的回执地址 ", c("/v1/notification-callbacks/aliyun/{key}"), " 和 ", c("/onewaysms/{key}"), "（使用 ", c("IM_PUSH_CONFIG"), " 中共享的 ", c("sms.callback_key"), "）仍然可用但已弃用。请在“集成配置”中保存每个服务商，并把服务商改为使用它自己的地址。"] },
               ],
             },
             {
@@ -1314,7 +1343,7 @@ const content: HelpContent = {
                   [[c("IM_PLATFORM_JWKS_URL")], "无", "你的平台公钥的 HTTPS 地址；设置后开启平台接入"],
                   [[c("IM_S3_ENDPOINT"), "、", c("IM_S3_BUCKET"), "、", c("IM_S3_ACCESS_KEY"), "、", c("IM_S3_SECRET_KEY")], "无", ["附件和消息归档（", c("IM_S3_REGION"), "、", c("IM_S3_SESSION_TOKEN"), " 为可选）"]],
                   [[c("IM_TRUSTED_PROXY_CIDRS")], "无", ["允许发送 ", c("X-Forwarded-For"), " 的代理。请列出所有网关和负载均衡器，否则所有客户端会共用同一个限流额度"]],
-                  [[c("IM_SETTINGS_KEY")], "无", "base64 编码的 32 字节；用于加密密钥类运行时设置"],
+                  [[c("IM_SETTINGS_KEY")], "无", ["base64 编码的 32 字节；用于加密密钥类运行时设置以及在", a("集成配置", "#console-integrations"), "中保存的服务商密钥，未设置时无法保存它们"]],
                 ] },
               ],
             },
@@ -1327,7 +1356,8 @@ const content: HelpContent = {
                   [[c("IM_OPERATOR_TENANT")], "初始化或平台组织", "其管理员为运营人员的组织"],
                   [[c("IM_PLATFORM_CATALOG_URL")], "无", ["平台商品目录接口的基础地址；开启后坐席可以搜索商品并发送目录卡片。需要 ", c("IM_SETTINGS_KEY"), "；见", a("商品目录", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), "、", c("IM_AGORA_APP_CERTIFICATE")], "无", "为所有组织启用语音通话"],
-                  [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、通知（推送应用以及可选的 ", c("sms"), "、", c("email"), "、", c("whatsapp"), " 部分）和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
+                  [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、通知（推送应用以及可选的 ", c("sms"), "、", c("email"), "、", c("whatsapp"), " 部分，即每个服务商的初始值，运营方可在", a("集成配置", "#console-integrations"), "中替换）和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
+                  [[c("IM_CONSOLE_LOCK")], "无", ["以逗号分隔的服务商类型，保留在环境变量中、在控制台只读：", c("push"), "、", c("sms"), "（含其路由）、", c("sms_routes"), "、", c("email"), "、", c("whatsapp")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "已关闭会话移入归档前的天数，运行时"],
                   [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "已关闭会话被删除前的月数；0 表示保留，运行时"],
                   [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "访客 IP 地址被清除前的天数；0 表示保留，运行时"],

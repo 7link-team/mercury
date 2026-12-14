@@ -1,5 +1,7 @@
 # Provider configuration in the console
 
+[简体中文](provider-config.zh-CN.md)
+
 Status: decisions D1–D8 confirmed by the user on 2026-12-14; implementation next (item 42, ADR-3).
 
 ## Requirement and decisions

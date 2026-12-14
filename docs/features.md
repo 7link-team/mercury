@@ -146,9 +146,9 @@ A card can name the product variant (`variant_id`, up to 128 characters) with th
 |---|---|
 | Tenant admin | Own tenant: waiting and active per queue, wait and handling times, last 24 hours, agent load, online users by role, messages per second, minute and hour |
 | Parent organization admin | The above, plus statistics of direct children (never their conversations) |
-| Operator (admin of `IM_OPERATOR_TENANT`; without it, of the setup organization or the first top-level organization an assertion declares with type `platform`) | Any or all tenants, replicas, dependency probes, outbox, GeoIP feeds; changes runtime settings without a restart |
+| Operator (admin of `IM_OPERATOR_TENANT`; without it, of the setup organization or the first top-level organization an assertion declares with type `platform`) | Any or all tenants, replicas, dependency probes, outbox, GeoIP feeds; changes runtime settings and the notification providers (Integrations) without a restart |
 
-Changes reach every replica within 5 seconds and are recorded with their reason. Secret settings need `IM_SETTINGS_KEY` (32 bytes, base64). Design: [console.md](console.md).
+Changes reach every replica within 5 seconds and are recorded with their reason. Secret settings and provider secrets need `IM_SETTINGS_KEY` (32 bytes, base64). Design: [console.md](console.md).
 
 ## Queue experience
 
@@ -258,7 +258,8 @@ The workbench shows pending, accepted by gateway, or failed. Connection failures
 
 ## Mobile notifications
 
-- `IM_PUSH_CONFIG` names the shared provider file. `apps` maps 1–32 app IDs to their own credentials (the earlier single-app file still works as the app `default`). APNs: `key_file`, `key_id`, `team_id`, `topic`, `sandbox`, and `pushkit: true` for background calls (`.voip` topic). FCM: `credentials_file`, `project_id`. Optional `sms`, `email` and `whatsapp` sections configure the other notification channels; see [notifications.md](notifications.md).
+- Operators configure push apps (uploading the APNs `.p8` key and the FCM service-account JSON), SMS providers and routes, the email gateway and WhatsApp in the console under Integrations: secrets are write-only and sealed with `IM_SETTINGS_KEY` (without it the page is read-only), Test sends with unsaved values, saves need a reason and are listed in the change history, and every replica applies a change within 5 seconds without a restart. Each SMS provider and the email gateway gets a generated delivery report URL to copy, with Rotate key. A console value overrides the `IM_PUSH_CONFIG` item and Reset returns to it; `IM_CONSOLE_LOCK` keeps listed kinds in the environment. Design: [provider-config.md](provider-config.md).
+- `IM_PUSH_CONFIG` names the optional shared provider file, the starting value of each provider. `apps` maps 1–32 app IDs to their own credentials (the earlier single-app file still works as the app `default`). APNs: `key_file`, `key_id`, `team_id`, `topic`, `sandbox`, and `pushkit: true` for background calls (`.voip` topic). FCM: `credentials_file`, `project_id`. Optional `sms`, `email` and `whatsapp` sections configure the other notification channels; see [notifications.md](notifications.md).
 - Apps register device tokens with a signed-in session and provide the localized text `IM_NEW_MESSAGE` (iOS) or `im_new_message` (Android).
 - Before sending, the worker rechecks that the device is still registered to the person with the same token and has not expired, that the person is still enabled, and that the message is still unread by a participant of the conversation (for a call: still ringing for them while the caller's session is valid). Sessions no longer bind devices: a device stays until logout, a revoke, a disabled staff account, an invalid token, or 90 days after it was last registered. Up to six attempts; a notification lives at most 15 minutes. Apps fetch the body through the conversation API.
 - Incoming calls use the `incoming_call` event (conversation ID, call ID, expiry): PushKit on iOS, high-priority FCM data on Android.

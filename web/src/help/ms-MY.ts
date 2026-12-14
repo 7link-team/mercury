@@ -571,7 +571,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: [c("IM_PUSH_CONFIG"), " ialah laluan fail JSON yang memegang kelayakan pemberitahuan tolak bagi setiap aplikasi: ", c("apps"), " memetakan ID aplikasi (huruf kecil, digit, ", c("_"), " dan ", c("-"), ") kepada tetapan ", c("apns"), " dan ", c("fcm"), " aplikasi itu, untuk 1 hingga 32 aplikasi. APNs menggunakan ", c("key_file"), ", ", c("key_id"), ", ", c("team_id"), ", ", c("topic"), " dan ", c("sandbox"), "; dayakan ", c("pushkit"), " untuk panggilan latar belakang. FCM menggunakan ", c("credentials_file"), " dan ", c("project_id"), "."] },
                 { type: "code", sample: s.pushConfig },
-                { type: "note", tone: "note", text: ["Fail satu aplikasi yang lama, dengan ", c("apns"), " dan ", c("fcm"), " di peringkat atas, masih berfungsi dan menjadi aplikasi ", c("default"), ". Satu fail tidak boleh mencampurkan kedua-dua bentuk. Fail yang sama juga mengkonfigurasikan SMS, e-mel dan WhatsApp: lihat ", a("SMS, e-mel dan WhatsApp", "#channels-messaging"), "."] },
+                { type: "note", tone: "note", text: ["Fail satu aplikasi yang lama, dengan ", c("apns"), " dan ", c("fcm"), " di peringkat atas, masih berfungsi dan menjadi aplikasi ", c("default"), ". Satu fail tidak boleh mencampurkan kedua-dua bentuk. Fail yang sama juga mengkonfigurasikan SMS, e-mel dan WhatsApp: lihat ", a("SMS, e-mel dan WhatsApp", "#channels-messaging"), ". Pengendali juga boleh menyediakan aplikasi tolak dalam konsol, dengan fail kunci dimuat naik: lihat ", a("Integrasi", "#console-integrations"), "."] },
                 { type: "p", text: ["Peranti dimiliki oleh orang yang log masuk, sekali bagi setiap organisasi, bukan oleh sesi yang mendaftarkannya. Daftarkannya dengan ", c("PUT /v1/devices/{installation_id}/{platform}"), " (", c("apns"), ", ", c("pushkit"), " atau ", c("fcm"), "). Selain ", c("token"), ", badan permintaan menerima ", c("app_id"), " pilihan (lalai ", c("default"), "; aplikasi lain mesti ada dalam konfigurasi), ", c("locale"), " (BCP 47; memilih bahasa pemberitahuan) dan ", c("time_zone"), " (IANA). ", c("registerDevice"), " dalam SDK hanya menghantar token, jadi peranti tersebut menggunakan aplikasi ", c("default"), "."] },
                 { type: "code", sample: s.deviceRegistration },
                 { type: "list", items: [
@@ -586,7 +586,7 @@ const content: HelpContent = {
               id: "channels-messaging",
               title: "SMS, e-mel dan WhatsApp",
               blocks: [
-                { type: "p", text: ["Pemberitahuan dari backend anda juga boleh dihantar sebagai SMS, e-mel dan mesej templat WhatsApp. Kelayakannya terletak dalam fail ", c("IM_PUSH_CONFIG"), " yang sama, di sebelah ", c("apps"), ", dalam bahagian pilihan ", c("sms"), ", ", c("email"), " dan ", c("whatsapp"), ". Pemberitahuan yang meminta saluran tanpa bahagiannya menerima 503; bahagian yang tidak sah menghentikan pelayan semasa dimulakan."] },
+                { type: "p", text: ["Pemberitahuan dari backend anda juga boleh dihantar sebagai SMS, e-mel dan mesej templat WhatsApp. Pengendali mengkonfigurasikan pembekal dalam konsol operasi di bawah ", a("Integrasi", "#console-integrations"), ", diuji dan digunakan pada setiap replika tanpa mula semula. Kelayakannya juga boleh, atau sebaliknya, terletak dalam fail ", c("IM_PUSH_CONFIG"), " yang sama, di sebelah ", c("apps"), ", dalam bahagian pilihan ", c("sms"), ", ", c("email"), " dan ", c("whatsapp"), ", diterangkan di bawah dengan medan yang sama; fail memberi nilai permulaan, nilai konsol mengatasi item, dan Set semula kembali kepada fail. Pemberitahuan yang meminta saluran tanpa pembekal menerima 503; bahagian yang tidak sah menghentikan pelayan semasa dimulakan."] },
                 { type: "code", sample: s.messagingConfig },
                 { type: "table", head: ["Bahagian", "Medan"], rows: [
                   [[c("sms.providers")], ["1–16 pembekal bernama. ", c("type"), " ", c("aliyun"), " memerlukan ", c("access_key_id"), ", ", c("access_key_secret"), " dan ", c("sign_name"), " (tandatangan yang diluluskan); nombor +86 dihantar tanpa kod negara. ", c("type"), " ", c("onewaysms"), " memerlukan ", c("username"), ", ", c("password"), " dan ", c("sender_id"), ", dengan ", c("prefix"), " pilihan yang diletakkan sebelum setiap mesej, seperti ", c("RM0.00 "), " di Malaysia. Kedua-duanya menerima ", c("endpoint"), " pilihan dan ", c("callback_key"), " 32–256 aksara boleh cetak, sebahagian daripada URL laporan pembekal itu sendiri di bawah."]],
@@ -595,7 +595,7 @@ const content: HelpContent = {
                   [[c("email")], [c("url"), " dan ", c("token"), " (32+ aksara) bagi get laluan mel HTTP yang menggunakan protokol keluar ", c("IM_MAIL_CONFIG"), ", alamat ", c("from"), ", ", c("message_id_domain"), ", ", c("public_url"), " (alamat https awam pelayan ini, digunakan dalam pautan berhenti langgan) dan ", c("callback_key"), " (32+ aksara). Ia berasingan daripada peti mel sokongan."]],
                   [[c("whatsapp")], [c("phone_number_id"), " dan ", c("access_token"), " bagi WhatsApp Cloud API, ", c("app_secret"), " Meta (32+ aksara; menyemak tandatangan laporan) dan ", c("verify_token"), " sekurang-kurangnya 16 aksara; ", c("api_version"), " pilihan (lalai ", c("v21.0"), ")."]],
                 ] },
-                { type: "p", text: ["Laporan pembekal mengubah mesej daripada accepted kepada delivered atau rejected, dan kegagalan memulakan langkah sandaran seterusnya. Masukkan alamat ini di setiap pembekal, dengan hos https awam pelayan ini. Bagi pembekal dan get laluan mel yang disimpan dalam konsol operasi, kuncinya dijana, dan halaman Integrasi memaparkan URL penuh untuk disalin serta memutar kunci; URL lama berhenti berfungsi serta-merta."] },
+                { type: "p", text: ["Laporan pembekal mengubah mesej daripada accepted kepada delivered atau rejected, dan kegagalan memulakan langkah sandaran seterusnya. Masukkan alamat ini di setiap pembekal, dengan hos https awam pelayan ini. Bagi pembekal SMS dan get laluan mel yang disimpan dalam konsol, kuncinya dijana pada simpanan pertama: salin URL penuh daripada ", a("Integrasi", "#console-integrations"), " dan tampalkannya di pembekal; Putar kunci menggantikannya, dan URL lama berhenti berfungsi serta-merta."] },
                 { type: "table", head: ["Pembekal", "Di mana", "URL laporan"], rows: [
                   ["Aliyun SMS", "Konsol SMS, 通用设置 → 回执消息: SmsReport melalui tolakan kelompok HTTP", [c("POST /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
                   ["OneWaySMS", ["URL laporan penghantaran akaun; OneWaySMS menambah ", c("mtid"), " dan ", c("status")], [c("GET /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
@@ -775,6 +775,7 @@ const content: HelpContent = {
                 ] },
                 { type: "code", sample: s.notifyPolicy },
                 { type: "p", text: ["Pentadbir melihat polisi organisasi mereka sendiri dan polisi yang berkuat kuasa di ", c("GET /v1/console/notification-policy"), " (", c("{own, effective}"), "); pengendali boleh menghantar ", c("tenant"), " untuk organisasi lain."] },
+                { type: "p", text: ["Pengendali juga boleh menyunting lalai platform dalam konsol: Pemberitahuan → Polisi pada organisasi platform sendiri, kemudian Sunting lalai platform. Medan kosong bermaksud tiada had. Simpan meminta sebab sepanjang 1 hingga 200 aksara serta pengesahan, dan perubahan diaudit dengan entiti ", c("policy"), " dan sumber ", c("console"), ". Polisi organisasi sendiri kekal milik mereka. API ialah ", c("PUT /v1/console/notification-policy"), " dengan ", c("{policy, reason}"), ", dan ", c("GET"), " turut mengembalikan ", c("default"), ", iaitu lalai platform itu sendiri."] },
                 { type: "code", sample: s.notificationPolicy },
               ],
             },
@@ -1070,7 +1071,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "table", head: ["Peranan", "Akses"], rows: [
                   ["Pentadbir organisasi", "Papan pemuka langsung dan Tetapan giliran bagi organisasi mereka, serta angka anak langsungnya"],
-                  ["Pengendali platform", "Setiap organisasi, gambaran keseluruhan platform, tetapan masa jalan dan sejarah perubahan"],
+                  ["Pengendali platform", "Setiap organisasi, gambaran keseluruhan platform, tetapan masa jalan dan sejarah perubahan, serta Integrasi"],
                   ["Staf lain dan peminta", "Tiada akses"],
                 ] },
               ],
@@ -1119,6 +1120,34 @@ const content: HelpContent = {
                   ["Tetapan rahsia hanya boleh ditulis dan memerlukan ", c("IM_SETTINGS_KEY"), "."],
                   "Sejarah perubahan menyenaraikan setiap perubahan dengan nilai lama dan baharu (rahsia disembunyikan), sebab, pengendali dan masa.",
                 ] },
+              ],
+            },
+            {
+              id: "console-integrations",
+              title: "Integrasi (pembekal pemberitahuan)",
+              blocks: [
+                { type: "p", text: ["Pengendali mengkonfigurasikan pembekal pemberitahuan di ", a("/console/integrations", "/console/integrations"), " tanpa menyunting ", c("IM_PUSH_CONFIG"), " dan memulakan semula. Tab: Aplikasi tolak, SMS, Laluan SMS, E-mel, WhatsApp dan Perubahan. Pentadbir organisasi tidak melihat halaman ini."] },
+                { type: "list", items: [
+                  ["Aplikasi tolak: APNs (ID kunci, ID pasukan, topic, PushKit, sandbox) dan FCM (ID projek), masing-masing dengan suis. Muat naik kunci ", c(".p8"), " dan JSON akaun perkhidmatan (paling banyak 64 KB) atau tampal teksnya; konsol tidak menerima laluan fail."],
+                  ["SMS: satu akaun Aliyun atau OneWaySMS bagi setiap nama pembekal. Laluan SMS: awalan kod dail 1–8 digit kepada pembekal yang didayakan, dan ", c("*"), " untuk semua nombor lain. Pembekal yang disimpan sebelum sebarang laluan wujud tidak menghantar."],
+                  "E-mel: get laluan mel HTTP (URL, token, alamat pengirim, domain Message-ID, URL awam). WhatsApp: ID nombor telefon, token akses, rahsia aplikasi dan token pengesahan.",
+                  "Rahsia hanya boleh ditulis: ia menunjukkan Ditetapkan atau Tidak ditetapkan dan diganti dengan menaip atau memuat naik nilai baharu. Ia tidak pernah dikembalikan.",
+                  "Uji menghantar satu pemberitahuan tolak, SMS, mesej WhatsApp atau e-mel dengan nilai dalam borang, sama ada disimpan atau tidak. Tiada apa-apa disimpan; ujian itu direkodkan.",
+                  ["Simpan, suis Didayakan dan Set semula meminta sebab sepanjang 1 hingga 200 aksara serta pengesahan; simpanan berdasarkan semakan lama ditolak. Perubahan menyenaraikan setiap simpanan, penyahdayaan, set semula dan ujian dengan pengendali, sebab dan dokumen dengan rahsia sebagai ", c("***"), "."],
+                  "Setiap replika menggunakan perubahan yang disimpan dalam masa 5 saat tanpa mula semula; penghantaran yang sedang berjalan selesai dengan pembekal yang digunakan ketika ia bermula.",
+                ] },
+                { type: "steps", items: [
+                  "Simpan pembekal SMS atau get laluan mel. Kunci laporan penghantarannya dijana pada simpanan pertama.",
+                  ["Salin URL laporan penghantaran daripada penyuntingnya: ", c("/v1/notification-callbacks/sms/{provider}/{key}"), " atau ", c("/v1/notification-callbacks/email/{key}"), " selepas alamat konsol, yang mesti asal https awam pelayan ini."],
+                  ["Tampalkannya di pembekal; tempatnya disenaraikan di bawah ", a("SMS, e-mel dan WhatsApp", "#channels-messaging"), ". URL ini mengandungi kunci: kongsikan dengan pembekal itu sahaja."],
+                  "Putar kunci (dengan sebab) menggantikan kunci. URL lama berhenti berfungsi serta-merta, jadi tampalkan URL baharu di pembekal dengan segera.",
+                ] },
+                { type: "table", head: ["Pemboleh ubah", "Kesan pada halaman"], rows: [
+                  [[c("IM_SETTINGS_KEY")], "Wajib untuk menyimpan: ia menyulitkan rahsia. Tanpanya halaman hanya boleh dibaca dengan notis, dan ujian masih berfungsi. Gunakan kunci yang sama pada setiap replika; jika rahsia yang disimpan tidak lagi dapat dinyahsulit, item ditanda tidak boleh dibaca, nilai persekitaran kekal berkuat kuasa, dan setiap rahsia perlu dimasukkan semula."],
+                  [[c("IM_PUSH_CONFIG")], ["Nilai permulaan setiap item (sumber Persekitaran). Nilai konsol mengatasi item itu; Tetapkan semula kepada nilai persekitaran membuang nilai konsol. Item yang hanya wujud dalam konsol akan dibuang. Lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels"), "."]],
+                  [[c("IM_CONSOLE_LOCK")], ["Jenis yang dipisahkan koma dan dikekalkan dalam persekitaran: ", c("push"), ", ", c("sms"), " (dengan laluannya), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp"), ". Jenis yang dikunci hanya boleh dibaca (simpan dan set semula menjawab 409) dan nilai konsol yang disimpan diabaikan; ujian masih berfungsi. Jenis yang tidak dikenali menghentikan pelayan semasa dimulakan."]],
+                ] },
+                { type: "note", tone: "note", text: ["URL laporan v2.1.0 ", c("/v1/notification-callbacks/aliyun/{key}"), " dan ", c("/onewaysms/{key}"), ", dengan ", c("sms.callback_key"), " dikongsi daripada ", c("IM_PUSH_CONFIG"), ", masih berfungsi tetapi lapuk. Simpan setiap pembekal dalam Integrasi dan tukar pembekal kepada URLnya sendiri."] },
               ],
             },
             {
@@ -1314,7 +1343,7 @@ const content: HelpContent = {
                   [[c("IM_PLATFORM_JWKS_URL")], "tiada", "Alamat HTTPS kunci awam platform anda; menghidupkan integrasi platform"],
                   [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "tiada", ["Lampiran dan arkib mesej (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " pilihan)"]],
                   [[c("IM_TRUSTED_PROXY_CIDRS")], "tiada", ["Proksi yang dibenarkan menghantar ", c("X-Forwarded-For"), ". Senaraikan setiap gerbang dan pengimbang beban, atau semua klien berkongsi satu had kadar"]],
-                  [[c("IM_SETTINGS_KEY")], "tiada", "32 bait dalam base64; menyulitkan tetapan masa jalan yang rahsia"],
+                  [[c("IM_SETTINGS_KEY")], "tiada", ["32 bait dalam base64; menyulitkan tetapan masa jalan yang rahsia dan rahsia pembekal yang disimpan dalam ", a("Integrasi", "#console-integrations"), ", yang tidak boleh disimpan tanpanya"]],
                 ] },
               ],
             },
@@ -1327,7 +1356,8 @@ const content: HelpContent = {
                   [[c("IM_OPERATOR_TENANT")], "organisasi persediaan atau platform", "Organisasi yang pentadbirnya ialah pengendali"],
                   [[c("IM_PLATFORM_CATALOG_URL")], "tiada", ["URL asas API katalog produk platform anda; membolehkan ejen mencari produk dan menghantar kad katalog. Memerlukan ", c("IM_SETTINGS_KEY"), "; lihat ", a("Katalog produk", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "tiada", "Panggilan suara untuk setiap organisasi"],
-                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "tiada", ["Fail untuk beberapa pembekal suara, pemberitahuan (aplikasi push dan bahagian pilihan ", c("sms"), ", ", c("email"), " dan ", c("whatsapp"), ") dan e-mel; lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels")]],
+                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "tiada", ["Fail untuk beberapa pembekal suara, pemberitahuan (aplikasi push dan bahagian pilihan ", c("sms"), ", ", c("email"), " dan ", c("whatsapp"), ", nilai permulaan setiap pembekal, yang boleh diganti oleh pengendali dalam ", a("Integrasi", "#console-integrations"), ") dan e-mel; lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels")]],
+                  [[c("IM_CONSOLE_LOCK")], "tiada", ["Jenis pembekal yang dipisahkan koma, dikekalkan dalam persekitaran dan hanya boleh dibaca dalam konsol: ", c("push"), ", ", c("sms"), " (dengan laluannya), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Hari sebelum perbualan yang ditutup dipindahkan ke arkib, masa jalan"],
                   [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Bulan sebelum perbualan yang ditutup dipadam; 0 menyimpannya, masa jalan"],
                   [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Hari sebelum alamat IP pelawat dikosongkan; 0 menyimpannya, masa jalan"],

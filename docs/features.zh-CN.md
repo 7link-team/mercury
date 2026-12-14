@@ -146,9 +146,9 @@
 |---|---|
 | 租户管理员 | 本租户：各队列排队和处理中的会话、等待和处理时长、最近 24 小时、坐席负载、按角色的在线用户、每秒/每分钟/每小时消息数 |
 | 上级组织管理员 | 以上内容，加上直属下级的统计（看不到会话内容） |
-| 平台运营（`IM_OPERATOR_TENANT` 的管理员；未设置时为初始化表单创建的组织，或断言中第一个声明类型为 `platform` 的顶级组织的管理员） | 任一或全部租户、副本、依赖探测、发件箱、GeoIP 数据源；无需重启即可修改运行时设置 |
+| 平台运营（`IM_OPERATOR_TENANT` 的管理员；未设置时为初始化表单创建的组织，或断言中第一个声明类型为 `platform` 的顶级组织的管理员） | 任一或全部租户、副本、依赖探测、发件箱、GeoIP 数据源；无需重启即可修改运行时设置和通知服务商（集成配置） |
 
-修改 5 秒内应用到所有副本，每次修改都连同原因记入变更记录。密钥类设置需要 `IM_SETTINGS_KEY`（32 字节，base64）。设计见 [console.zh-CN.md](console.zh-CN.md)。
+修改 5 秒内应用到所有副本，每次修改都连同原因记入变更记录。密钥类设置和服务商密钥需要 `IM_SETTINGS_KEY`（32 字节，base64）。设计见 [console.zh-CN.md](console.zh-CN.md)。
 
 ## 排队体验
 
@@ -259,7 +259,8 @@
 
 ## 移动推送
 
-- `IM_PUSH_CONFIG` 指向共享的配置文件。`apps` 把 1–32 个应用 ID 对应到各自的凭据（以前的单应用文件仍然有效，作为应用 `default`）。APNs：`key_file`、`key_id`、`team_id`、`topic`、`sandbox`，后台来电加 `pushkit: true`（`.voip` topic）。FCM：`credentials_file`、`project_id`。可选的 `sms`、`email`、`whatsapp` 部分用于配置其他通知渠道；见 [notifications.zh-CN.md](notifications.zh-CN.md)。
+- 运营在控制台“集成配置”中配置推送应用（上传 APNs `.p8` 密钥和 FCM 服务账号 JSON）、短信服务商和路由、邮件网关以及 WhatsApp：密钥只写不读，用 `IM_SETTINGS_KEY` 加密（未设置时页面只读）；“测试”使用尚未保存的值发送；保存需要填写原因并记入变更记录；修改 5 秒内应用到所有副本，无需重启。每个短信服务商和邮件网关都有自动生成的送达回执地址可供复制，并可轮换密钥。控制台的值覆盖 `IM_PUSH_CONFIG` 中的对应项，“重置”恢复文件中的值；`IM_CONSOLE_LOCK` 让所列类型保留在环境变量中。设计见 [provider-config.zh-CN.md](provider-config.zh-CN.md)。
+- `IM_PUSH_CONFIG` 指向可选的共享配置文件，即每个服务商的初始值。`apps` 把 1–32 个应用 ID 对应到各自的凭据（以前的单应用文件仍然有效，作为应用 `default`）。APNs：`key_file`、`key_id`、`team_id`、`topic`、`sandbox`，后台来电加 `pushkit: true`（`.voip` topic）。FCM：`credentials_file`、`project_id`。可选的 `sms`、`email`、`whatsapp` 部分用于配置其他通知渠道；见 [notifications.zh-CN.md](notifications.zh-CN.md)。
 - 应用用已登录的会话注册设备令牌，并提供本地化文案 `IM_NEW_MESSAGE`（iOS）或 `im_new_message`（Android）。
 - 发送前，发送任务重新确认：设备仍以同一令牌登记在该用户名下且未过期，用户仍处于启用状态，消息对会话参与者仍未读（来电：仍在向其振铃且主叫会话有效）。设备不再与登录会话绑定：设备保留到退出登录、被撤销、员工被停用、令牌无效，或最后一次注册 90 天后。最多尝试 6 次，通知最长有效 15 分钟。应用通过会话接口获取正文。
 - 来电使用 `incoming_call` 事件（会话 ID、呼叫 ID、过期时间）：iOS 走 PushKit，Android 走 FCM 高优先级数据消息。

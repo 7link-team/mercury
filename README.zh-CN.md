@@ -87,7 +87,7 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 | `IM_S3_ENDPOINT`、`IM_S3_BUCKET`、`IM_S3_ACCESS_KEY`、`IM_S3_SECRET_KEY` | 附件和归档（`IM_S3_REGION`、`IM_S3_SESSION_TOKEN` 可选） |
 | `IM_AGORA_APP_ID`、`IM_AGORA_APP_CERTIFICATE` | 所有租户的语音通话 |
 | `IM_TRUSTED_PROXY_CIDRS` | 允许提供 `X-Forwarded-For` 的代理 |
-| `IM_SETTINGS_KEY` | 加密密钥类运行时设置（32 字节，base64） |
+| `IM_SETTINGS_KEY` | 加密密钥类运行时设置以及在控制台保存的服务商密钥（32 字节，base64） |
 
 **可选**
 
@@ -108,7 +108,8 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 | `IM_REALTIME_*` | 见[实时连接管控](docs/realtime-controls.zh-CN.md) | 连接限额，运行时 |
 | `IM_METRICS_ADDR` | 关闭 | Prometheus 采集端口 |
 | `IM_API_DOCS` | `on` | `/docs` 和 `/openapi.json` |
-| `IM_MAIL_CONFIG`、`IM_PUSH_CONFIG`、`IM_RTC_CONFIG` | 无 | 邮箱；通知渠道：按应用配置的推送凭据，以及可选的 `sms`、`email`、`whatsapp` 部分（[通知](docs/notifications.zh-CN.md)）；按租户的 RTC |
+| `IM_MAIL_CONFIG`、`IM_PUSH_CONFIG`、`IM_RTC_CONFIG` | 无 | 邮箱；通知渠道：按应用配置的推送凭据，以及可选的 `sms`、`email`、`whatsapp` 部分（[通知](docs/notifications.zh-CN.md)），即每个服务商的初始值，运营可以在控制台替换；按租户的 RTC |
+| `IM_CONSOLE_LOCK` | 无 | 以逗号分隔的服务商类型，保留在环境变量中、在控制台只读：`push`、`sms`（含其路由）、`sms_routes`、`email`、`whatsapp`（[服务商配置](docs/provider-config.zh-CN.md)） |
 
 ## 部署
 

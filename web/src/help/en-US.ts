@@ -571,7 +571,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: [c("IM_PUSH_CONFIG"), " is the path of a JSON file with the push credentials of each app: ", c("apps"), " maps an app ID (lowercase letters, digits, ", c("_"), " and ", c("-"), ") to its ", c("apns"), " and ", c("fcm"), " settings, for 1 to 32 apps. APNs uses ", c("key_file"), ", ", c("key_id"), ", ", c("team_id"), ", ", c("topic"), " and ", c("sandbox"), "; enable ", c("pushkit"), " for background calls. FCM uses ", c("credentials_file"), " and ", c("project_id"), "."] },
                 { type: "code", sample: s.pushConfig },
-                { type: "note", tone: "note", text: ["The earlier single-app file, with ", c("apns"), " and ", c("fcm"), " at the top level, still works and becomes the app ", c("default"), ". One file cannot mix both forms. The same file also configures SMS, email and WhatsApp: see ", a("SMS, email and WhatsApp", "#channels-messaging"), "."] },
+                { type: "note", tone: "note", text: ["The earlier single-app file, with ", c("apns"), " and ", c("fcm"), " at the top level, still works and becomes the app ", c("default"), ". One file cannot mix both forms. The same file also configures SMS, email and WhatsApp: see ", a("SMS, email and WhatsApp", "#channels-messaging"), ". Operators can also set up push apps in the console, with the key files uploaded: see ", a("Integrations", "#console-integrations"), "."] },
                 { type: "p", text: ["A device belongs to the signed-in person, once per organization, not to the session that registered it. Register it with ", c("PUT /v1/devices/{installation_id}/{platform}"), " (", c("apns"), ", ", c("pushkit"), " or ", c("fcm"), "). Besides ", c("token"), ", the body takes optional ", c("app_id"), " (default ", c("default"), "; any other app must be in the configuration), ", c("locale"), " (BCP 47; picks the language of notifications) and ", c("time_zone"), " (IANA). The SDKs' ", c("registerDevice"), " sends the token only, so those devices use the app ", c("default"), "."] },
                 { type: "code", sample: s.deviceRegistration },
                 { type: "list", items: [
@@ -586,7 +586,7 @@ const content: HelpContent = {
               id: "channels-messaging",
               title: "SMS, email and WhatsApp",
               blocks: [
-                { type: "p", text: ["Notifications from your backend can also go out as SMS, email and WhatsApp template messages. Their credentials sit in the same ", c("IM_PUSH_CONFIG"), " file, next to ", c("apps"), ", in the optional sections ", c("sms"), ", ", c("email"), " and ", c("whatsapp"), ". A notification that asks for a channel without a section answers 503; a section that is invalid stops the server at startup."] },
+                { type: "p", text: ["Notifications from your backend can also go out as SMS, email and WhatsApp template messages. Operators configure the providers in the operations console under ", a("Integrations", "#console-integrations"), ", tested and applied on every replica without a restart. They can also, or instead, sit in the same ", c("IM_PUSH_CONFIG"), " file, next to ", c("apps"), ", in the optional sections ", c("sms"), ", ", c("email"), " and ", c("whatsapp"), ", described below with the same fields; the file gives the starting values, a console value overrides an item, and Reset returns to the file. A notification that asks for a channel without a provider answers 503; a section that is invalid stops the server at startup."] },
                 { type: "code", sample: s.messagingConfig },
                 { type: "table", head: ["Section", "Fields"], rows: [
                   [[c("sms.providers")], ["1–16 named providers. ", c("type"), " ", c("aliyun"), " needs ", c("access_key_id"), ", ", c("access_key_secret"), " and ", c("sign_name"), " (the approved signature); numbers in +86 are sent without the country code. ", c("type"), " ", c("onewaysms"), " needs ", c("username"), ", ", c("password"), " and ", c("sender_id"), ", with an optional ", c("prefix"), " put before every message, such as ", c("RM0.00 "), " in Malaysia. Both take an optional ", c("endpoint"), " and a ", c("callback_key"), " of 32–256 printable characters, part of the provider's own report URL below."]],
@@ -595,7 +595,7 @@ const content: HelpContent = {
                   [[c("email")], [c("url"), " and ", c("token"), " (32+ characters) of an HTTP mail gateway that speaks the outbound protocol of ", c("IM_MAIL_CONFIG"), ", the ", c("from"), " address, ", c("message_id_domain"), ", ", c("public_url"), " (this server's public https address, used in unsubscribe links) and ", c("callback_key"), " (32+ characters). It is separate from the support mailboxes."]],
                   [[c("whatsapp")], [c("phone_number_id"), " and ", c("access_token"), " of the WhatsApp Cloud API, the Meta ", c("app_secret"), " (32+ characters; checks report signatures) and a ", c("verify_token"), " of 16+ characters; optional ", c("api_version"), " (default ", c("v21.0"), ")."]],
                 ] },
-                { type: "p", text: ["Provider reports move a message from accepted to delivered or rejected, and a failure starts the next fallback step. Enter these addresses at each provider, with this server's public https host. For providers and the mail gateway saved in the operations console the key is generated, and Integrations shows the full URL to copy and rotates the key; the old URL stops working at once."] },
+                { type: "p", text: ["Provider reports move a message from accepted to delivered or rejected, and a failure starts the next fallback step. Enter these addresses at each provider, with this server's public https host. For SMS providers and the mail gateway saved in the console the key is generated on the first save: copy the full URL from ", a("Integrations", "#console-integrations"), " and paste it at the provider; Rotate key replaces it, and the old URL stops working at once."] },
                 { type: "table", head: ["Provider", "Where", "Report URL"], rows: [
                   ["Aliyun SMS", "SMS console, 通用设置 → 回执消息: SmsReport by HTTP batch push", [c("POST /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
                   ["OneWaySMS", ["Delivery report URL of the account; OneWaySMS adds ", c("mtid"), " and ", c("status")], [c("GET /v1/notification-callbacks/sms/{provider}/{callback_key}")]],
@@ -775,6 +775,7 @@ const content: HelpContent = {
                 ] },
                 { type: "code", sample: s.notifyPolicy },
                 { type: "p", text: ["Administrators see their organization's own policy and the one in effect at ", c("GET /v1/console/notification-policy"), " (", c("{own, effective}"), "); operators may pass ", c("tenant"), " for another organization."] },
+                { type: "p", text: ["Operators can also edit the platform default in the console: Notifications → Policy on the platform's own organization, then Edit platform default. An empty field means no limit. Save asks for a reason of 1 to 200 characters and a confirmation, and the change is audited with the entity ", c("policy"), " and the source ", c("console"), ". Organizations' own policies stay theirs. The API is ", c("PUT /v1/console/notification-policy"), " with ", c("{policy, reason}"), ", and ", c("GET"), " also returns ", c("default"), ", the platform default itself."] },
                 { type: "code", sample: s.notificationPolicy },
               ],
             },
@@ -1070,7 +1071,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "table", head: ["Role", "Access"], rows: [
                   ["Organization admin", "The live dashboard and Queue settings of their organization, and its direct children's figures"],
-                  ["Platform operator", "Every organization, the platform overview, runtime settings and change history"],
+                  ["Platform operator", "Every organization, the platform overview, runtime settings and change history, and Integrations"],
                   ["Other staff and requesters", "No access"],
                 ] },
               ],
@@ -1119,6 +1120,34 @@ const content: HelpContent = {
                   ["Secret settings are write-only and need ", c("IM_SETTINGS_KEY"), "."],
                   "Change history lists every change with old and new value (secrets masked), reason, operator and time.",
                 ] },
+              ],
+            },
+            {
+              id: "console-integrations",
+              title: "Integrations (notification providers)",
+              blocks: [
+                { type: "p", text: ["Operators configure the notification providers at ", a("/console/integrations", "/console/integrations"), " instead of editing ", c("IM_PUSH_CONFIG"), " and restarting. Tabs: Push apps, SMS, SMS routes, Email, WhatsApp and Changes. Organization administrators do not see the page."] },
+                { type: "list", items: [
+                  ["Push apps: APNs (key ID, team ID, topic, PushKit, sandbox) and FCM (project ID), each behind a switch. Upload the ", c(".p8"), " key and the service-account JSON (at most 64 KB) or paste their text; the console does not take file paths."],
+                  ["SMS: one Aliyun or OneWaySMS account per provider name. SMS routes: a dialing prefix of 1–8 digits to an enabled provider, and ", c("*"), " for every other number. Providers saved before any routes exist do not send."],
+                  "Email: the HTTP mail gateway (URL, token, from address, Message-ID domain, public URL). WhatsApp: phone number ID, access token, app secret and verify token.",
+                  "Secrets are write-only: they show Set or Not set and are replaced by typing or uploading a new value. They are never returned.",
+                  "Test sends one push, SMS, WhatsApp message or email with the values in the form, saved or not. Nothing is saved; the test is recorded.",
+                  ["Save, the Enabled switch and Reset ask for a reason of 1 to 200 characters and a confirmation; a save based on an old revision is refused. Changes lists every save, disable, reset and test with the operator, the reason and the documents with secrets as ", c("***"), "."],
+                  "Every replica applies a saved change within 5 seconds without a restart; a delivery already in progress finishes with the providers it started with.",
+                ] },
+                { type: "steps", items: [
+                  "Save the SMS provider or the email gateway. Its delivery report key is generated on the first save.",
+                  ["Copy the Delivery report URL from its editor: ", c("/v1/notification-callbacks/sms/{provider}/{key}"), " or ", c("/v1/notification-callbacks/email/{key}"), " after the console's address, which must be this server's public https origin."],
+                  ["Paste it at the provider; where is listed under ", a("SMS, email and WhatsApp", "#channels-messaging"), ". The URL contains the key: share it only with that provider."],
+                  "Rotate key (with a reason) replaces the key. The old URL stops working at once, so paste the new one at the provider right away.",
+                ] },
+                { type: "table", head: ["Variable", "Effect on the page"], rows: [
+                  [[c("IM_SETTINGS_KEY")], "Required to save: it seals the secrets. Without it the page is read-only with a notice, and tests still work. Use the same key on every replica; if stored secrets no longer decrypt, the item is marked unreadable, the environment value stays in effect, and every secret has to be entered again."],
+                  [[c("IM_PUSH_CONFIG")], ["The starting value of each item (source Environment). A console value overrides that item; Reset to environment value removes the console value. An item that exists only in the console is removed instead. See ", a("Email, push and calls", "#channels"), "."]],
+                  [[c("IM_CONSOLE_LOCK")], ["Comma-separated kinds kept in the environment: ", c("push"), ", ", c("sms"), " (with its routes), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp"), ". A locked kind is read-only (save and reset answer 409) and its stored console values are ignored; tests still work. An unknown kind stops the server at startup."]],
+                ] },
+                { type: "note", tone: "note", text: ["The v2.1.0 report URLs ", c("/v1/notification-callbacks/aliyun/{key}"), " and ", c("/onewaysms/{key}"), ", with the shared ", c("sms.callback_key"), " of ", c("IM_PUSH_CONFIG"), ", keep working but are deprecated. Save each provider in Integrations and move the provider to its own URL."] },
               ],
             },
             {
@@ -1314,7 +1343,7 @@ const content: HelpContent = {
                   [[c("IM_PLATFORM_JWKS_URL")], "none", "HTTPS address of your platform's public keys; turns on platform integration"],
                   [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "none", ["Attachments and the message archive (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " optional)"]],
                   [[c("IM_TRUSTED_PROXY_CIDRS")], "none", ["Proxies allowed to send ", c("X-Forwarded-For"), ". List every gateway and load balancer, or all clients share one rate limit"]],
-                  [[c("IM_SETTINGS_KEY")], "none", "32 bytes in base64; encrypts secret runtime settings"],
+                  [[c("IM_SETTINGS_KEY")], "none", ["32 bytes in base64; encrypts secret runtime settings and the provider secrets saved under ", a("Integrations", "#console-integrations"), ", which cannot be saved without it"]],
                 ] },
               ],
             },
@@ -1327,7 +1356,8 @@ const content: HelpContent = {
                   [[c("IM_OPERATOR_TENANT")], "setup or platform organization", "Organization whose administrators are operators"],
                   [[c("IM_PLATFORM_CATALOG_URL")], "none", ["Base URL of your platform's product catalog API; lets agents search products and send catalog cards. Needs ", c("IM_SETTINGS_KEY"), "; see ", a("Product catalog", "#product-catalog")]],
                   [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "none", "Voice calls for every organization"],
-                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "none", ["Files for several voice providers, notifications (push apps and the optional ", c("sms"), ", ", c("email"), " and ", c("whatsapp"), " sections) and email; see ", a("Email, push and calls", "#channels")]],
+                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "none", ["Files for several voice providers, notifications (push apps and the optional ", c("sms"), ", ", c("email"), " and ", c("whatsapp"), " sections, the starting value of each provider, which operators may replace in ", a("Integrations", "#console-integrations"), ") and email; see ", a("Email, push and calls", "#channels")]],
+                  [[c("IM_CONSOLE_LOCK")], "none", ["Comma-separated provider kinds kept in the environment and read-only in the console: ", c("push"), ", ", c("sms"), " (with its routes), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp")]],
                   [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Days before a closed conversation moves to the archive, runtime"],
                   [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Months before a closed conversation is deleted; 0 keeps it, runtime"],
                   [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Days before a visitor's IP address is cleared; 0 keeps it, runtime"],
