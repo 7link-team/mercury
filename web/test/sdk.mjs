@@ -6,6 +6,8 @@ import { APIError, SupportClient } from "../sdk/dist/sdk.js";
 const origin = "https://support.example.test";
 const client = new SupportClient("guest-session", origin);
 const result = { completed: true };
+// Push registration reports this runtime's locale and time zone.
+const device = { locale: globalThis.navigator.language, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
 
 test("guest startup omits authentication and encodes the tenant path", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -100,7 +102,9 @@ const cases = [
   ["syncQuickReplies", [[syncItem]], "PUT", "/v1/quick-replies/external", { items: [syncItem] }],
   ["deleteSyncedQuickReplies", [["faq/shipping", "faq:returns"]], "POST", "/v1/quick-replies/external/deletions", { external_keys: ["faq/shipping", "faq:returns"] }],
   ["operationsReport", ["2026-01-01", "2026-01-02", "queue/1"], "GET", "/v1/reports/operations?from=2026-01-01&to=2026-01-02&queue=queue%2F1&after_agent="],
-  ["registerPushDevice", ["device/1", "fcm", "token"], "PUT", "/v1/devices/device%2F1/fcm", { token: "token" }],
+  ["registerPushDevice", ["device/1", "fcm", "token"], "PUT", "/v1/devices/device%2F1/fcm", { token: "token", ...device }],
+  ["setNotificationPreference", ["shop.app", "promo/1", false], "PUT", "/v1/notification-preferences/shop.app/promo%2F1", { enabled: false }],
+  ["setNotificationPreference", ["default", "*", true, "push"], "PUT", "/v1/notification-preferences/default/*", { enabled: true, channel: "push" }],
   ["unregisterPushDevice", ["device/1", "apns"], "DELETE", "/v1/devices/device%2F1/apns"],
   ["staffSchedule", ["agent/1"], "GET", "/v1/staff/agent%2F1/schedule"],
   ["setStaffSchedule", ["agent/1", schedule], "PUT", "/v1/staff/agent%2F1/schedule", schedule],
@@ -152,6 +156,54 @@ for (const [operation, args, method, path, body] of cases) {
     assert.equal(fetch.mock.callCount(), 1);
   });
 }
+
+test("push registration sends the configured app with a safe device locale and time zone", async (t) => {
+  const bodies = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url.href, origin + "/v1/devices/install-1/apns");
+    bodies.push(JSON.parse(init.body));
+    return Response.json(result);
+  });
+  const shop = new SupportClient("guest-session", origin, { appID: "shop.app" });
+  t.mock.getter(globalThis, "navigator", () => ({ language: "ms-MY" }));
+  t.mock.method(Intl, "DateTimeFormat", () => ({ resolvedOptions: () => ({ timeZone: "Asia/Kuala_Lumpur" }) }));
+  await shop.registerPushDevice("install-1", "apns", "t1");
+  t.mock.restoreAll();
+  t.mock.method(globalThis, "fetch", async (url, init) => { bodies.push(JSON.parse(init.body)); return Response.json(result); });
+  // A tag with too many subtags and a failing time zone lookup are left for the server defaults.
+  t.mock.getter(globalThis, "navigator", () => ({ language: "en-US-u-ca-gregory-nu-latn" }));
+  t.mock.method(Intl, "DateTimeFormat", () => { throw new RangeError("no time zone"); });
+  await client.registerPushDevice("install-1", "apns", "t2");
+  assert.deepEqual(bodies, [
+    { token: "t1", app_id: "shop.app", locale: "ms-MY", time_zone: "Asia/Kuala_Lumpur" },
+    { token: "t2" },
+  ]);
+});
+
+test("notification preferences default to the configured app and parse categories", async (t) => {
+  const category = { key: "order.shipped", kind: "transactional", name: "订单发货", enabled: true, locked: true, default_enabled: true };
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/notification-preferences?app=shop.app&locale=zh-CN");
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.get("authorization"), "Bearer guest-session");
+    return Response.json({ app: "shop.app", marketing: false, categories: [category] });
+  });
+  const shop = new SupportClient("guest-session", origin, { appID: "shop.app" });
+  assert.deepEqual(await shop.notificationPreferences(undefined, "zh-CN"), { app: "shop.app", marketing: false, categories: [category] });
+  fetch.mock.mockImplementationOnce(async (url) => {
+    assert.equal(url.href, origin + "/v1/notification-preferences");
+    return Response.json({ app: "default", marketing: true, categories: null });
+  });
+  assert.deepEqual(await client.notificationPreferences(), { app: "default", marketing: true, categories: [] });
+  fetch.mock.mockImplementationOnce(async (url) => {
+    assert.equal(url.href, origin + "/v1/notification-preferences?app=other");
+    return Response.json({ detail: "unknown app" }, { status: 400 });
+  });
+  await assert.rejects(shop.notificationPreferences("other"), { constructor: APIError, status: 400, message: "unknown app" });
+  fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "category is locked" }, { status: 409 }));
+  await assert.rejects(client.setNotificationPreference("default", "order.shipped", false), { constructor: APIError, status: 409 });
+});
 
 test("reports catalog failures with their stable codes", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch");

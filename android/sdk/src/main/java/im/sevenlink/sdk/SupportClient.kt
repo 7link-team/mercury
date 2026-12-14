@@ -7,6 +7,8 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets.UTF_8
+import java.time.ZoneId
+import java.util.Locale
 
 data class Session(val token: String, val actorId: String, val expiresAt: String)
 data class Conversation(val id: String, val subject: String, val agentId: String, val closed: Boolean)
@@ -39,10 +41,23 @@ data class CallCredentials(val provider: String, val room: String, val participa
     val appId: String?, val expiresAt: String)
 enum class CallAction(val wire: String) { ACCEPT("accept"), DECLINE("decline"), END("end") }
 enum class PushPlatform(val wire: String) { APNS("apns"), PUSHKIT("pushkit"), FCM("fcm") }
+enum class NotificationKind(val wire: String) { TRANSACTIONAL("transactional"), MARKETING("marketing") }
+/** A preference applies to every channel ([ALL], the server default) or to push only. */
+enum class NotificationChannel(val wire: String) { ALL("*"), PUSH("push") }
+/** One notification category and the signed-in person's choice. Changing a [locked] category fails with 409. */
+data class NotificationCategory(
+    val key: String, val kind: NotificationKind, val name: String, val description: String?,
+    val enabled: Boolean, val locked: Boolean, val defaultEnabled: Boolean,
+)
+/** [marketing] tells whether marketing notifications are on as a whole. */
+data class NotificationPreferences(val app: String, val marketing: Boolean, val categories: List<NotificationCategory>)
 class ApiException(val status: Int, detail: String) : IOException(detail)
 
-/** Synchronous client. Call it from a background thread or a coroutine on Dispatchers.IO. */
-class SupportClient(baseUrl: String, private val token: String? = null) {
+/**
+ * Synchronous client. Call it from a background thread or a coroutine on Dispatchers.IO.
+ * [appId] names the app in the server's push configuration; without it the server uses `default`.
+ */
+class SupportClient(baseUrl: String, private val token: String? = null, private val appId: String? = null) {
     private val base = URI(baseUrl).also {
         require(it.host != null && it.rawUserInfo == null && it.rawQuery == null && it.rawFragment == null)
         require(it.rawPath.isNullOrEmpty() || it.rawPath == "/")
@@ -56,10 +71,10 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
         return connectRealtime(url.toString(), sessionToken, onSync, onState)
     }
 
-    fun authenticated(session: Session) = SupportClient(base.toString(), session.token)
+    fun authenticated(session: Session) = SupportClient(base.toString(), session.token, appId)
 
     fun resumeRequester(token: String): Session {
-        val identity = SupportClient(base.toString(), token).objectRequest("GET", "/v1/session")
+        val identity = SupportClient(base.toString(), token, appId).objectRequest("GET", "/v1/session")
         if (identity.getString("role") != "guest") throw ApiException(403, "Customer session required")
         return Session(token, identity.getString("actor_id"), identity.getString("expires_at"))
     }
@@ -148,12 +163,46 @@ class SupportClient(baseUrl: String, private val token: String? = null) {
 
     fun logout() { objectRequest("POST", "/v1/session/logout") }
 
-    fun registerDevice(id: String, platform: PushPlatform, token: String) {
-        objectRequest("PUT", "/v1/devices/${encode(id)}/${platform.wire}", body("token" to token))
+    /**
+     * Registers a push token with the configured app ID and the device locale
+     * (BCP 47) and IANA time zone. Values the server would reject are left out.
+     */
+    fun registerDevice(id: String, platform: PushPlatform, token: String) =
+        registerDevice(id, platform, token, Locale.getDefault(), ZoneId.systemDefault())
+
+    internal fun registerDevice(id: String, platform: PushPlatform, token: String, locale: Locale, zone: ZoneId) {
+        val content = body("token" to token).putOpt("app_id", appId)
+            .putOpt("locale", localeTag(locale, deviceLocalePattern)).putOpt("time_zone", zoneName(zone))
+        objectRequest("PUT", "/v1/devices/${encode(id)}/${platform.wire}", content)
     }
 
     fun unregisterDevice(id: String, platform: PushPlatform) {
         objectRequest("DELETE", "/v1/devices/${encode(id)}/${platform.wire}")
+    }
+
+    /**
+     * Lists notification categories with the signed-in person's choices, named in
+     * [locale] (default: the device locale). [app] defaults to the configured app ID.
+     */
+    fun notificationPreferences(app: String? = appId, locale: String? = localeTag(Locale.getDefault(), deviceLocalePattern)):
+        NotificationPreferences {
+        val query = listOfNotNull(app?.let { "app=${encode(it)}" }, locale?.let { "locale=${encode(it)}" })
+        val value = objectRequest("GET", "/v1/notification-preferences" +
+            if (query.isEmpty()) "" else query.joinToString("&", "?"))
+        val items = value.optJSONArray("categories") ?: JSONArray()
+        return NotificationPreferences(value.getString("app"), value.getBoolean("marketing"), List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            NotificationCategory(item.getString("key"),
+                if (item.getString("kind") == NotificationKind.MARKETING.wire) NotificationKind.MARKETING else NotificationKind.TRANSACTIONAL,
+                item.getString("name"), item.text("description"), item.getBoolean("enabled"), item.getBoolean("locked"),
+                item.getBoolean("default_enabled"))
+        })
+    }
+
+    /** Switches one category, or every marketing category with `*`, for [channel] or, when null, every channel. */
+    fun setNotificationPreference(app: String, category: String, enabled: Boolean, channel: NotificationChannel? = null) {
+        objectRequest("PUT", "/v1/notification-preferences/${encode(app)}/${encode(category)}",
+            body("enabled" to enabled).putOpt("channel", channel?.wire))
     }
 
     fun activeCalls(): List<Call> = arrayRequest("/v1/calls").map(::callInfo)

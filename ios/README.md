@@ -48,6 +48,19 @@ let message = try await client.sendCard(conversationId: room.id, card: card, req
 - `sendCard(conversationId:card:requestKey:)` posts to `/v1/conversations/{id}/cards`; reuse the key when retrying. The title is required (up to 120 characters); `price` is display text (up to 32), `image` and `url` must be absolute HTTPS, and `fields` holds up to 4 label/value pairs. Empty optional values are not sent.
 - Card messages have `kind == "card"` and `Message.card`; `body` holds the plain-text form, so show it when `card` is nil or its template is unknown.
 
+### Push notifications
+
+~~~swift
+let client = try SupportClient(origin: origin, token: session.token, appId: "shop.app") // omit appId for the server's default app
+try await client.registerDevice(installationId: installationId, platform: .apns, token: apnsToken)
+let preferences = try await client.notificationPreferences()
+try await client.setNotificationPreference(app: preferences.app, category: "promo.flash", enabled: false)
+~~~
+
+- `registerDevice(installationId:platform:token:)` sends the token with the client's `appId` (the server uses `default` when it is nil; another ID must be in the server's push configuration) and the device locale (BCP 47) and IANA time zone. Values the server would reject are left out. Register again on every launch.
+- `notificationPreferences(app:locale:)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, and `defaultEnabled`. `app` defaults to the client's `appId` and `locale` to the device locale.
+- `setNotificationPreference(app:category:enabled:channel:)` switches one category, or every marketing category with `*`. `channel` is `.push` or, when nil, every channel. A locked category fails with `SupportError.http(status: 409, ...)`.
+
 `IncomingCall` maps each PushKit call ID to a stable CallKit UUID. Use `ringingCall` to verify the conversation, recipient, and expiry before presenting actions.
 
 ## Build and run

@@ -43,6 +43,19 @@ history.forEach { if (it.card?.template == PRODUCT_CARD) showCard(it.card) else 
 - `sendCard(conversationId, card, requestKey)` 调用 `/v1/conversations/{id}/cards`，重试时复用请求键。标题必填（不超过 120 字符）；`price` 为展示文本（不超过 32 字符），`image` 与 `url` 须为完整 HTTPS 地址，`fields` 最多 4 组标签/值。空的可选字段不会发送。
 - 卡片消息的 `kind` 为 `"card"`，内容在 `Message.card`；`body` 是纯文本形式，`card` 为空或模板未知时显示 `body`。
 
+### 推送通知
+
+```kotlin
+val client = SupportClient(origin, session.token, appId = "shop.app") // 省略 appId 时使用服务端默认应用
+client.registerDevice(installationId, PushPlatform.FCM, fcmToken)
+val preferences = client.notificationPreferences()
+client.setNotificationPreference(preferences.app, "promo.flash", enabled = false)
+```
+
+- `registerDevice` 上报令牌、客户端的 `appId`（为空时服务端使用 `default`；其他值须在服务端推送配置中存在），以及设备语言（BCP 47）和 IANA 时区。服务端会拒绝的值不会上报。应用每次启动都应重新注册。
+- `notificationPreferences(app, locale)` 返回通知类别，包含本地化 `name`、`kind`、`enabled`、`locked` 和 `defaultEnabled`。`app` 默认为客户端的 `appId`，`locale` 默认为设备语言。
+- `setNotificationPreference(app, category, enabled, channel)` 开关单个类别，`*` 表示全部营销类别。`channel` 为 `NotificationChannel.PUSH`，为空时作用于全部渠道。锁定的类别返回状态 409 的 `ApiException`。
+
 启用服务端 Agora 提供方后，通话接通时可在示例点击 **Join audio** 并授权麦克风。加入后可以静音，挂断或退到后台时释放音频。Agora 依赖在示例应用内。Android 与 Web 的双向音频仍待集成验收。
 
 ## SDK 测试

@@ -312,6 +312,21 @@ function search(query: object) {
   return text ? "?" + text : "";
 }
 
+const contextLocalePattern = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/;
+const deviceLocalePattern = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$/;
+/** The browser language as a BCP 47 tag, if it matches `pattern`. */
+function localeTag(pattern: RegExp) {
+  const locale = globalThis.navigator?.language;
+  return locale && locale.length <= 35 && pattern.test(locale) ? locale : undefined;
+}
+/** The IANA time zone of this device. */
+function timeZoneName() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone && zone.length <= 64 ? zone : undefined;
+  } catch { return undefined; }
+}
+
 /**
  * Collects the page context that a browser can report when it creates a
  * conversation. Pass `extra` to describe the item or the app. Values that
@@ -321,16 +336,13 @@ export function pageContext(extra: ClientContext = {}): ClientContext {
   const agent = globalThis.navigator?.userAgent ?? "";
   const channel: ContextChannel = /Electron\//.test(agent) ? "desktop" : /MiniProgram|miniProgram/.test(agent) ? "mini_program"
     : /Mobi|Android|iPhone|iPad|HarmonyOS/.test(agent) ? "h5" : "web";
-  const locale = globalThis.navigator?.language;
-  let timeZone: string | undefined;
-  try { timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { timeZone = undefined; }
   const context: ClientContext = {
     channel,
     page_url: webAddress(globalThis.location?.href),
     page_title: clipText(globalThis.document?.title, 200),
     referrer: webAddress(globalThis.document?.referrer),
-    locale: locale && /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(locale) && locale.length <= 35 ? locale : undefined,
-    time_zone: timeZone && timeZone.length <= 64 ? timeZone : undefined,
+    locale: localeTag(contextLocalePattern),
+    time_zone: timeZoneName(),
     ...extra,
   };
   if (context.item) {
@@ -395,6 +407,33 @@ export interface CallCredentials {
   app_id?: string;
 }
 
+export interface SupportClientOptions {
+  /** Push app ID from the server's push configuration. Unset, the server uses `default`. */
+  appID?: string;
+}
+
+export type NotificationKind = "transactional" | "marketing";
+
+/** One notification category and the signed-in person's choice for it. */
+export interface NotificationCategory {
+  key: string;
+  kind: NotificationKind;
+  /** Localized name. */
+  name: string;
+  description?: string;
+  enabled: boolean;
+  /** Locked categories cannot be switched; changing one fails with 409. */
+  locked: boolean;
+  default_enabled: boolean;
+}
+
+export interface NotificationPreferences {
+  app: string;
+  /** Whether marketing notifications are on as a whole. */
+  marketing: boolean;
+  categories: NotificationCategory[];
+}
+
 export class APIError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
@@ -402,7 +441,7 @@ export class APIError extends Error {
 export class SupportClient {
   private readonly baseURL: URL;
 
-  constructor(private readonly token?: string, baseURL = window.location.origin) {
+  constructor(private readonly token?: string, baseURL = window.location.origin, private readonly options: SupportClientOptions = {}) {
     this.baseURL = new URL(baseURL);
   }
 
@@ -558,12 +597,32 @@ export class SupportClient {
       new URLSearchParams({ from, to, queue, after_agent: afterAgent }));
   }
 
+  /**
+   * Registers a push token with the configured app ID and this device's
+   * locale and time zone; values the server would reject are left out.
+   */
   registerPushDevice(installationID: string, platform: "apns" | "pushkit" | "fcm", token: string) {
-    return this.request<{ completed: boolean }>("PUT", "/v1/devices/" + encodeURIComponent(installationID) + "/" + platform, { token });
+    return this.request<{ completed: boolean }>("PUT", "/v1/devices/" + encodeURIComponent(installationID) + "/" + platform,
+      { token, app_id: this.options.appID, locale: localeTag(deviceLocalePattern), time_zone: timeZoneName() });
   }
 
   unregisterPushDevice(installationID: string, platform: "apns" | "pushkit" | "fcm") {
     return this.request<{ completed: boolean }>("DELETE", "/v1/devices/" + encodeURIComponent(installationID) + "/" + platform);
+  }
+
+  /** Lists notification categories with the signed-in person's choices. Defaults to the configured app ID. */
+  async notificationPreferences(app = this.options.appID, locale?: string) {
+    const preferences = await this.request<NotificationPreferences>("GET", "/v1/notification-preferences" + search({ app, locale }));
+    return { ...preferences, categories: preferences.categories ?? [] };
+  }
+
+  /**
+   * Switches one category, or every marketing category with `"*"`, for one
+   * channel or every channel (`"*"`, the server default).
+   */
+  setNotificationPreference(app: string, category: string, enabled: boolean, channel?: "push" | "*") {
+    return this.request<{ completed: boolean }>("PUT", "/v1/notification-preferences/" + encodeURIComponent(app) + "/" +
+      encodeURIComponent(category), { enabled, channel });
   }
 
   staffSchedule(actorID: string) {

@@ -252,6 +252,56 @@ class SupportClientTest {
     }
 
     @Test
+    fun deviceRegistrationSendsAppLocaleAndTimeZone() = withServer {
+        val shop = SupportClient(origin, "test-token", appId = "shop.app")
+        replies.add(200 to """{"completed":true}""")
+        shop.registerDevice("installation/1", PushPlatform.FCM, "push-token", Locale.forLanguageTag("ms-MY"), ZoneId.of("Asia/Kuala_Lumpur"))
+        val sent = request("PUT", "/v1/devices/installation%2F1/fcm")
+        assertEquals(mapOf("token" to "push-token", "app_id" to "shop.app", "locale" to "ms-MY", "time_zone" to "Asia/Kuala_Lumpur"),
+            sent.fields())
+
+        // An offset zone, an undetermined locale and a tag with too many subtags fall back to the server defaults.
+        val plain = SupportClient(origin, "test-token")
+        for (locale in listOf(Locale.ROOT, Locale.forLanguageTag("en-US-u-ca-gregory-nu-latn"))) {
+            replies.add(200 to """{"completed":true}""")
+            plain.registerDevice("installation-2", PushPlatform.APNS, "apns-token", locale, ZoneId.of("GMT+08:00"))
+            assertEquals(mapOf("token" to "apns-token"), request("PUT", "/v1/devices/installation-2/apns").fields())
+        }
+        replies.add(200 to """{"completed":true}""")
+        shop.authenticated(Session("test-token", "visitor", "2030-01-01T00:00:00Z")).registerDevice("i", PushPlatform.FCM, "t")
+        assertEquals("shop.app", request("PUT", "/v1/devices/i/fcm").getString("app_id"))
+    }
+
+    @Test
+    fun notificationPreferencesReadAndSwitchCategories() = withServer {
+        val shop = SupportClient(origin, "test-token", appId = "shop.app")
+        replies.add(200 to """{"app":"shop.app","marketing":false,"categories":[
+            {"key":"order.shipped","kind":"transactional","name":"订单发货","enabled":true,"locked":true,"default_enabled":true},
+            {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true}]}""")
+        val preferences = shop.notificationPreferences(locale = "zh-CN")
+        request("GET", "/v1/notification-preferences?app=shop.app&locale=zh-CN")
+        assertEquals(NotificationPreferences("shop.app", false, listOf(
+            NotificationCategory("order.shipped", NotificationKind.TRANSACTIONAL, "订单发货", null, true, true, true),
+            NotificationCategory("promo", NotificationKind.MARKETING, "Promotions", "Sales", false, false, true))), preferences)
+
+        val plain = SupportClient(origin, "test-token")
+        replies.add(200 to """{"app":"default","marketing":true,"categories":null}""")
+        assertEquals(NotificationPreferences("default", true, emptyList()), plain.notificationPreferences(locale = null))
+        request("GET", "/v1/notification-preferences")
+
+        replies.add(200 to """{"completed":true}""")
+        plain.setNotificationPreference("default", "*", false, NotificationChannel.PUSH)
+        assertEquals(mapOf("enabled" to false, "channel" to "push"), request("PUT", "/v1/notification-preferences/default/*").fields())
+        replies.add(200 to """{"completed":true}""")
+        plain.setNotificationPreference("shop.app", "promo/1", true)
+        assertEquals(mapOf("enabled" to true), request("PUT", "/v1/notification-preferences/shop.app/promo%2F1").fields())
+        replies.add(409 to """{"detail":"category is locked"}""")
+        val locked = assertThrows(ApiException::class.java) { plain.setNotificationPreference("default", "order.shipped", false) }
+        assertEquals(409, locked.status)
+        request("PUT", "/v1/notification-preferences/default/order.shipped")
+    }
+
+    @Test
     fun transportReportsProblemsAndRejectsRedirects() = withServer {
         val signedIn = SupportClient(origin, "test-token")
         replies.add(409 to """{"detail":"revision conflict"}""")
@@ -270,6 +320,8 @@ class SupportClientTest {
         assertThrows(IllegalArgumentException::class.java) { SupportClient("https://example.test/path") }
         assertThrows(IllegalArgumentException::class.java) { client.watch({}) }
     }
+
+    private fun JSONObject.fields(): Map<String, Any?> = keys().asSequence().associateWith { get(it) }
 
     private fun withServer(test: Fixture.() -> Unit) {
         Fixture().use { it.test() }

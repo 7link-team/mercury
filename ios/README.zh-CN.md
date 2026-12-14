@@ -48,6 +48,19 @@ let message = try await client.sendCard(conversationId: room.id, card: card, req
 - `sendCard(conversationId:card:requestKey:)` 调用 `/v1/conversations/{id}/cards`，重试时复用请求键。标题必填（不超过 120 字符）；`price` 为展示文本（不超过 32 字符），`image` 与 `url` 须为完整 HTTPS 地址，`fields` 最多 4 组标签/值。空的可选字段不会发送。
 - 卡片消息的 `kind` 为 `"card"`，内容在 `Message.card`；`body` 是纯文本形式，`card` 为 nil 或模板未知时显示 `body`。
 
+### 推送通知
+
+```swift
+let client = try SupportClient(origin: origin, token: session.token, appId: "shop.app") // 省略 appId 时使用服务端默认应用
+try await client.registerDevice(installationId: installationId, platform: .apns, token: apnsToken)
+let preferences = try await client.notificationPreferences()
+try await client.setNotificationPreference(app: preferences.app, category: "promo.flash", enabled: false)
+```
+
+- `registerDevice(installationId:platform:token:)` 上报令牌、客户端的 `appId`（为 nil 时服务端使用 `default`；其他值须在服务端推送配置中存在），以及设备语言（BCP 47）和 IANA 时区。服务端会拒绝的值不会上报。应用每次启动都应重新注册。
+- `notificationPreferences(app:locale:)` 返回通知类别，包含本地化 `name`、`kind`、`enabled`、`locked` 和 `defaultEnabled`。`app` 默认为客户端的 `appId`，`locale` 默认为设备语言。
+- `setNotificationPreference(app:category:enabled:channel:)` 开关单个类别，`*` 表示全部营销类别。`channel` 为 `.push`，为 nil 时作用于全部渠道。锁定的类别返回 `SupportError.http(status: 409, ...)`。
+
 `IncomingCall` 可读取 PushKit 事件，使用服务端呼叫 ID 生成稳定的 CallKit UUID。`ringingCall` 查询服务端状态，校验会话、接听者及有效期。
 
 在 macOS 运行测试与 iOS Simulator 构建。

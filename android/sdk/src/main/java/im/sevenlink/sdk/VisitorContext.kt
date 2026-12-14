@@ -40,8 +40,8 @@ data class ClientContext(
         internal fun app(name: String?, version: String?, platform: String, locale: Locale, zone: ZoneId, item: ContextItem?) =
             ClientContext(
                 channel = ContextChannel.APP,
-                locale = locale.toLanguageTag().takeIf { it != "und" && it.length <= 35 && localePattern.matches(it) },
-                timeZone = zone.id.takeIf { it.length <= 64 && zonePattern.matches(it) && !it.equals("Local", true) },
+                locale = localeTag(locale, contextLocalePattern),
+                timeZone = zoneName(zone),
                 appName = clipText(name, 64), appVersion = clipText(version, 32), appPlatform = clipText(platform.trim(), 32),
                 item = item?.let {
                     ContextItem(it.type, clipText(it.id, 128), clipText(it.title, 200), webAddress(it.url), clipText(it.price, 32))
@@ -49,8 +49,6 @@ data class ClientContext(
                 },
             )
 
-        private val localePattern = Regex("^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
-        private val zonePattern = Regex("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$")
         private val controls = Regex("[\\u0000-\\u001f\\u007f-\\u009f]")
 
         private fun clipText(value: String?, max: Int): String? {
@@ -86,6 +84,19 @@ data class ClientContext(
                 .putOpt("url", it.url).putOpt("price", it.price)
         })
 }
+
+private val contextLocalePattern = Regex("^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
+/** Push devices accept at most four subtags after the language. */
+internal val deviceLocalePattern = Regex("^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$")
+private val zonePattern = Regex("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$")
+
+/** The locale as a BCP 47 tag, or null when it is undetermined or does not match [pattern]. */
+internal fun localeTag(locale: Locale, pattern: Regex): String? =
+    locale.toLanguageTag().takeIf { it != "und" && it.length <= 35 && pattern.matches(it) }
+
+/** The IANA name of [zone], or null for offsets such as GMT+08:00 that the server rejects. */
+internal fun zoneName(zone: ZoneId): String? =
+    zone.id.takeIf { it.length <= 64 && zonePattern.matches(it) && !it.equals("Local", true) }
 
 /** Approximate place of the requester's IP address. */
 data class VisitorLocation(val countryCode: String?, val region: String?, val city: String?)

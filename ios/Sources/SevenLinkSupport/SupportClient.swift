@@ -116,6 +116,56 @@ public struct CallCredentials: Decodable, Sendable {
     public let appId: String?
 }
 
+public enum NotificationKind: String, Decodable, Sendable { case transactional, marketing }
+
+/// A preference applies to every channel (`all`, the server default) or to push only.
+public enum NotificationChannel: String, Sendable {
+    case all = "*"
+    case push
+}
+
+/// One notification category and the signed-in person's choice. Changing a `locked` category fails with 409.
+public struct NotificationCategory: Decodable, Equatable, Sendable {
+    public let key: String
+    public let kind: NotificationKind
+    /// The localized name.
+    public let name: String
+    public let description: String?
+    public let enabled: Bool
+    public let locked: Bool
+    public let defaultEnabled: Bool
+
+    private enum CodingKeys: String, CodingKey { case key, kind, name, description, enabled, locked, defaultEnabled }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        key = try container.decode(String.self, forKey: .key)
+        // A kind added by a newer server reads as transactional.
+        kind = try NotificationKind(rawValue: container.decode(String.self, forKey: .kind)) ?? .transactional
+        name = try container.decode(String.self, forKey: .name)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        locked = try container.decode(Bool.self, forKey: .locked)
+        defaultEnabled = try container.decode(Bool.self, forKey: .defaultEnabled)
+    }
+}
+
+/// `marketing` tells whether marketing notifications are on as a whole.
+public struct NotificationPreferences: Decodable, Equatable, Sendable {
+    public let app: String
+    public let marketing: Bool
+    public let categories: [NotificationCategory]
+
+    private enum CodingKeys: String, CodingKey { case app, marketing, categories }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        app = try container.decode(String.self, forKey: .app)
+        marketing = try container.decode(Bool.self, forKey: .marketing)
+        categories = try container.decodeIfPresent([NotificationCategory].self, forKey: .categories) ?? []
+    }
+}
+
 public enum CallAction: String, Sendable { case accept, decline, end }
 public enum PushPlatform: String, Sendable { case apns, pushkit }
 
@@ -131,17 +181,19 @@ public enum SupportError: Error, Sendable {
 public struct SupportClient: Sendable {
     private let origin: URL
     private let token: String?
+    private let appId: String?
     private let transport: URLSession
 
-    public init(origin: URL, token: String? = nil) throws {
+    /// `appId` names the app in the server's push configuration; without it the server uses `default`.
+    public init(origin: URL, token: String? = nil, appId: String? = nil) throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 30
         let transport = URLSession(configuration: configuration, delegate: RejectRedirects(), delegateQueue: nil)
-        try self.init(origin: origin, token: token, transport: transport)
+        try self.init(origin: origin, token: token, appId: appId, transport: transport)
     }
 
-    init(origin: URL, token: String?, transport: URLSession) throws {
+    init(origin: URL, token: String?, appId: String? = nil, transport: URLSession) throws {
         guard let components = URLComponents(url: origin, resolvingAgainstBaseURL: false),
               let host = components.host?.lowercased(), !host.isEmpty,
               components.user == nil, components.password == nil,
@@ -151,11 +203,12 @@ public struct SupportClient: Sendable {
         else { throw SupportError.invalidOrigin }
         self.origin = origin
         self.token = token
+        self.appId = appId
         self.transport = transport
     }
 
     public func authenticated(_ session: SupportSession) throws -> SupportClient {
-        try SupportClient(origin: origin, token: session.token, transport: transport)
+        try SupportClient(origin: origin, token: session.token, appId: appId, transport: transport)
     }
 
     public func resumeRequester(token: String) async throws -> SupportSession {
@@ -164,7 +217,7 @@ public struct SupportClient: Sendable {
             let role: String
             let expiresAt: String
         }
-        let client = try SupportClient(origin: origin, token: token, transport: transport)
+        let client = try SupportClient(origin: origin, token: token, appId: appId, transport: transport)
         let identity: Identity = try await client.decode("GET", ["v1", "session"])
         guard identity.role == "guest" else {
             throw SupportError.http(status: 403, detail: "Customer session required")
@@ -253,12 +306,43 @@ public struct SupportClient: Sendable {
 
     public func logout() async throws { _ = try await request("POST", ["v1", "session", "logout"]) }
 
+    /// Registers a push token with the configured app ID and the device locale (BCP 47)
+    /// and IANA time zone. Values the server would reject are left out.
     public func registerDevice(installationId: String, platform: PushPlatform, token: String) async throws {
-        _ = try await request("PUT", ["v1", "devices", installationId, platform.rawValue], body: ["token": token])
+        try await registerDevice(installationId: installationId, platform: platform, token: token,
+                                 locale: Locale.current.identifier(.bcp47), timeZone: TimeZone.current.identifier)
+    }
+
+    func registerDevice(installationId: String, platform: PushPlatform, token: String,
+                        locale: String, timeZone: String) async throws {
+        var body: [String: any Sendable] = ["token": token]
+        body["app_id"] = appId
+        body["locale"] = localeTag(locale, pattern: deviceLocalePattern)
+        body["time_zone"] = zoneName(timeZone)
+        _ = try await request("PUT", ["v1", "devices", installationId, platform.rawValue], body: body)
     }
 
     public func unregisterDevice(installationId: String, platform: PushPlatform) async throws {
         _ = try await request("DELETE", ["v1", "devices", installationId, platform.rawValue])
+    }
+
+    /// Lists notification categories with the signed-in person's choices, named in `locale`
+    /// (default: the device locale). `app` defaults to the configured app ID.
+    public func notificationPreferences(app: String? = nil, locale: String? = nil) async throws -> NotificationPreferences {
+        var query: [URLQueryItem] = []
+        if let app = app ?? appId { query.append(URLQueryItem(name: "app", value: app)) }
+        if let locale = locale ?? localeTag(Locale.current.identifier(.bcp47), pattern: deviceLocalePattern) {
+            query.append(URLQueryItem(name: "locale", value: locale))
+        }
+        return try await decode("GET", ["v1", "notification-preferences"], query: query)
+    }
+
+    /// Switches one category, or every marketing category with `*`, for `channel` or, when nil, every channel.
+    public func setNotificationPreference(app: String, category: String, enabled: Bool,
+                                          channel: NotificationChannel? = nil) async throws {
+        var body: [String: any Sendable] = ["enabled": enabled]
+        body["channel"] = channel?.rawValue
+        _ = try await request("PUT", ["v1", "notification-preferences", app, category], body: body)
     }
 
     public func activeCalls() async throws -> [SupportCall] { try await decode("GET", ["v1", "calls"]) }

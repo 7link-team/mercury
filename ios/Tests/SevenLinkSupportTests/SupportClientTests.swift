@@ -159,10 +159,48 @@ final class SupportClientTests: XCTestCase {
         XCTAssertEqual(seen.attributes, ["member_level": "Gold"])
     }
 
-    private func client(token: String? = nil) throws -> SupportClient {
+    func testDeviceRegistrationAndNotificationPreferences() async throws {
+        let shop = try client(token: "push-token", appId: "shop.app")
+        try await shop.registerDevice(installationId: "install-1", platform: .apns, token: "apns-token",
+                                      locale: "ms-MY", timeZone: "Asia/Kuala_Lumpur")
+        // An undetermined locale, an offset zone and a tag with too many subtags fall back to the server defaults.
+        let plain = try client(token: "push-token")
+        try await plain.registerDevice(installationId: "install-2", platform: .pushkit, token: "voip-token",
+                                       locale: "und", timeZone: "GMT+08:00")
+        try await plain.registerDevice(installationId: "install-2", platform: .pushkit, token: "voip-token",
+                                       locale: "en-US-u-ca-gregory-nu-latn", timeZone: "Local")
+        let signedIn = try shop.authenticated(SupportSession(token: "push-token", actorId: "visitor", expiresAt: "2027-01-02T03:04:05Z"))
+        try await signedIn.registerDevice(installationId: "install-1", platform: .apns, token: "apns-token",
+                                          locale: "ms-MY", timeZone: "Asia/Kuala_Lumpur")
+
+        let preferences = try await shop.notificationPreferences(locale: "zh-CN")
+        XCTAssertEqual(preferences.app, "shop.app")
+        XCTAssertFalse(preferences.marketing)
+        XCTAssertEqual(preferences.categories.map(\.key), ["order.shipped", "promo"])
+        XCTAssertEqual(preferences.categories.first?.name, "订单发货")
+        XCTAssertEqual(preferences.categories.first?.locked, true)
+        XCTAssertNil(preferences.categories.first?.description)
+        XCTAssertEqual(preferences.categories.last?.kind, .marketing)
+        XCTAssertEqual(preferences.categories.last?.description, "Sales")
+        XCTAssertEqual(preferences.categories.last?.defaultEnabled, true)
+        let empty = try await plain.notificationPreferences(app: "default", locale: "en-US")
+        XCTAssertTrue(empty.marketing)
+        XCTAssertEqual(empty.categories, [])
+
+        try await plain.setNotificationPreference(app: "default", category: "*", enabled: false, channel: .push)
+        try await plain.setNotificationPreference(app: "shop.app", category: "promo", enabled: true)
+        do {
+            try await plain.setNotificationPreference(app: "default", category: "im.call", enabled: false)
+            XCTFail("Expected a locked category to be refused")
+        } catch SupportError.http(status: 409, detail: let detail) {
+            XCTAssertEqual(detail, "category is locked")
+        }
+    }
+
+    private func client(token: String? = nil, appId: String? = nil) throws -> SupportClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ContractFixture.self]
-        return try SupportClient(origin: URL(string: "https://example.test:8443")!, token: token,
+        return try SupportClient(origin: URL(string: "https://example.test:8443")!, token: token, appId: appId,
                                  transport: URLSession(configuration: config))
     }
 }
@@ -254,6 +292,33 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
              "app_name":"Shop","locale":"ms-MY","time_zone":"Asia/Kuala_Lumpur","item":{"type":"order","id":"A-1"},
              "requester":{"kind":"customer","name":"Aminah","attributes":{"member_level":"Gold"}},"created_at":"2027-01-02T03:04:05Z"}
             """#
+        case ("PUT", "/v1/devices/install-1/apns", "Bearer push-token")
+            where Self.fields(body) == ["token": "apns-token", "app_id": "shop.app", "locale": "ms-MY", "time_zone": "Asia/Kuala_Lumpur"]:
+            status = 200
+            json = #"{"completed":true}"#
+        case ("PUT", "/v1/devices/install-2/pushkit", "Bearer push-token") where Self.fields(body) == ["token": "voip-token"]:
+            status = 200
+            json = #"{"completed":true}"#
+        case ("GET", "/v1/notification-preferences", "Bearer push-token") where query == "app=shop.app&locale=zh-CN":
+            status = 200
+            json = #"""
+            {"app":"shop.app","marketing":false,"categories":[
+              {"key":"order.shipped","kind":"transactional","name":"订单发货","enabled":true,"locked":true,"default_enabled":true},
+              {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true}]}
+            """#
+        case ("GET", "/v1/notification-preferences", "Bearer push-token") where query == "app=default&locale=en-US":
+            status = 200
+            json = #"{"app":"default","marketing":true,"categories":null}"#
+        case ("PUT", _, "Bearer push-token") where rawPath == "/v1/notification-preferences/default/%2A"
+            && Self.switches(body, enabled: false, channel: "push"):
+            status = 200
+            json = #"{"completed":true}"#
+        case ("PUT", "/v1/notification-preferences/shop.app/promo", "Bearer push-token") where Self.switches(body, enabled: true, channel: nil):
+            status = 200
+            json = #"{"completed":true}"#
+        case ("PUT", "/v1/notification-preferences/default/im.call", "Bearer push-token"):
+            status = 409
+            json = #"{"detail":"category is locked"}"#
         default:
             status = 500
             json = #"{"detail":"Unexpected contract request"}"#
@@ -278,6 +343,16 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
             data.append(buffer, count: count)
         }
         return data
+    }
+
+    private static func fields(_ body: Data) -> [String: String]? {
+        (try? JSONSerialization.jsonObject(with: body)) as? [String: String]
+    }
+
+    private static func switches(_ body: Data, enabled: Bool, channel: String?) -> Bool {
+        guard let request = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return false }
+        return request["enabled"] as? Bool == enabled && request["channel"] as? String == channel
+            && request.count == (channel == nil ? 1 : 2)
     }
 
     private static func sendsCard(_ body: Data) -> Bool {

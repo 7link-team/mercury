@@ -24,6 +24,20 @@ public struct ContextItem: Decodable, Equatable, Sendable {
     }
 }
 
+/// Push devices accept at most four subtags after the language.
+let deviceLocalePattern = "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8}){0,4}$"
+
+/// The BCP 47 tag, or nil when it is undetermined or does not match `pattern`.
+func localeTag(_ locale: String, pattern: String) -> String? {
+    locale != "und" && locale.count <= 35 && locale.range(of: pattern, options: .regularExpression) != nil ? locale : nil
+}
+
+/// The IANA time zone name, or nil for values such as GMT+08:00 that the server rejects.
+func zoneName(_ timeZone: String) -> String? {
+    timeZone.count <= 64 && timeZone.lowercased() != "local"
+        && timeZone.range(of: "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$", options: .regularExpression) != nil ? timeZone : nil
+}
+
 /// Client-reported context for a new conversation. Agents see it as unverified.
 public struct ClientContext: Decodable, Equatable, Sendable {
     public var channel: ContextChannel?
@@ -83,12 +97,8 @@ public struct ClientContext: Decodable, Equatable, Sendable {
     static func app(name: String?, version: String?, platform: String, locale: String, timeZone: String,
                     item: ContextItem?) -> ClientContext {
         var context = ClientContext(channel: .app)
-        if locale != "und", locale.count <= 35, matches(locale, "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$") {
-            context.locale = locale
-        }
-        if timeZone.count <= 64, timeZone.lowercased() != "local", matches(timeZone, "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$") {
-            context.timeZone = timeZone
-        }
+        context.locale = localeTag(locale, pattern: "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$")
+        context.timeZone = zoneName(timeZone)
         context.appName = clipText(name, 64)
         context.appVersion = clipText(version, 32)
         context.appPlatform = clipText(platform, 32)
@@ -98,10 +108,6 @@ public struct ClientContext: Decodable, Equatable, Sendable {
             if clean != ContextItem() { context.item = clean }
         }
         return context
-    }
-
-    private static func matches(_ value: String, _ pattern: String) -> Bool {
-        value.range(of: pattern, options: .regularExpression) != nil
     }
 
     private static func clipText(_ value: String?, _ max: Int) -> String? {

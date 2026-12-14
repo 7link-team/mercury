@@ -43,6 +43,19 @@ history.forEach { if (it.card?.template == PRODUCT_CARD) showCard(it.card) else 
 - `sendCard(conversationId, card, requestKey)` posts to `/v1/conversations/{id}/cards`; reuse the key when retrying. The title is required (up to 120 characters); `price` is display text (up to 32), `image` and `url` must be absolute HTTPS, and `fields` holds up to 4 label/value pairs. Empty optional values are not sent.
 - Card messages have `kind == "card"` and `Message.card`; `body` holds the plain-text form, so show it when `card` is null or its template is unknown.
 
+### Push notifications
+
+~~~kotlin
+val client = SupportClient(origin, session.token, appId = "shop.app") // omit appId for the server's default app
+client.registerDevice(installationId, PushPlatform.FCM, fcmToken)
+val preferences = client.notificationPreferences()
+client.setNotificationPreference(preferences.app, "promo.flash", enabled = false)
+~~~
+
+- `registerDevice` sends the token with the client's `appId` (the server uses `default` when it is null; another ID must be in the server's push configuration) and the device locale (BCP 47) and IANA time zone. Values the server would reject are left out. Register again on every launch.
+- `notificationPreferences(app, locale)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, and `defaultEnabled`. `app` defaults to the client's `appId` and `locale` to the device locale.
+- `setNotificationPreference(app, category, enabled, channel)` switches one category, or every marketing category with `*`. `channel` is `NotificationChannel.PUSH` or, when null, every channel. A locked category fails with `ApiException` status 409.
+
 With Agora enabled, choose **Join audio** in an accepted call and grant microphone access. The demo supports muting and releases audio on hangup or backgrounding.
 
 ## Test and verify notifications
