@@ -738,7 +738,7 @@ const content: HelpContent = {
               blocks: [
                 { type: "p", text: ["主题是某个应用中一组有名称的人，例如想收到降价提醒的人。主题无需登记，键名规则与类别键相同。用 ", c("act"), " ", c("notify.topic"), " 调用 ", c("POST /v1/platform/notification-topics"), " 添加或移除人员：", c("topic"), " 为 ", c("{app, topic, add, remove}"), "，", c("add"), " 和 ", c("remove"), " 各最多 100 人，写法为 ", c("{sub}"), "、", c("{sub, org}"), " 或 ", c("{sub, staff: true}"), "。已在或已不在主题中的人保持不变。响应给出 ", c("added"), " 和 ", c("removed"), " 的数量，并列出 IM 从未见过的 ", c("unknown"), " 人员；他们不会被加入。"] },
                 { type: "code", sample: s.notifyTopics },
-                { type: "p", text: ["只有你的后端可以加人。用户用自己的会话令牌列出自己的主题，也可以退出其中一个：", c("GET /v1/notification-topics"), " 按键名顺序返回某个 ", c("app"), "（默认 ", c("default"), "）的 ", c("topics"), " ", c("[{topic, subscribed_at}]"), "，", c("DELETE /v1/notification-topics/{app}/{topic}"), " 退出一个主题（不在其中时返回 404）。Web 和 Android SDK 中对应的方法为 ", c("notificationTopics"), " 和 ", c("leaveNotificationTopic"), "。每次变更都以实体 ", c("topic"), " 记入审计。"] },
+                { type: "p", text: ["只有你的后端可以加人。用户用自己的会话令牌列出自己的主题，也可以退出其中一个：", c("GET /v1/notification-topics"), " 按键名顺序返回某个 ", c("app"), "（默认 ", c("default"), "）的 ", c("topics"), " ", c("[{topic, subscribed_at}]"), "，", c("DELETE /v1/notification-topics/{app}/{topic}"), " 退出一个主题（不在其中时返回 404）。Web、Android 和 iOS SDK 中对应的方法为 ", c("notificationTopics"), " 和 ", c("leaveNotificationTopic"), "。每次变更都以实体 ", c("topic"), " 记入审计。"] },
                 { type: "code", sample: s.notificationTopics },
               ],
             },
@@ -1143,7 +1143,7 @@ const content: HelpContent = {
               id: "console-notifications",
               title: "通知记录与审计",
               blocks: [
-                { type: "p", text: "每条通知、每次发往设备、地址或收件箱的投递和每次服务商尝试都有记录；对设备、类别、偏好、通知、联系方式、模板和屏蔽名单的每次变更都记入审计，包含变更前后的值、来源和操作人。设备令牌只显示最后四个字符，手机号只显示最后四位，邮箱只显示域名。控制台暂时没有对应页面，请用管理员会话通过控制台接口查看。" },
+                { type: "p", text: "每条通知、每次发往设备、地址或收件箱的投递和每次服务商尝试都有记录；对设备、类别、偏好、通知、联系方式、模板、屏蔽名单、主题和策略的每次变更都记入审计，包含变更前后的值、来源和操作人。设备令牌只显示最后四个字符，手机号只显示最后四位，邮箱只显示域名。控制台的“通知记录”页面展示这些内容（业务通知、投递记录、审计、用量和策略）；也可用管理员会话通过控制台 API 读取。" },
                 { type: "table", head: ["接口", "内容"], rows: [
                   [[c("GET /v1/console/notifications"), "、", c("/{id}")], ["你的后端发送的通知及各状态数量；单条通知显示内容和每个人的投递。筛选：", c("from"), "、", c("to"), "、", c("category")]],
                   [[c("GET /v1/console/notification-deliveries"), "、", c("/{id}")], ["所有来源（", c("im_message"), "、", c("im_call"), "、", c("business"), "）的投递；单次投递显示每次服务商尝试。筛选：", c("state"), "、", c("channel"), "、", c("source"), "、时间"]],

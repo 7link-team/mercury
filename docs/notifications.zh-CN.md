@@ -130,8 +130,8 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 
 | 表 | 用途 | 关键列 |
 |---|---|---|
-| `notify_topic_members` | 主题订阅 | 主键 `(tenant_id, app_id, topic, actor_id)`；`created_at`、`created_by` |
-| `notify_policies` | 发送策略；租户 0 为平台默认值 | 主键 `tenant_id`；`quiet_start`、`quiet_end`（本地午夜之后的分钟数，CHECK 要求两者同时有或同时没有，且不相等）、`time_zone`、`marketing_daily`（按渠道的 JSON）、`sms_daily`、`sends_per_minute`；`updated_at`、`updated_by` |
+| `notify_topic_members` | 主题订阅 | 主键 `(tenant_id, app_id, topic, actor_id)`；`subscribed_at`、`subscribed_by` |
+| `notify_policies` | 发送策略；租户 0 为平台默认值 | 主键 `tenant_id`；`quiet_start`、`quiet_end`（本地午夜之后的分钟数，CHECK 要求两者同时有或同时没有、且都小于 1440；接口另外拒绝两者相等）、`time_zone`、`marketing_daily`（按渠道的 JSON）、`sms_daily`、`sends_per_minute`；`updated_at`、`updated_by` |
 
 ### 从现有表迁移
 
@@ -175,7 +175,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | 通知及其内容和接收人 | `notify_notifications` | `notify.record_days`，默认 30 |
 | 每次投递及其最终状态 | `notify_deliveries` | 业务通知：`notify.record_days`；IM 消息和来电：`notify.im_record_days`，默认 7 |
 | 每次服务商尝试 | `notify_delivery_attempts` | 随所属投递 |
-| 对设备、类别、偏好、通知以及以后的联系方式、策略和主题的每次变更 | `notify_audit_events` | `notify.audit_days`，默认 180 |
+| 对设备、类别、偏好、通知、联系方式、模板、屏蔽名单、主题和策略的每次变更 | `notify_audit_events` | `notify.audit_days`，默认 180 |
 
 审计事件记录变更前后的值（令牌和地址已脱敏）、来源、操作人，以及断言摘要或客户端 IP。它们与变更写在同一个事务里。
 
@@ -225,7 +225,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 - **范围。**运营方设置平台默认值（租户 0）；组织设置自己的策略。组织留空的每个字段继承默认值；默认值为空表示不限制。控制台显示组织自己的策略和实际生效的策略。
 - **免打扰时段**只作用于营销类别。落在其中的投递等到时段在该用户的时区结束（时区取自设备，否则取策略的 `time_zone`，否则为 UTC），不消耗尝试次数；如果时段持续到投递过期之后，则以 `quiet_hours` 记为 `skipped`。事务类类别不受影响。
 - **`marketing_daily`** 按人、渠道和 UTC 日限制营销通知数量；推送到多台设备只算一次。超出上限：`skipped`，原因 `capped`。
-- **`sms_daily`** 按组织和 UTC 日限制短信数量：`skipped`，原因 `tenant_cap`。
+- **`sms_daily`** 按组织和 UTC 日限制短信数量，适用于所有类别：`skipped`，原因 `tenant_cap`。
 - **`sends_per_minute`** 限制每个组织的平台发送次数；超出时发送返回 429 和 `Retry-After: 60`，不保存任何内容。
 - 每次策略和主题变更都会记入审计（实体 `policy`、`topic`）。
 

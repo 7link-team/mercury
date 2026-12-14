@@ -287,7 +287,7 @@ CREATE TABLE `notify_topic_members` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- Sending policy of an organization; tenant 0 is the default for all. A NULL
--- column inherits the default. Quiet hours and daily caps apply to marketing.
+-- column inherits the default. Quiet hours and the per-person caps apply to marketing; sms_daily counts every SMS.
 CREATE TABLE `notify_policies` (
   `tenant_id` bigint NOT NULL,
   `quiet_start` smallint unsigned DEFAULT NULL,

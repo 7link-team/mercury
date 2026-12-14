@@ -130,8 +130,8 @@ Also in `00005_notifications.sql`, which had not been released when P2 was added
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `notify_topic_members` | Topic subscriptions | Primary key `(tenant_id, app_id, topic, actor_id)`; `created_at`, `created_by` |
-| `notify_policies` | Sending policy; tenant 0 is the platform default | Primary key `tenant_id`; `quiet_start`, `quiet_end` (minutes after local midnight, CHECK both or neither and not equal), `time_zone`, `marketing_daily` (JSON per channel), `sms_daily`, `sends_per_minute`; `updated_at`, `updated_by` |
+| `notify_topic_members` | Topic subscriptions | Primary key `(tenant_id, app_id, topic, actor_id)`; `subscribed_at`, `subscribed_by` |
+| `notify_policies` | Sending policy; tenant 0 is the platform default | Primary key `tenant_id`; `quiet_start`, `quiet_end` (minutes after local midnight, CHECK both or neither, each below 1440; the API also refuses equal values), `time_zone`, `marketing_daily` (JSON per channel), `sms_daily`, `sends_per_minute`; `updated_at`, `updated_by` |
 
 ### Migration from the current tables
 
@@ -175,7 +175,7 @@ Migration `00005_notifications.sql`:
 | Notification, content and targets | `notify_notifications` | `notify.record_days`, default 30 |
 | Each delivery with its final state | `notify_deliveries` | Business: `notify.record_days`; IM messages and calls: `notify.im_record_days`, default 7 |
 | Each provider attempt | `notify_delivery_attempts` | With its delivery |
-| Every change to devices, categories, preferences, notifications and later contacts, policies and topics | `notify_audit_events` | `notify.audit_days`, default 180 |
+| Every change to devices, categories, preferences, notifications, contacts, templates, suppressions, topics and policies | `notify_audit_events` | `notify.audit_days`, default 180 |
 
 Audit events record before and after values with tokens and addresses masked, the source, the actor, and the assertion digest or client IP. They are written in the same transaction as the change.
 
@@ -225,7 +225,7 @@ Audit events record before and after values with tokens and addresses masked, th
 - **Scope.** The operator sets the platform default (tenant 0); an organization sets its own. Each field the organization leaves empty inherits the default; an empty default means no limit. The console shows the organization's own policy and the effective one.
 - **Quiet hours** apply to marketing categories. A delivery inside them waits until they end in the person's time zone (from the device, else the policy's `time_zone`, else UTC) without using an attempt, and is `skipped` with `quiet_hours` if they last past its expiry. Transactional categories ignore them.
 - **`marketing_daily`** caps marketing notifications per person, channel and UTC day; a push to several devices counts once. Over the cap: `skipped`, reason `capped`.
-- **`sms_daily`** caps SMS per organization per UTC day: `skipped`, reason `tenant_cap`.
+- **`sms_daily`** caps SMS per organization per UTC day, in every category: `skipped`, reason `tenant_cap`.
 - **`sends_per_minute`** limits platform sends per organization; over it the send answers 429 with `Retry-After: 60` and nothing is stored.
 - Every policy and topic change is audited (`policy`, `topic` entities).
 

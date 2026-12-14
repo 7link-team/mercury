@@ -15,7 +15,8 @@ var ErrRateLimited = errors.New("too many notifications this minute")
 
 // Policy is an organization's sending policy; tenant 0 holds the default.
 // Nil fields inherit the default; the default's nil fields mean no limit.
-// Quiet hours and the daily caps apply to marketing categories only.
+// Quiet hours and the per-person caps apply to marketing categories only;
+// sms_daily counts every SMS of the organization.
 type Policy struct {
 	Tenant         guid.ID        `json:"-"`
 	QuietStart     *int           `json:"quiet_start,omitempty" doc:"Start of quiet hours, minutes after local midnight (0–1439)"`
