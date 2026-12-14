@@ -23,7 +23,9 @@ export type Block =
   | { type: "code"; sample: Sample; caption?: string }
   | { type: "flow"; label: string; steps: { title: string; detail?: string }[] }
   /** Mermaid source, rendered lazily; the source stays readable if rendering fails. */
-  | { type: "diagram"; source: string; caption: string };
+  | { type: "diagram"; source: string; caption: string }
+  /** The release of this build (release.ts): version, server image and downloads. */
+  | { type: "release" };
 
 export interface Section { id: string; title: string; blocks: Block[] }
 /** One article: a page of its own in the help center menu. */
@@ -54,6 +56,20 @@ export interface HelpUI {
   onThisPage: string;
   previous: string;
   next: string;
+  /** Accessible name of the header version link; {version} is the tag. */
+  releaseLabel: string;
+  /** {version} and {date} (UTC) of the published release. */
+  releasePublished: string;
+  /** A release whose files are not listed in this build; {version} is the tag. */
+  releaseFilesElsewhere: string;
+  /** A development build; {version} is `git describe` or "dev". */
+  releaseDevelopment: string;
+  releaseNotes: string;
+  releaseAll: string;
+  releaseImage: string;
+  releaseFile: string;
+  releaseSize: string;
+  releaseChecksums: string;
 }
 
 export interface HelpContent { locale: HelpLocale; ui: HelpUI; groups: Group[] }

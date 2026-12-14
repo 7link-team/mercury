@@ -23,18 +23,28 @@ const content: HelpContent = {
     onThisPage: "本页内容",
     previous: "上一篇",
     next: "下一篇",
+    releaseLabel: "版本 {version}：发布说明",
+    releasePublished: "版本 {version}，发布于 {date}（UTC）。",
+    releaseFilesElsewhere: "版本 {version}。下载文件见发布页面。",
+    releaseDevelopment: "这是开发构建（{version}）。已发布的版本及其下载文件见全部版本。",
+    releaseNotes: "发布说明",
+    releaseAll: "全部版本",
+    releaseImage: "服务端镜像",
+    releaseFile: "文件",
+    releaseSize: "大小",
+    releaseChecksums: "请用同一版本的 SHA256SUMS 校验每个下载文件。",
   },
   groups: [
     {
-      id: "overview",
-      title: "概览",
+      id: "get-started",
+      title: "入门",
       articles: [
         {
           id: "introduction",
           title: "简介",
           intro: [
             { type: "p", text: "7link 客服（Mercury）是面向电商平台和 SaaS 应用的多租户客服服务。它提供带坐席队列的在线聊天、带 SLA 跟踪的工单、知识库、邮件会话、移动端通知以及可选的语音通话。Go 服务以多个副本运行，后端依赖 MySQL 和 Redis。" },
-            { type: "p", text: "本帮助中心分为四部分：本概览、运行 IM 服务端、接入你的业务后端，以及各客户端。" },
+            { type: "p", text: "菜单按使用顺序排列：入门、部署、业务后端接入、客户端 SDK 与应用、日常使用、运维与安全，最后是配置项和断言的参考。" },
           ],
           sections: [
             {
@@ -149,13 +159,18 @@ const content: HelpContent = {
       ],
     },
     {
-      id: "server",
-      title: "IM 服务端",
+      id: "deployment",
+      title: "部署",
       articles: [
         {
           id: "server-start",
           title: "启动服务端",
           sections: [
+            {
+              id: "release-downloads",
+              title: "当前版本与下载",
+              blocks: [{ type: "release" }],
+            },
             {
               id: "start-images",
               title: "预构建镜像",
@@ -195,64 +210,6 @@ const content: HelpContent = {
                   [c("/livez"), "：进程正在运行。"],
                   [c("/readyz"), "：MySQL 可以响应，否则返回 503。负载均衡器应使用这个接口。"],
                   [c("/docs"), "：API 参考（可用 ", c("IM_API_DOCS=off"), " 关闭）。"],
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "server-config",
-          title: "配置",
-          intro: [
-            { type: "p", text: ["配置通过环境变量完成。只有数据库是必填的，其余都有默认值。标记为 ", b("运行时"), " 的设置也可以在控制台中修改而无需重启；控制台中的值优先于环境变量。"] },
-          ],
-          sections: [
-            {
-              id: "config-required",
-              title: "数据库",
-              blocks: [
-                { type: "table", head: ["变量", "默认值", "含义"], rows: [
-                  [[c("IM_MYSQL_DSN")], "必填", ["MySQL 8.4 连接，例如 ", c("im:password@tcp(db.example:3306)/im")]],
-                  [[c("IM_MYSQL_TLS")], [c("verify")], ["连接其他主机上的数据库时使用 TLS 并校验其证书。", c("off"), " 允许明文连接，仅可在受信任的内网中使用。"]],
-                  [[c("IM_MYSQL_TLS_CA_FILE")], "系统根证书", "私有 CA 的 PEM 文件，例如 RDS 证书颁发机构"],
-                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "用于修改数据表的账号。设置后，IM_MYSQL_DSN 中的账号无需结构变更权限"],
-                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " 时只通过 ", c("7link-im migrate"), " 执行迁移"]],
-                ] },
-              ],
-            },
-            {
-              id: "config-recommended",
-              title: "推荐配置",
-              blocks: [
-                { type: "table", head: ["变量", "默认值", "含义"], rows: [
-                  [[c("IM_REDIS_URL"), "、", c("IM_REDIS_PREFIX")], "无", ["跨副本的实时更新、在线状态和排队放弃判定（", c("redis://"), "、", c("rediss://"), "、", c("redis+cluster://"), "）"]],
-                  [[c("IM_PLATFORM_JWKS_URL")], "无", "你的平台公钥的 HTTPS 地址；设置后开启平台接入"],
-                  [[c("IM_S3_ENDPOINT"), "、", c("IM_S3_BUCKET"), "、", c("IM_S3_ACCESS_KEY"), "、", c("IM_S3_SECRET_KEY")], "无", ["附件和消息归档（", c("IM_S3_REGION"), "、", c("IM_S3_SESSION_TOKEN"), " 为可选）"]],
-                  [[c("IM_TRUSTED_PROXY_CIDRS")], "无", ["允许发送 ", c("X-Forwarded-For"), " 的代理。请列出所有网关和负载均衡器，否则所有客户端会共用同一个限流额度"]],
-                  [[c("IM_SETTINGS_KEY")], "无", "base64 编码的 32 字节；用于加密密钥类运行时设置"],
-                ] },
-              ],
-            },
-            {
-              id: "config-optional",
-              title: "可选配置",
-              blocks: [
-                { type: "table", head: ["变量", "默认值", "含义"], rows: [
-                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "监听地址"],
-                  [[c("IM_OPERATOR_TENANT")], "初始化或平台组织", "其管理员为运营人员的组织"],
-                  [[c("IM_PLATFORM_CATALOG_URL")], "无", ["平台商品目录接口的基础地址；开启后坐席可以搜索商品并发送目录卡片。需要 ", c("IM_SETTINGS_KEY"), "；见", a("商品目录", "#product-catalog")]],
-                  [[c("IM_AGORA_APP_ID"), "、", c("IM_AGORA_APP_CERTIFICATE")], "无", "为所有组织启用语音通话"],
-                  [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、移动推送和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
-                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "已关闭会话移入归档前的天数，运行时"],
-                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "已关闭会话被删除前的月数；0 表示保留，运行时"],
-                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "访客 IP 地址被清除前的天数；0 表示保留，运行时"],
-                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " 时不记录访客 IP 地址，运行时"]],
-                  [[c("IM_GEOIP_DIR"), "、", c("IM_GEOIP_SOURCES"), "、", c("IM_GEOIP_DB")], "无", "访客的大致位置，运行时"],
-                  [[c("IM_QUEUE_ABANDON_MINUTES"), "、", c("IM_QUEUE_MESSAGE_MINUTES"), "、", c("IM_QUEUE_BOT")], "10、15、on", "队列默认值，运行时"],
-                  [[c("IM_QUEUE_WELCOME_ZH_CN"), "、", c("IM_QUEUE_WELCOME_EN_US"), "、", c("IM_QUEUE_WELCOME_MS_MY"), "、", c("IM_QUEUE_OFFLINE_*")], "空", "按语言的系统自动回复，留空使用内置文案，运行时"],
-                  [[c("IM_REALTIME_*")], "见控制台", "按用户和地址的 WebSocket 限制，运行时"],
-                  [[c("IM_METRICS_ADDR")], "关闭", "内网地址上的 Prometheus 监听"],
-                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " 和 ", c("/openapi.json")]],
                 ] },
               ],
             },
@@ -300,115 +257,6 @@ const content: HelpContent = {
             },
           ],
         },
-        {
-          id: "server-security",
-          title: "安全与数据保留",
-          sections: [
-            {
-              id: "security-limits",
-              title: "限流与配额",
-              blocks: [
-                { type: "table", head: ["项目", "每分钟上限"], rows: [
-                  ["每个地址的访客会话", "30"],
-                  ["员工登录：每个地址 / 同一地址的每个账号 / 每个账号合计", "12 / 10 / 100"],
-                  ["匿名访客：每个会话的读 / 写", "240 / 120"],
-                  ["匿名访客：每个会话 / 每个地址的新建会话", "10 / 30"],
-                  ["匿名访客：每个会话的附件", "10"],
-                  ["每个地址、每个副本的 WebSocket 握手", "60（运行时）"],
-                ] },
-                { type: "p", text: "IPv6 地址按其 /64 网段计数。任何 API 请求在达到上限时都可能收到 HTTP 429 Too Many Requests：请等待 Retry-After 响应头给出的秒数后再重试。" },
-              ],
-            },
-            {
-              id: "security-guests",
-              title: "匿名访客",
-              blocks: [
-                { type: "p", text: "接入平台后，用户通过平台登录后进入，因此所有组织默认关闭匿名聊天，直到组织管理员在控制台（队列设置）中开启“匿名访客”。关闭匿名聊天的组织会像不存在的组织一样响应。未接入平台时，匿名聊天始终开放。" },
-              ],
-            },
-            {
-              id: "security-retention",
-              title: "个人数据保留",
-              blocks: [
-                { type: "table", head: ["数据", "保留时长", "设置"], rows: [
-                  ["已关闭的会话及其消息和附件", "24 个月", [c("archive.retention_months")]],
-                  ["访客 IP 地址", "90 天", [c("archive.client_ip_days")]],
-                  ["限流计数器", "几分钟", "—"],
-                ] },
-                { type: "p", text: "保留任务每十分钟在一个副本上运行，未配置对象存储时也会运行。工单未解决的会话永远不会被删除。修改保留期前，请先确认符合你的数据保护义务（PDPA）。" },
-              ],
-            },
-            {
-              id: "security-tokens",
-              title: "会话与链接",
-              blocks: [
-                { type: "list", items: [
-                  "会话令牌是随机生成的，只以哈希形式存储，也从不放在链接中。页面通过一次性交接码打开，该码只能使用一次，且须在一分钟内使用。",
-                  "退出登录或吊销会在所有副本上结束此人的会话和实时连接。",
-                  "停用一个组织会结束其下的全部内容。",
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "monitoring",
-          title: "监控",
-          sections: [
-            {
-              id: "monitoring-setup",
-              title: "指标端点",
-              blocks: [
-                { type: "p", text: ["设置 ", c("IM_METRICS_ADDR"), " 后，会在独立的内部监听地址上通过 ", c("/metrics"), " 提供 Prometheus 指标。公网网关不会代理它；请直接抓取每个副本。"] },
-                { type: "p", text: [c("deploy/monitoring"), " 中包含 ", c("prometheus.yml"), "（抓取配置）、", c("alerts.yml"), "（附带 promtool 测试的告警规则）和 ", c("dashboard.json"), "（Grafana 看板）。"] },
-                { type: "code", sample: s.prometheus },
-              ],
-            },
-            {
-              id: "monitoring-metrics",
-              title: "指标",
-              blocks: [
-                { type: "table", head: ["指标", "类型", "标签", "含义"], rows: [
-                  [[c("http_server_requests_total")], "counter", "method, route, status", "按路由模式统计的 HTTP 请求数"],
-                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP 请求耗时"],
-                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "按操作统计的 API 请求耗时"],
-                  [[c("im_dependency_up")], "gauge", "dependency", "最近一次依赖探测是否成功"],
-                  [[c("im_realtime_outbox_pending")], "gauge", "—", "共享 outbox 的积压量（取各副本最大值）"],
-                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "outbox 中最早条目的存在时长"],
-                  [[c("im_websocket_connections")], "gauge", "—", "该副本上已认证的实时连接数"],
-                  [[c("im_websocket_limited_total")], "counter", "—", "因限制被拒绝的握手、连接和命令数"],
-                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["每个组织的连接数，仅在开启 ", c("metrics.tenant_labels"), " 时提供"]],
-                ] },
-                { type: "p", text: "5xx 错误率：" },
-                { type: "code", sample: s.errorRatio },
-              ],
-            },
-          ],
-        },
-        {
-          id: "troubleshooting",
-          title: "故障排查",
-          sections: [
-            {
-              id: "troubleshooting-common",
-              title: "常见问题",
-              blocks: [
-                { type: "table", head: ["现象", "原因与解决方法"], rows: [
-                  ["启动时因证书错误而退出", ["数据库位于其他主机，且无法校验其证书。请把 ", c("IM_MYSQL_TLS_CA_FILE"), " 设为对应的 CA，或在受信任的内网中设置 ", c("IM_MYSQL_TLS=off"), "。"]],
-                  ["启动时 “migrate database” 失败", ["该账号没有改表权限。请把 ", c("IM_MIGRATE_DSN"), " 设为有权限的账号。"]],
-                  [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
-                  ["“链接已过期或已被使用”", "一次性交接码已超过一分钟，或之前已被打开过。请从平台重新打开客服。"],
-                  ["访客访问某个组织时提示“未找到”", "接入平台后，组织管理员开启“匿名访客”之前，匿名聊天处于关闭状态。"],
-                  ["429 Too Many Requests", ["触发了限流，请在 Retry-After 响应头给出的秒数后重试。如果所有客户端同时被限流，说明代理地址不在 ", c("IM_TRUSTED_PROXY_CIDRS"), " 中。"]],
-                  ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。"]],
-                  [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],
-                  ["刚启动后趋势图为空", "每分钟采样一次；一两分钟后才会出现第一个数据点。"],
-                  ["点击“联系平台客服”没有反应", "浏览器拦截了新窗口。请允许客服站点弹出窗口。"],
-                ] },
-              ],
-            },
-          ],
-        },
       ],
     },
     {
@@ -451,60 +299,6 @@ const content: HelpContent = {
               title: "运营方组织",
               blocks: [
                 { type: "p", text: ["断言中第一个以 ", c("type"), " ", c("platform"), " 声明的顶级组织成为运营方组织；其管理员可以在控制台中看到所有组织。只有一个组织拥有该角色。如需显式指定，请把 ", c("IM_OPERATOR_TENANT"), " 设为该组织的 ID。"] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "assertion-reference",
-          title: "断言参考",
-          intro: [
-            { type: "p", text: ["每个断言都是用 RS256、ES256 或 EdDSA 签名的 JWT，并带有指明密钥的 ", c("kid"), " 头。通用声明：", c("aud"), " 为 ", c("7link-im"), "、", c("iat"), "、不晚于签发后 5 分钟的 ", c("exp"), "、8 到 128 个字符且唯一的 ", c("jti"), "（只被接受一次），以及 ", c("act"), "。"] },
-          ],
-          sections: [
-            {
-              id: "assertion-tenant",
-              title: "组织",
-              blocks: [
-                { type: "p", text: [c("tenant"), " 写明组织及其直到根节点的上级：", c("{id, name, type, parent}"), "。ID 最多 63 个小写字母、数字和连字符；", c("type"), " 是你自己的类型标签，例如 merchant、agency 或 platform。"] },
-              ],
-            },
-            {
-              id: "assertion-acts",
-              title: "各 act 的声明",
-              blocks: [
-                { type: "table", head: ["act", "声明", "效果"], rows: [
-                  [[c("requester")], [c("sub"), "（你的用户 ID）、", c("kind"), "（customer、resident 等）、", c("name"), "、", c("org"), "（商家成员所代表的店铺）、", c("queue"), "（名称）、", c("attributes"), "（最多 12 条已验证信息）"], "请求方会话，1 小时"],
-                  [[c("staff")], [c("sub"), "、", c("name"), "、", c("role"), "（agent 或 admin）、", c("position"), "（职位标签）、", c("queues"), "（名称）"], "员工会话，8 小时；账号、队列和成员关系随之生成"],
-                  [[c("revoke")], [c("target"), "（requester 或 staff）、", c("sub"), "、", c("org")], "结束会话和连接"],
-                  [[c("tenant")], [c("disabled"), "（true 或 false）"], "关闭或重新开放该组织及其下的全部组织"],
-                ] },
-                { type: "p", text: "被 IM 管理员停用的员工，即使你的平台再次为其登录，也保持停用；被你的平台撤销的员工，会在下一次员工断言时重新启用。" },
-              ],
-            },
-            {
-              id: "spring-errors",
-              title: "错误与重试",
-              blocks: [
-                { type: "table", head: ["状态码", "含义", "处理"], rows: [
-                  ["400", "声明无效：ID、标签或名称超出范围，队列太多，或上级链成环", "修正声明，不要重试"],
-                  ["401", "签名错误、未知密钥、受众错误、已过期，或 jti 已用过", "检查时钟和密钥 ID，重新签发断言"],
-                  ["403", "该组织或其上级已停用，或该员工已被 IM 管理员停用", "恢复之前不要重试"],
-                  ["503", "IM 取不到你的 JWKS，且没有缓存的公钥", "退避重试，检查 JWKS 地址是否可达"],
-                ] },
-                { type: "p", text: "同一个人重复开会话是安全的：身份和历史记录保持不变。" },
-              ],
-            },
-            {
-              id: "spring-rotation",
-              title: "密钥轮换",
-              blocks: [
-                { type: "steps", items: [
-                  ["生成新密钥和新的 ", c("kid"), "，在 JWKS 中同时发布新旧两把公钥。"],
-                  ["改用新密钥签名。IM 遇到未知 ", c("kid"), " 会重新获取 JWKS。"],
-                  "5 分钟后旧密钥签的断言都已失效，从 JWKS 中删除旧公钥。",
-                ] },
-                { type: "p", text: "JWKS 地址无法访问时，IM 最多继续使用缓存的公钥一小时。" },
               ],
             },
           ],
@@ -793,7 +587,7 @@ const content: HelpContent = {
     },
     {
       id: "clients",
-      title: "客户端",
+      title: "客户端 SDK 与应用",
       articles: [
         {
           id: "web-sdk",
@@ -904,6 +698,12 @@ const content: HelpContent = {
             },
           ],
         },
+      ],
+    },
+    {
+      id: "daily-use",
+      title: "日常使用",
+      articles: [
         {
           id: "visitor",
           title: "访客客服页面",
@@ -1086,6 +886,239 @@ const content: HelpContent = {
                   [[c("archive.client_ip_days")], "90", "会话开始多少天后清除访客 IP 地址，其余访客信息保留；0 表示保留（0–3650）"],
                 ] },
                 { type: "note", tone: "warning", text: "超过保留期的删除无法撤销。" },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "maintenance",
+      title: "运维与安全",
+      articles: [
+        {
+          id: "monitoring",
+          title: "监控",
+          sections: [
+            {
+              id: "monitoring-setup",
+              title: "指标端点",
+              blocks: [
+                { type: "p", text: ["设置 ", c("IM_METRICS_ADDR"), " 后，会在独立的内部监听地址上通过 ", c("/metrics"), " 提供 Prometheus 指标。公网网关不会代理它；请直接抓取每个副本。"] },
+                { type: "p", text: [c("deploy/monitoring"), " 中包含 ", c("prometheus.yml"), "（抓取配置）、", c("alerts.yml"), "（附带 promtool 测试的告警规则）和 ", c("dashboard.json"), "（Grafana 看板）。"] },
+                { type: "code", sample: s.prometheus },
+              ],
+            },
+            {
+              id: "monitoring-metrics",
+              title: "指标",
+              blocks: [
+                { type: "table", head: ["指标", "类型", "标签", "含义"], rows: [
+                  [[c("http_server_requests_total")], "counter", "method, route, status", "按路由模式统计的 HTTP 请求数"],
+                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP 请求耗时"],
+                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "按操作统计的 API 请求耗时"],
+                  [[c("im_dependency_up")], "gauge", "dependency", "最近一次依赖探测是否成功"],
+                  [[c("im_realtime_outbox_pending")], "gauge", "—", "共享 outbox 的积压量（取各副本最大值）"],
+                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "outbox 中最早条目的存在时长"],
+                  [[c("im_websocket_connections")], "gauge", "—", "该副本上已认证的实时连接数"],
+                  [[c("im_websocket_limited_total")], "counter", "—", "因限制被拒绝的握手、连接和命令数"],
+                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["每个组织的连接数，仅在开启 ", c("metrics.tenant_labels"), " 时提供"]],
+                ] },
+                { type: "p", text: "5xx 错误率：" },
+                { type: "code", sample: s.errorRatio },
+              ],
+            },
+          ],
+        },
+        {
+          id: "server-security",
+          title: "安全与数据保留",
+          sections: [
+            {
+              id: "security-limits",
+              title: "限流与配额",
+              blocks: [
+                { type: "table", head: ["项目", "每分钟上限"], rows: [
+                  ["每个地址的访客会话", "30"],
+                  ["员工登录：每个地址 / 同一地址的每个账号 / 每个账号合计", "12 / 10 / 100"],
+                  ["匿名访客：每个会话的读 / 写", "240 / 120"],
+                  ["匿名访客：每个会话 / 每个地址的新建会话", "10 / 30"],
+                  ["匿名访客：每个会话的附件", "10"],
+                  ["每个地址、每个副本的 WebSocket 握手", "60（运行时）"],
+                ] },
+                { type: "p", text: "IPv6 地址按其 /64 网段计数。任何 API 请求在达到上限时都可能收到 HTTP 429 Too Many Requests：请等待 Retry-After 响应头给出的秒数后再重试。" },
+              ],
+            },
+            {
+              id: "security-guests",
+              title: "匿名访客",
+              blocks: [
+                { type: "p", text: "接入平台后，用户通过平台登录后进入，因此所有组织默认关闭匿名聊天，直到组织管理员在控制台（队列设置）中开启“匿名访客”。关闭匿名聊天的组织会像不存在的组织一样响应。未接入平台时，匿名聊天始终开放。" },
+              ],
+            },
+            {
+              id: "security-retention",
+              title: "个人数据保留",
+              blocks: [
+                { type: "table", head: ["数据", "保留时长", "设置"], rows: [
+                  ["已关闭的会话及其消息和附件", "24 个月", [c("archive.retention_months")]],
+                  ["访客 IP 地址", "90 天", [c("archive.client_ip_days")]],
+                  ["限流计数器", "几分钟", "—"],
+                ] },
+                { type: "p", text: "保留任务每十分钟在一个副本上运行，未配置对象存储时也会运行。工单未解决的会话永远不会被删除。修改保留期前，请先确认符合你的数据保护义务（PDPA）。" },
+              ],
+            },
+            {
+              id: "security-tokens",
+              title: "会话与链接",
+              blocks: [
+                { type: "list", items: [
+                  "会话令牌是随机生成的，只以哈希形式存储，也从不放在链接中。页面通过一次性交接码打开，该码只能使用一次，且须在一分钟内使用。",
+                  "退出登录或吊销会在所有副本上结束此人的会话和实时连接。",
+                  "停用一个组织会结束其下的全部内容。",
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "troubleshooting",
+          title: "故障排查",
+          sections: [
+            {
+              id: "troubleshooting-common",
+              title: "常见问题",
+              blocks: [
+                { type: "table", head: ["现象", "原因与解决方法"], rows: [
+                  ["启动时因证书错误而退出", ["数据库位于其他主机，且无法校验其证书。请把 ", c("IM_MYSQL_TLS_CA_FILE"), " 设为对应的 CA，或在受信任的内网中设置 ", c("IM_MYSQL_TLS=off"), "。"]],
+                  ["启动时 “migrate database” 失败", ["该账号没有改表权限。请把 ", c("IM_MIGRATE_DSN"), " 设为有权限的账号。"]],
+                  [[c("platform/sessions"), " 返回 401"], ["签名、密钥 ID、受众或有效期不对，或 jti 已用过。请检查服务器时钟，并确认 ", c("IM_PLATFORM_JWKS_URL"), " 提供的是后端签名所用的密钥。"]],
+                  ["“链接已过期或已被使用”", "一次性交接码已超过一分钟，或之前已被打开过。请从平台重新打开客服。"],
+                  ["访客访问某个组织时提示“未找到”", "接入平台后，组织管理员开启“匿名访客”之前，匿名聊天处于关闭状态。"],
+                  ["429 Too Many Requests", ["触发了限流，请在 Retry-After 响应头给出的秒数后重试。如果所有客户端同时被限流，说明代理地址不在 ", c("IM_TRUSTED_PROXY_CIDRS"), " 中。"]],
+                  ["没有实时更新，控制台显示“实时数据不可用”", ["Redis 未配置或无法连接（", c("IM_REDIS_URL"), "）。"]],
+                  [[c("/docs"), " 返回 404"], ["API 文档已通过 ", c("IM_API_DOCS=off"), " 关闭。"]],
+                  ["刚启动后趋势图为空", "每分钟采样一次；一两分钟后才会出现第一个数据点。"],
+                  ["点击“联系平台客服”没有反应", "浏览器拦截了新窗口。请允许客服站点弹出窗口。"],
+                ] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "reference",
+      title: "参考",
+      articles: [
+        {
+          id: "server-config",
+          title: "配置",
+          intro: [
+            { type: "p", text: ["配置通过环境变量完成。只有数据库是必填的，其余都有默认值。标记为 ", b("运行时"), " 的设置也可以在控制台中修改而无需重启；控制台中的值优先于环境变量。"] },
+          ],
+          sections: [
+            {
+              id: "config-required",
+              title: "数据库",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_MYSQL_DSN")], "必填", ["MySQL 8.4 连接，例如 ", c("im:password@tcp(db.example:3306)/im")]],
+                  [[c("IM_MYSQL_TLS")], [c("verify")], ["连接其他主机上的数据库时使用 TLS 并校验其证书。", c("off"), " 允许明文连接，仅可在受信任的内网中使用。"]],
+                  [[c("IM_MYSQL_TLS_CA_FILE")], "系统根证书", "私有 CA 的 PEM 文件，例如 RDS 证书颁发机构"],
+                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "用于修改数据表的账号。设置后，IM_MYSQL_DSN 中的账号无需结构变更权限"],
+                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " 时只通过 ", c("7link-im migrate"), " 执行迁移"]],
+                ] },
+              ],
+            },
+            {
+              id: "config-recommended",
+              title: "推荐配置",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_REDIS_URL"), "、", c("IM_REDIS_PREFIX")], "无", ["跨副本的实时更新、在线状态和排队放弃判定（", c("redis://"), "、", c("rediss://"), "、", c("redis+cluster://"), "）"]],
+                  [[c("IM_PLATFORM_JWKS_URL")], "无", "你的平台公钥的 HTTPS 地址；设置后开启平台接入"],
+                  [[c("IM_S3_ENDPOINT"), "、", c("IM_S3_BUCKET"), "、", c("IM_S3_ACCESS_KEY"), "、", c("IM_S3_SECRET_KEY")], "无", ["附件和消息归档（", c("IM_S3_REGION"), "、", c("IM_S3_SESSION_TOKEN"), " 为可选）"]],
+                  [[c("IM_TRUSTED_PROXY_CIDRS")], "无", ["允许发送 ", c("X-Forwarded-For"), " 的代理。请列出所有网关和负载均衡器，否则所有客户端会共用同一个限流额度"]],
+                  [[c("IM_SETTINGS_KEY")], "无", "base64 编码的 32 字节；用于加密密钥类运行时设置"],
+                ] },
+              ],
+            },
+            {
+              id: "config-optional",
+              title: "可选配置",
+              blocks: [
+                { type: "table", head: ["变量", "默认值", "含义"], rows: [
+                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "监听地址"],
+                  [[c("IM_OPERATOR_TENANT")], "初始化或平台组织", "其管理员为运营人员的组织"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "无", ["平台商品目录接口的基础地址；开启后坐席可以搜索商品并发送目录卡片。需要 ", c("IM_SETTINGS_KEY"), "；见", a("商品目录", "#product-catalog")]],
+                  [[c("IM_AGORA_APP_ID"), "、", c("IM_AGORA_APP_CERTIFICATE")], "无", "为所有组织启用语音通话"],
+                  [[c("IM_RTC_CONFIG"), "、", c("IM_PUSH_CONFIG"), "、", c("IM_MAIL_CONFIG")], "无", ["多个语音服务商、移动推送和邮件的配置文件；见 ", a("邮件、推送与通话", "#channels")]],
+                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "已关闭会话移入归档前的天数，运行时"],
+                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "已关闭会话被删除前的月数；0 表示保留，运行时"],
+                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "访客 IP 地址被清除前的天数；0 表示保留，运行时"],
+                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " 时不记录访客 IP 地址，运行时"]],
+                  [[c("IM_GEOIP_DIR"), "、", c("IM_GEOIP_SOURCES"), "、", c("IM_GEOIP_DB")], "无", "访客的大致位置，运行时"],
+                  [[c("IM_QUEUE_ABANDON_MINUTES"), "、", c("IM_QUEUE_MESSAGE_MINUTES"), "、", c("IM_QUEUE_BOT")], "10、15、on", "队列默认值，运行时"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), "、", c("IM_QUEUE_WELCOME_EN_US"), "、", c("IM_QUEUE_WELCOME_MS_MY"), "、", c("IM_QUEUE_OFFLINE_*")], "空", "按语言的系统自动回复，留空使用内置文案，运行时"],
+                  [[c("IM_REALTIME_*")], "见控制台", "按用户和地址的 WebSocket 限制，运行时"],
+                  [[c("IM_METRICS_ADDR")], "关闭", "内网地址上的 Prometheus 监听"],
+                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " 和 ", c("/openapi.json")]],
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "assertion-reference",
+          title: "断言参考",
+          intro: [
+            { type: "p", text: ["每个断言都是用 RS256、ES256 或 EdDSA 签名的 JWT，并带有指明密钥的 ", c("kid"), " 头。通用声明：", c("aud"), " 为 ", c("7link-im"), "、", c("iat"), "、不晚于签发后 5 分钟的 ", c("exp"), "、8 到 128 个字符且唯一的 ", c("jti"), "（只被接受一次），以及 ", c("act"), "。"] },
+          ],
+          sections: [
+            {
+              id: "assertion-tenant",
+              title: "组织",
+              blocks: [
+                { type: "p", text: [c("tenant"), " 写明组织及其直到根节点的上级：", c("{id, name, type, parent}"), "。ID 最多 63 个小写字母、数字和连字符；", c("type"), " 是你自己的类型标签，例如 merchant、agency 或 platform。"] },
+              ],
+            },
+            {
+              id: "assertion-acts",
+              title: "各 act 的声明",
+              blocks: [
+                { type: "table", head: ["act", "声明", "效果"], rows: [
+                  [[c("requester")], [c("sub"), "（你的用户 ID）、", c("kind"), "（customer、resident 等）、", c("name"), "、", c("org"), "（商家成员所代表的店铺）、", c("queue"), "（名称）、", c("attributes"), "（最多 12 条已验证信息）"], "请求方会话，1 小时"],
+                  [[c("staff")], [c("sub"), "、", c("name"), "、", c("role"), "（agent 或 admin）、", c("position"), "（职位标签）、", c("queues"), "（名称）"], "员工会话，8 小时；账号、队列和成员关系随之生成"],
+                  [[c("revoke")], [c("target"), "（requester 或 staff）、", c("sub"), "、", c("org")], "结束会话和连接"],
+                  [[c("tenant")], [c("disabled"), "（true 或 false）"], "关闭或重新开放该组织及其下的全部组织"],
+                ] },
+                { type: "p", text: "被 IM 管理员停用的员工，即使你的平台再次为其登录，也保持停用；被你的平台撤销的员工，会在下一次员工断言时重新启用。" },
+              ],
+            },
+            {
+              id: "spring-errors",
+              title: "错误与重试",
+              blocks: [
+                { type: "table", head: ["状态码", "含义", "处理"], rows: [
+                  ["400", "声明无效：ID、标签或名称超出范围，队列太多，或上级链成环", "修正声明，不要重试"],
+                  ["401", "签名错误、未知密钥、受众错误、已过期，或 jti 已用过", "检查时钟和密钥 ID，重新签发断言"],
+                  ["403", "该组织或其上级已停用，或该员工已被 IM 管理员停用", "恢复之前不要重试"],
+                  ["503", "IM 取不到你的 JWKS，且没有缓存的公钥", "退避重试，检查 JWKS 地址是否可达"],
+                ] },
+                { type: "p", text: "同一个人重复开会话是安全的：身份和历史记录保持不变。" },
+              ],
+            },
+            {
+              id: "spring-rotation",
+              title: "密钥轮换",
+              blocks: [
+                { type: "steps", items: [
+                  ["生成新密钥和新的 ", c("kid"), "，在 JWKS 中同时发布新旧两把公钥。"],
+                  ["改用新密钥签名。IM 遇到未知 ", c("kid"), " 会重新获取 JWKS。"],
+                  "5 分钟后旧密钥签的断言都已失效，从 JWKS 中删除旧公钥。",
+                ] },
+                { type: "p", text: "JWKS 地址无法访问时，IM 最多继续使用缓存的公钥一小时。" },
               ],
             },
           ],

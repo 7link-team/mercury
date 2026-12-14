@@ -23,18 +23,28 @@ const content: HelpContent = {
     onThisPage: "On this page",
     previous: "Previous",
     next: "Next",
+    releaseLabel: "Release {version}: release notes",
+    releasePublished: "Version {version}, published on {date} (UTC).",
+    releaseFilesElsewhere: "Version {version}. Its downloads are on the release page.",
+    releaseDevelopment: "This is a development build ({version}). Released versions and their downloads are listed under all releases.",
+    releaseNotes: "Release notes",
+    releaseAll: "All releases",
+    releaseImage: "Server image",
+    releaseFile: "File",
+    releaseSize: "Size",
+    releaseChecksums: "Check every download against SHA256SUMS from the same release.",
   },
   groups: [
     {
-      id: "overview",
-      title: "Overview",
+      id: "get-started",
+      title: "Getting started",
       articles: [
         {
           id: "introduction",
           title: "Introduction",
           intro: [
             { type: "p", text: "7link Support (Mercury) is a multi-tenant customer support service for marketplaces and SaaS applications: live chat with agent queues, tickets with SLA tracking, a knowledge base, email conversations, mobile notifications and optional voice calls. The Go service runs as several replicas backed by MySQL and Redis." },
-            { type: "p", text: "This help center is organized in four parts: this overview, running the IM server, integrating your business backend, and the clients." },
+            { type: "p", text: "The menu follows the order you need it: getting started, deployment, business backend integration, client SDKs and apps, everyday use, maintenance and security, and a reference of settings and assertions." },
           ],
           sections: [
             {
@@ -149,13 +159,18 @@ const content: HelpContent = {
       ],
     },
     {
-      id: "server",
-      title: "IM server",
+      id: "deployment",
+      title: "Deployment",
       articles: [
         {
           id: "server-start",
           title: "Start the server",
           sections: [
+            {
+              id: "release-downloads",
+              title: "Current release and downloads",
+              blocks: [{ type: "release" }],
+            },
             {
               id: "start-images",
               title: "Prebuilt images",
@@ -195,64 +210,6 @@ const content: HelpContent = {
                   [c("/livez"), ": the process is running."],
                   [c("/readyz"), ": MySQL answers; 503 otherwise. Load balancers should use this one."],
                   [c("/docs"), ": the API reference (off with ", c("IM_API_DOCS=off"), ")."],
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "server-config",
-          title: "Configuration",
-          intro: [
-            { type: "p", text: ["Configuration is environment variables. Only the database is required; everything else has a default. Settings marked ", b("runtime"), " can also be changed in the console without a restart; a console value wins over the environment."] },
-          ],
-          sections: [
-            {
-              id: "config-required",
-              title: "Database",
-              blocks: [
-                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
-                  [[c("IM_MYSQL_DSN")], "required", ["MySQL 8.4 connection, for example ", c("im:password@tcp(db.example:3306)/im")]],
-                  [[c("IM_MYSQL_TLS")], [c("verify")], ["A server on another host is reached over TLS with its certificate verified. ", c("off"), " allows clear text; use it only inside a trusted private network."]],
-                  [[c("IM_MYSQL_TLS_CA_FILE")], "system roots", "PEM file of a private CA, such as the RDS certificate authority"],
-                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "Account that changes tables. With it, the account in IM_MYSQL_DSN needs no schema rights"],
-                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " migrates only with ", c("7link-im migrate")]],
-                ] },
-              ],
-            },
-            {
-              id: "config-recommended",
-              title: "Recommended",
-              blocks: [
-                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
-                  [[c("IM_REDIS_URL"), ", ", c("IM_REDIS_PREFIX")], "none", ["Live updates, presence and queue abandonment across replicas (", c("redis://"), ", ", c("rediss://"), ", ", c("redis+cluster://"), ")"]],
-                  [[c("IM_PLATFORM_JWKS_URL")], "none", "HTTPS address of your platform's public keys; turns on platform integration"],
-                  [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "none", ["Attachments and the message archive (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " optional)"]],
-                  [[c("IM_TRUSTED_PROXY_CIDRS")], "none", ["Proxies allowed to send ", c("X-Forwarded-For"), ". List every gateway and load balancer, or all clients share one rate limit"]],
-                  [[c("IM_SETTINGS_KEY")], "none", "32 bytes in base64; encrypts secret runtime settings"],
-                ] },
-              ],
-            },
-            {
-              id: "config-optional",
-              title: "Optional",
-              blocks: [
-                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
-                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Listen address"],
-                  [[c("IM_OPERATOR_TENANT")], "setup or platform organization", "Organization whose administrators are operators"],
-                  [[c("IM_PLATFORM_CATALOG_URL")], "none", ["Base URL of your platform's product catalog API; lets agents search products and send catalog cards. Needs ", c("IM_SETTINGS_KEY"), "; see ", a("Product catalog", "#product-catalog")]],
-                  [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "none", "Voice calls for every organization"],
-                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "none", ["Files for several voice providers, mobile push and email; see ", a("Email, push and calls", "#channels")]],
-                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Days before a closed conversation moves to the archive, runtime"],
-                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Months before a closed conversation is deleted; 0 keeps it, runtime"],
-                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Days before a visitor's IP address is cleared; 0 keeps it, runtime"],
-                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " stops recording visitor IP addresses, runtime"]],
-                  [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "none", "Approximate visitor location, runtime"],
-                  [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Queue defaults, runtime"],
-                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "empty", "System automatic replies per language; empty uses the built-in text, runtime"],
-                  [[c("IM_REALTIME_*")], "see the console", "WebSocket limits per user and address, runtime"],
-                  [[c("IM_METRICS_ADDR")], "off", "Prometheus listener on a private address"],
-                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " and ", c("/openapi.json")]],
                 ] },
               ],
             },
@@ -300,115 +257,6 @@ const content: HelpContent = {
             },
           ],
         },
-        {
-          id: "server-security",
-          title: "Security and data retention",
-          sections: [
-            {
-              id: "security-limits",
-              title: "Rate limits and quotas",
-              blocks: [
-                { type: "table", head: ["What", "Limit per minute"], rows: [
-                  ["Guest sessions per address", "30"],
-                  ["Staff sign-in per address / per account from one address / per account in total", "12 / 10 / 100"],
-                  ["Anonymous visitor: reads / writes per session", "240 / 120"],
-                  ["Anonymous visitor: new conversations per session / per address", "10 / 30"],
-                  ["Anonymous visitor: attachments per session", "10"],
-                  ["WebSocket handshakes per address and replica", "60 (runtime)"],
-                ] },
-                { type: "p", text: "IPv6 addresses count by their /64 network. Any API request can be answered with HTTP 429 Too Many Requests when a limit is reached: wait the number of seconds in its Retry-After header, then try again." },
-              ],
-            },
-            {
-              id: "security-guests",
-              title: "Anonymous visitors",
-              blocks: [
-                { type: "p", text: "With a platform, customers come signed in through it, so anonymous chat is closed for every organization until its administrator turns on Anonymous visitors in the console (Queue settings). A closed organization answers like an unknown one. Without a platform, anonymous chat is always open." },
-              ],
-            },
-            {
-              id: "security-retention",
-              title: "Personal data retention",
-              blocks: [
-                { type: "table", head: ["Data", "Kept for", "Setting"], rows: [
-                  ["Closed conversations with messages and attachments", "24 months", [c("archive.retention_months")]],
-                  ["Visitor IP addresses", "90 days", [c("archive.client_ip_days")]],
-                  ["Rate-limit counters", "A few minutes", "—"],
-                ] },
-                { type: "p", text: "Retention runs every ten minutes on one replica, also without object storage. A conversation with an unresolved ticket is never deleted. Agree the periods with your data-protection obligations (PDPA) before changing them." },
-              ],
-            },
-            {
-              id: "security-tokens",
-              title: "Sessions and links",
-              blocks: [
-                { type: "list", items: [
-                  "Session tokens are random, stored only as hashes, and never put in links. Pages are opened with a one-time code that works once, within one minute.",
-                  "Signing out or a revoke ends the sessions and the live connections of that person on every replica.",
-                  "Disabling an organization ends everything beneath it.",
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "monitoring",
-          title: "Monitoring",
-          sections: [
-            {
-              id: "monitoring-setup",
-              title: "Metrics endpoint",
-              blocks: [
-                { type: "p", text: ["Set ", c("IM_METRICS_ADDR"), " to serve Prometheus metrics at ", c("/metrics"), " on a separate internal listener. The public gateway does not proxy it; scrape each replica directly."] },
-                { type: "p", text: [c("deploy/monitoring"), " has ", c("prometheus.yml"), " (scrape configuration), ", c("alerts.yml"), " (alert rules with promtool tests) and ", c("dashboard.json"), " (a Grafana dashboard)."] },
-                { type: "code", sample: s.prometheus },
-              ],
-            },
-            {
-              id: "monitoring-metrics",
-              title: "Metrics",
-              blocks: [
-                { type: "table", head: ["Metric", "Type", "Labels", "Meaning"], rows: [
-                  [[c("http_server_requests_total")], "counter", "method, route, status", "HTTP requests by router pattern"],
-                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP request duration"],
-                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "API request duration by operation"],
-                  [[c("im_dependency_up")], "gauge", "dependency", "Whether the latest dependency probe succeeded"],
-                  [[c("im_realtime_outbox_pending")], "gauge", "—", "Shared outbox depth (use max across replicas)"],
-                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "Age of the oldest outbox entry"],
-                  [[c("im_websocket_connections")], "gauge", "—", "Authenticated realtime connections on the replica"],
-                  [[c("im_websocket_limited_total")], "counter", "—", "Handshakes, connections and commands refused by limits"],
-                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["Connections per organization, only with ", c("metrics.tenant_labels"), " on"]],
-                ] },
-                { type: "p", text: "The 5xx error ratio:" },
-                { type: "code", sample: s.errorRatio },
-              ],
-            },
-          ],
-        },
-        {
-          id: "troubleshooting",
-          title: "Troubleshooting",
-          sections: [
-            {
-              id: "troubleshooting-common",
-              title: "Common problems",
-              blocks: [
-                { type: "table", head: ["Symptom", "Cause and fix"], rows: [
-                  ["The server stops with a certificate error at start", ["The database is on another host and its certificate cannot be verified. Set ", c("IM_MYSQL_TLS_CA_FILE"), " to the CA, or ", c("IM_MYSQL_TLS=off"), " inside a trusted private network."]],
-                  ["\"migrate database\" fails at start-up", ["The account may not change tables. Set ", c("IM_MIGRATE_DSN"), " to an account that may."]],
-                  [["401 from ", c("platform/sessions")], ["The signature, key ID, audience or expiry is wrong, or the jti was used before. Check the server clock and that ", c("IM_PLATFORM_JWKS_URL"), " serves the key your backend signs with."]],
-                  ["\"This link has expired or was already used\"", "The one-time code is older than a minute or was opened before. Open support again from the platform."],
-                  ["Guests get \"not found\" for an organization", "With a platform, anonymous chat is closed until the organization's administrator turns on Anonymous visitors."],
-                  ["429 Too Many Requests", ["A rate limit; retry after the seconds in the Retry-After header. If every client is limited at once, the proxy address is not in ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
-                  ["No live updates, \"Realtime unavailable\" in the console", ["Redis is not configured or unreachable (", c("IM_REDIS_URL"), ")."]],
-                  [[c("/docs"), " returns 404"], ["API docs are off with ", c("IM_API_DOCS=off"), "."]],
-                  ["Trends are empty right after start", "Samples are taken once a minute; the first points appear after a minute or two."],
-                  ["Contact platform support does nothing", "The browser blocked the new window. Allow pop-ups for the support site."],
-                ] },
-              ],
-            },
-          ],
-        },
       ],
     },
     {
@@ -451,60 +299,6 @@ const content: HelpContent = {
               title: "The operator organization",
               blocks: [
                 { type: "p", text: ["The first top-level organization that an assertion declares with ", c("type"), " ", c("platform"), " becomes the operator organization; its administrators see every organization in the console. Only one organization holds the role. To name it explicitly instead, set ", c("IM_OPERATOR_TENANT"), " to its ID."] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "assertion-reference",
-          title: "Assertion reference",
-          intro: [
-            { type: "p", text: ["Every assertion is a JWT signed with RS256, ES256 or EdDSA, with a ", c("kid"), " header naming the key. Common claims: ", c("aud"), " ", c("7link-im"), ", ", c("iat"), ", ", c("exp"), " at most 5 minutes later, a unique ", c("jti"), " of 8 to 128 characters (accepted once), and ", c("act"), "."] },
-          ],
-          sections: [
-            {
-              id: "assertion-tenant",
-              title: "The organization",
-              blocks: [
-                { type: "p", text: [c("tenant"), " names the organization and its parents up to the root: ", c("{id, name, type, parent}"), ". The ID is up to 63 lowercase letters, digits and hyphens; ", c("type"), " is your own label such as merchant, agency or platform."] },
-              ],
-            },
-            {
-              id: "assertion-acts",
-              title: "Claims by act",
-              blocks: [
-                { type: "table", head: ["act", "Claims", "Effect"], rows: [
-                  [[c("requester")], [c("sub"), " (your user ID), ", c("kind"), " (customer, resident...), ", c("name"), ", ", c("org"), " (shop a merchant member speaks for), ", c("queue"), " (name), ", c("attributes"), " (up to 12 verified facts)"], "Requester session, 1 hour"],
-                  [[c("staff")], [c("sub"), ", ", c("name"), ", ", c("role"), " (agent or admin), ", c("position"), " (label), ", c("queues"), " (names)"], "Staff session, 8 hours; account, queues and memberships follow"],
-                  [[c("revoke")], [c("target"), " (requester or staff), ", c("sub"), ", ", c("org")], "Ends sessions and connections"],
-                  [[c("tenant")], [c("disabled"), " (true or false)"], "Closes or reopens the organization and everything beneath it"],
-                ] },
-                { type: "p", text: "A staff member an IM administrator disabled stays disabled when your platform signs them in again; one your platform revoked is enabled again by the next staff assertion." },
-              ],
-            },
-            {
-              id: "spring-errors",
-              title: "Errors and retries",
-              blocks: [
-                { type: "table", head: ["Status", "Meaning", "What to do"], rows: [
-                  ["400", "Invalid claims: an ID, label or name out of range, too many queues, or a parent chain that loops", "Fix the claims; do not retry"],
-                  ["401", "Bad signature, unknown key, wrong audience, expired, or a jti used before", "Check the clock and the key ID; sign a new assertion"],
-                  ["403", "The organization or a parent is disabled, or an IM administrator disabled this staff member", "Do not retry until it is restored"],
-                  ["503", "IM could not load your JWKS and has no cached key", "Retry with backoff; check that the JWKS address is reachable"],
-                ] },
-                { type: "p", text: "Opening a session again for the same person is safe: the identity and its history stay the same." },
-              ],
-            },
-            {
-              id: "spring-rotation",
-              title: "Key rotation",
-              blocks: [
-                { type: "steps", items: [
-                  ["Generate a new key with a new ", c("kid"), " and publish both keys in the JWKS document."],
-                  ["Switch signing to the new key. IM fetches the JWKS again when it sees an unknown ", c("kid"), "."],
-                  "After 5 minutes no assertion signed with the old key is valid; remove it from the JWKS document.",
-                ] },
-                { type: "p", text: "IM keeps using cached keys for at most an hour while your JWKS address is unreachable." },
               ],
             },
           ],
@@ -793,7 +587,7 @@ const content: HelpContent = {
     },
     {
       id: "clients",
-      title: "Clients",
+      title: "Client SDKs and apps",
       articles: [
         {
           id: "web-sdk",
@@ -904,6 +698,12 @@ const content: HelpContent = {
             },
           ],
         },
+      ],
+    },
+    {
+      id: "daily-use",
+      title: "Everyday use",
+      articles: [
         {
           id: "visitor",
           title: "Visitor support page",
@@ -1086,6 +886,239 @@ const content: HelpContent = {
                   [[c("archive.client_ip_days")], "90", "Clear the visitor IP address this many days after a conversation started; the rest of the visitor details stay; 0 keeps it (0–3650)"],
                 ] },
                 { type: "note", tone: "warning", text: "Deletion after the retention period cannot be undone." },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "maintenance",
+      title: "Maintenance and security",
+      articles: [
+        {
+          id: "monitoring",
+          title: "Monitoring",
+          sections: [
+            {
+              id: "monitoring-setup",
+              title: "Metrics endpoint",
+              blocks: [
+                { type: "p", text: ["Set ", c("IM_METRICS_ADDR"), " to serve Prometheus metrics at ", c("/metrics"), " on a separate internal listener. The public gateway does not proxy it; scrape each replica directly."] },
+                { type: "p", text: [c("deploy/monitoring"), " has ", c("prometheus.yml"), " (scrape configuration), ", c("alerts.yml"), " (alert rules with promtool tests) and ", c("dashboard.json"), " (a Grafana dashboard)."] },
+                { type: "code", sample: s.prometheus },
+              ],
+            },
+            {
+              id: "monitoring-metrics",
+              title: "Metrics",
+              blocks: [
+                { type: "table", head: ["Metric", "Type", "Labels", "Meaning"], rows: [
+                  [[c("http_server_requests_total")], "counter", "method, route, status", "HTTP requests by router pattern"],
+                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "HTTP request duration"],
+                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "API request duration by operation"],
+                  [[c("im_dependency_up")], "gauge", "dependency", "Whether the latest dependency probe succeeded"],
+                  [[c("im_realtime_outbox_pending")], "gauge", "—", "Shared outbox depth (use max across replicas)"],
+                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "Age of the oldest outbox entry"],
+                  [[c("im_websocket_connections")], "gauge", "—", "Authenticated realtime connections on the replica"],
+                  [[c("im_websocket_limited_total")], "counter", "—", "Handshakes, connections and commands refused by limits"],
+                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["Connections per organization, only with ", c("metrics.tenant_labels"), " on"]],
+                ] },
+                { type: "p", text: "The 5xx error ratio:" },
+                { type: "code", sample: s.errorRatio },
+              ],
+            },
+          ],
+        },
+        {
+          id: "server-security",
+          title: "Security and data retention",
+          sections: [
+            {
+              id: "security-limits",
+              title: "Rate limits and quotas",
+              blocks: [
+                { type: "table", head: ["What", "Limit per minute"], rows: [
+                  ["Guest sessions per address", "30"],
+                  ["Staff sign-in per address / per account from one address / per account in total", "12 / 10 / 100"],
+                  ["Anonymous visitor: reads / writes per session", "240 / 120"],
+                  ["Anonymous visitor: new conversations per session / per address", "10 / 30"],
+                  ["Anonymous visitor: attachments per session", "10"],
+                  ["WebSocket handshakes per address and replica", "60 (runtime)"],
+                ] },
+                { type: "p", text: "IPv6 addresses count by their /64 network. Any API request can be answered with HTTP 429 Too Many Requests when a limit is reached: wait the number of seconds in its Retry-After header, then try again." },
+              ],
+            },
+            {
+              id: "security-guests",
+              title: "Anonymous visitors",
+              blocks: [
+                { type: "p", text: "With a platform, customers come signed in through it, so anonymous chat is closed for every organization until its administrator turns on Anonymous visitors in the console (Queue settings). A closed organization answers like an unknown one. Without a platform, anonymous chat is always open." },
+              ],
+            },
+            {
+              id: "security-retention",
+              title: "Personal data retention",
+              blocks: [
+                { type: "table", head: ["Data", "Kept for", "Setting"], rows: [
+                  ["Closed conversations with messages and attachments", "24 months", [c("archive.retention_months")]],
+                  ["Visitor IP addresses", "90 days", [c("archive.client_ip_days")]],
+                  ["Rate-limit counters", "A few minutes", "—"],
+                ] },
+                { type: "p", text: "Retention runs every ten minutes on one replica, also without object storage. A conversation with an unresolved ticket is never deleted. Agree the periods with your data-protection obligations (PDPA) before changing them." },
+              ],
+            },
+            {
+              id: "security-tokens",
+              title: "Sessions and links",
+              blocks: [
+                { type: "list", items: [
+                  "Session tokens are random, stored only as hashes, and never put in links. Pages are opened with a one-time code that works once, within one minute.",
+                  "Signing out or a revoke ends the sessions and the live connections of that person on every replica.",
+                  "Disabling an organization ends everything beneath it.",
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "troubleshooting",
+          title: "Troubleshooting",
+          sections: [
+            {
+              id: "troubleshooting-common",
+              title: "Common problems",
+              blocks: [
+                { type: "table", head: ["Symptom", "Cause and fix"], rows: [
+                  ["The server stops with a certificate error at start", ["The database is on another host and its certificate cannot be verified. Set ", c("IM_MYSQL_TLS_CA_FILE"), " to the CA, or ", c("IM_MYSQL_TLS=off"), " inside a trusted private network."]],
+                  ["\"migrate database\" fails at start-up", ["The account may not change tables. Set ", c("IM_MIGRATE_DSN"), " to an account that may."]],
+                  [["401 from ", c("platform/sessions")], ["The signature, key ID, audience or expiry is wrong, or the jti was used before. Check the server clock and that ", c("IM_PLATFORM_JWKS_URL"), " serves the key your backend signs with."]],
+                  ["\"This link has expired or was already used\"", "The one-time code is older than a minute or was opened before. Open support again from the platform."],
+                  ["Guests get \"not found\" for an organization", "With a platform, anonymous chat is closed until the organization's administrator turns on Anonymous visitors."],
+                  ["429 Too Many Requests", ["A rate limit; retry after the seconds in the Retry-After header. If every client is limited at once, the proxy address is not in ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
+                  ["No live updates, \"Realtime unavailable\" in the console", ["Redis is not configured or unreachable (", c("IM_REDIS_URL"), ")."]],
+                  [[c("/docs"), " returns 404"], ["API docs are off with ", c("IM_API_DOCS=off"), "."]],
+                  ["Trends are empty right after start", "Samples are taken once a minute; the first points appear after a minute or two."],
+                  ["Contact platform support does nothing", "The browser blocked the new window. Allow pop-ups for the support site."],
+                ] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "reference",
+      title: "Reference",
+      articles: [
+        {
+          id: "server-config",
+          title: "Configuration",
+          intro: [
+            { type: "p", text: ["Configuration is environment variables. Only the database is required; everything else has a default. Settings marked ", b("runtime"), " can also be changed in the console without a restart; a console value wins over the environment."] },
+          ],
+          sections: [
+            {
+              id: "config-required",
+              title: "Database",
+              blocks: [
+                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
+                  [[c("IM_MYSQL_DSN")], "required", ["MySQL 8.4 connection, for example ", c("im:password@tcp(db.example:3306)/im")]],
+                  [[c("IM_MYSQL_TLS")], [c("verify")], ["A server on another host is reached over TLS with its certificate verified. ", c("off"), " allows clear text; use it only inside a trusted private network."]],
+                  [[c("IM_MYSQL_TLS_CA_FILE")], "system roots", "PEM file of a private CA, such as the RDS certificate authority"],
+                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "Account that changes tables. With it, the account in IM_MYSQL_DSN needs no schema rights"],
+                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " migrates only with ", c("7link-im migrate")]],
+                ] },
+              ],
+            },
+            {
+              id: "config-recommended",
+              title: "Recommended",
+              blocks: [
+                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
+                  [[c("IM_REDIS_URL"), ", ", c("IM_REDIS_PREFIX")], "none", ["Live updates, presence and queue abandonment across replicas (", c("redis://"), ", ", c("rediss://"), ", ", c("redis+cluster://"), ")"]],
+                  [[c("IM_PLATFORM_JWKS_URL")], "none", "HTTPS address of your platform's public keys; turns on platform integration"],
+                  [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "none", ["Attachments and the message archive (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " optional)"]],
+                  [[c("IM_TRUSTED_PROXY_CIDRS")], "none", ["Proxies allowed to send ", c("X-Forwarded-For"), ". List every gateway and load balancer, or all clients share one rate limit"]],
+                  [[c("IM_SETTINGS_KEY")], "none", "32 bytes in base64; encrypts secret runtime settings"],
+                ] },
+              ],
+            },
+            {
+              id: "config-optional",
+              title: "Optional",
+              blocks: [
+                { type: "table", head: ["Variable", "Default", "Meaning"], rows: [
+                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Listen address"],
+                  [[c("IM_OPERATOR_TENANT")], "setup or platform organization", "Organization whose administrators are operators"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "none", ["Base URL of your platform's product catalog API; lets agents search products and send catalog cards. Needs ", c("IM_SETTINGS_KEY"), "; see ", a("Product catalog", "#product-catalog")]],
+                  [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "none", "Voice calls for every organization"],
+                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "none", ["Files for several voice providers, mobile push and email; see ", a("Email, push and calls", "#channels")]],
+                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Days before a closed conversation moves to the archive, runtime"],
+                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Months before a closed conversation is deleted; 0 keeps it, runtime"],
+                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Days before a visitor's IP address is cleared; 0 keeps it, runtime"],
+                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " stops recording visitor IP addresses, runtime"]],
+                  [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "none", "Approximate visitor location, runtime"],
+                  [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Queue defaults, runtime"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "empty", "System automatic replies per language; empty uses the built-in text, runtime"],
+                  [[c("IM_REALTIME_*")], "see the console", "WebSocket limits per user and address, runtime"],
+                  [[c("IM_METRICS_ADDR")], "off", "Prometheus listener on a private address"],
+                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " and ", c("/openapi.json")]],
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "assertion-reference",
+          title: "Assertion reference",
+          intro: [
+            { type: "p", text: ["Every assertion is a JWT signed with RS256, ES256 or EdDSA, with a ", c("kid"), " header naming the key. Common claims: ", c("aud"), " ", c("7link-im"), ", ", c("iat"), ", ", c("exp"), " at most 5 minutes later, a unique ", c("jti"), " of 8 to 128 characters (accepted once), and ", c("act"), "."] },
+          ],
+          sections: [
+            {
+              id: "assertion-tenant",
+              title: "The organization",
+              blocks: [
+                { type: "p", text: [c("tenant"), " names the organization and its parents up to the root: ", c("{id, name, type, parent}"), ". The ID is up to 63 lowercase letters, digits and hyphens; ", c("type"), " is your own label such as merchant, agency or platform."] },
+              ],
+            },
+            {
+              id: "assertion-acts",
+              title: "Claims by act",
+              blocks: [
+                { type: "table", head: ["act", "Claims", "Effect"], rows: [
+                  [[c("requester")], [c("sub"), " (your user ID), ", c("kind"), " (customer, resident...), ", c("name"), ", ", c("org"), " (shop a merchant member speaks for), ", c("queue"), " (name), ", c("attributes"), " (up to 12 verified facts)"], "Requester session, 1 hour"],
+                  [[c("staff")], [c("sub"), ", ", c("name"), ", ", c("role"), " (agent or admin), ", c("position"), " (label), ", c("queues"), " (names)"], "Staff session, 8 hours; account, queues and memberships follow"],
+                  [[c("revoke")], [c("target"), " (requester or staff), ", c("sub"), ", ", c("org")], "Ends sessions and connections"],
+                  [[c("tenant")], [c("disabled"), " (true or false)"], "Closes or reopens the organization and everything beneath it"],
+                ] },
+                { type: "p", text: "A staff member an IM administrator disabled stays disabled when your platform signs them in again; one your platform revoked is enabled again by the next staff assertion." },
+              ],
+            },
+            {
+              id: "spring-errors",
+              title: "Errors and retries",
+              blocks: [
+                { type: "table", head: ["Status", "Meaning", "What to do"], rows: [
+                  ["400", "Invalid claims: an ID, label or name out of range, too many queues, or a parent chain that loops", "Fix the claims; do not retry"],
+                  ["401", "Bad signature, unknown key, wrong audience, expired, or a jti used before", "Check the clock and the key ID; sign a new assertion"],
+                  ["403", "The organization or a parent is disabled, or an IM administrator disabled this staff member", "Do not retry until it is restored"],
+                  ["503", "IM could not load your JWKS and has no cached key", "Retry with backoff; check that the JWKS address is reachable"],
+                ] },
+                { type: "p", text: "Opening a session again for the same person is safe: the identity and its history stay the same." },
+              ],
+            },
+            {
+              id: "spring-rotation",
+              title: "Key rotation",
+              blocks: [
+                { type: "steps", items: [
+                  ["Generate a new key with a new ", c("kid"), " and publish both keys in the JWKS document."],
+                  ["Switch signing to the new key. IM fetches the JWKS again when it sees an unknown ", c("kid"), "."],
+                  "After 5 minutes no assertion signed with the old key is valid; remove it from the JWKS document.",
+                ] },
+                { type: "p", text: "IM keeps using cached keys for at most an hour while your JWKS address is unreachable." },
               ],
             },
           ],

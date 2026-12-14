@@ -2,8 +2,11 @@ FROM node:22-bookworm-slim AS web
 WORKDIR /src
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
-COPY web/index.html web/console.html web/help.html web/tsconfig.json web/vite.config.js ./
+COPY web/index.html web/console.html web/help.html web/tsconfig.json web/vite.config.js web/release-info.mjs ./
 COPY web/src ./src
+# The release the built-in Help names (web/release-info.mjs); empty for a development image.
+ARG IM_RELEASE_TAG=""
+ARG GITHUB_REPOSITORY=""
 RUN npm run build && find dist -type f -exec gzip -kn {} +
 
 FROM golang:1.26.11-bookworm AS service

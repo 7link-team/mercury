@@ -32,10 +32,15 @@ jobs:
         id: pages
       - run: npm ci
         working-directory: web
+      - run: npm run test:versions
+        working-directory: web
+      # Names the latest GitHub release with its image and downloads; fails when
+      # GitHub cannot be read or the release lacks a file the pages link to.
       - run: npm run build:help-pages -- --base "${PAGES_BASE%/}/"
         working-directory: web
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: .tmp/help-pages

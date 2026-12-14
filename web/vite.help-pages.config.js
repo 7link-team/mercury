@@ -1,9 +1,12 @@
 import { defineConfig } from "vite";
+import { releaseInfo } from "./release-info.mjs";
 import en from "./src/help/en-US";
 import ms from "./src/help/ms-MY";
 import zh from "./src/help/zh-CN";
 
-export default defineConfig({
+export default defineConfig(async () => ({
+  // The latest GitHub release: its tag, image and downloads (release-info.mjs).
+  define: { __HELP_RELEASE__: JSON.stringify(await releaseInfo({ published: true })) },
   build: {
     outDir: "../.tmp/help-pages",
     emptyOutDir: true,
@@ -30,4 +33,4 @@ export default defineConfig({
       },
     },
   }],
-});
+}));

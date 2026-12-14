@@ -21,10 +21,15 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: im.sevenlink.iosdemo
         SWIFT_VERSION: "6.0"
+        # CI sets MARKETING_VERSION from the release tag; other builds are development builds.
+        MARKETING_VERSION: "0.0.0"
+        CURRENT_PROJECT_VERSION: "1"
     info:
       path: SupportDemo.Info.plist
       properties:
         CFBundleDisplayName: 7link-IM
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [voip, audio]
         NSMicrophoneUsageDescription: Allow microphone access for support calls.

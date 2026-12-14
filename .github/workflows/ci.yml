@@ -42,7 +42,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - working-directory: android
-        run: bash gradlew :sdk:createDebugUnitTestCoverageReport :sdk:assembleRelease :demo:assembleDebug :demo:assembleDebugAndroidTest
+        run: |
+          # A release tag stamps its version into the demo app (android/demo/build.gradle.kts).
+          release=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release=("-PmercuryVersion=${GITHUB_REF_NAME#v}"); fi
+          bash gradlew "${release[@]}" :sdk:createDebugUnitTestCoverageReport :sdk:assembleRelease :demo:assembleDebug :demo:assembleDebugAndroidTest
       - name: Enable Android emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -90,6 +94,8 @@ jobs:
       - name: Test the TypeScript SDK
         shell: bash
         run: npm run test:sdk --prefix web | tee typescript-sdk-tests.txt
+      - name: Check third-party versions named in the docs
+        run: npm run test:versions --prefix web
       - run: npm run build --prefix web
       - name: Package Web demo and TypeScript SDK
         run: |
@@ -128,6 +134,10 @@ jobs:
       - run: npm ci --prefix web
       - run: npm run build --prefix web
       - run: npm ci --prefix desktop
+      - name: Stamp the release version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: npm --prefix desktop version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version --package-lock=false
       - run: npm run package --prefix desktop -- --platform=${{ matrix.platform }} --arch=${{ matrix.arch }}
       - shell: pwsh
         if: matrix.platform == 'win32'
@@ -182,7 +192,10 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
-          xcodebuild -project SupportDemo.xcodeproj -scheme SupportDemo -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/mercury-ios" CODE_SIGNING_ALLOWED=NO build
+          # A release tag stamps its version into the demo app (ios/project.yml).
+          release=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then release=("MARKETING_VERSION=${GITHUB_REF_NAME#v}"); fi
+          xcodebuild -project SupportDemo.xcodeproj -scheme SupportDemo -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/mercury-ios" CODE_SIGNING_ALLOWED=NO "${release[@]}" build
       - name: Package Swift SDK and iOS Simulator demo
         run: |
           mkdir -p release
@@ -451,6 +464,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ghcr.io/${{ github.repository }}-server:${{ github.ref_name }}
+          build-args: |
+            IM_RELEASE_TAG=${{ github.ref_name }}
+            GITHUB_REPOSITORY=${{ github.repository }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
@@ -475,6 +491,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     concurrency:
       group: release-${{ github.ref }}
     steps:
@@ -529,3 +546,9 @@ jobs:
           gh release edit "$GITHUB_REF_NAME" --draft=false
           gh release view "$GITHUB_REF_NAME" --json isDraft,tagName \
             | jq -e --arg tag "$GITHUB_REF_NAME" '.tagName == $tag and .isDraft == false'
+      - name: Publish the Help pages for this release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Events from GITHUB_TOKEN start no workflows, except a dispatch. The Help
+        # build reads the latest release, now this one (web/release-info.mjs).
+        run: gh workflow run help-pages.yml --repo "$GITHUB_REPOSITORY" --ref main

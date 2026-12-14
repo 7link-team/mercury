@@ -29,13 +29,21 @@ code { font-family: var(--mono); font-size: .875em; }
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
 }
 .help-brand { color: var(--ink); font-weight: 700; font-size: 18px; letter-spacing: -.01em; text-decoration: none; min-height: 44px; display: inline-flex; align-items: center; }
-.help-links { display: flex; flex-wrap: wrap; gap: 4px; margin-right: auto; }
+.help-links { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The release this page describes, next to the brand. */
+.help-version {
+  display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); font-family: var(--mono); font-size: 13px; text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+a.help-version:hover { color: var(--ink); background: var(--soft); }
 .help-links a {
   color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600;
   min-height: 44px; display: inline-flex; align-items: center; padding: 0 16px; border-radius: 999px;
 }
 .help-links a:hover { background: var(--soft); }
-.help-language { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+/* Language and theme sit at the right end, also when the bar wraps on narrow screens. */
+.help-language { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; font-size: 14px; color: var(--muted); }
 .help-language select {
   font: inherit; min-height: 44px; padding: 0 14px; border-radius: 999px; color: var(--ink);
   background: var(--field); border: 1px solid var(--line-strong); cursor: pointer;
@@ -213,3 +221,6 @@ td code { white-space: normal; }
 .diagram-source { margin: 0; font: 12px/1.5 var(--mono); color: var(--muted); white-space: pre; }
 .diagram figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
 @media print { .diagram-box { overflow: visible; } }
+
+/* Release and downloads. */
+.release td:first-child a { overflow-wrap: anywhere; }

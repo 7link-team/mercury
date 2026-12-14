@@ -7,6 +7,7 @@ import en from "./help/en-US";
 import ms from "./help/ms-MY";
 import zh from "./help/zh-CN";
 import { architecture } from "./help/architecture";
+import { info as releaseInfo } from "./help/release";
 import type { Block, Chapter, Group, HelpContent, HelpLocale, Rich, Sample } from "./help/types";
 import { type HelpRoute, formatHelp as formatHelpPath, lastLocation, parseHelp, startHistory } from "./routes";
 
@@ -189,6 +190,36 @@ onThemeChange(() => {
   document.querySelectorAll<HTMLElement>(".diagram-box.is-drawn").forEach(box => { box.classList.remove("is-drawn"); void drawDiagram(box); });
 });
 
+/** Sizes of release files, in the reader's language. */
+function fileSize(bytes: number) {
+  const [unit, value] = bytes >= 1e6 ? ["megabyte", bytes / 1e6] : ["kilobyte", Math.max(bytes / 1e3, 0.1)];
+  return new Intl.NumberFormat(state.locale, { style: "unit", unit, maximumFractionDigits: 1 }).format(value);
+}
+
+/** The release this page was built for: version, server image and downloads. */
+function releaseBlock(ui: HelpContent["ui"]) {
+  const { version, releases, release } = releaseInfo;
+  const link = (href: string | null | undefined, text: string) => href ? el("a", { href }, text) : null;
+  const all = link(releases, ui.releaseAll);
+  if (!release) return el("div", { class: "release" }, el("p", {}, ui.releaseDevelopment.replace("{version}", version), " ", all));
+  const date = release.published
+    ? new Intl.DateTimeFormat(state.locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(release.published))
+    : "";
+  const summary = (date ? ui.releasePublished.replace("{date}", date) : ui.releaseFilesElsewhere).replace("{version}", release.tag);
+  const files = release.assets?.length
+    ? el("div", { class: "table-wrap" }, el("table", {},
+      el("thead", {}, el("tr", {}, el("th", { scope: "col" }, ui.releaseFile), el("th", { scope: "col" }, ui.releaseSize))),
+      el("tbody", {}, ...release.assets.map(file => el("tr", {},
+        el("td", { "data-label": ui.releaseFile }, el("a", { href: file.url }, file.name)),
+        el("td", { "data-label": ui.releaseSize }, fileSize(file.size)))))))
+    : null;
+  return el("div", { class: "release" },
+    el("p", {}, summary, " ", el("a", { href: release.url }, ui.releaseNotes), " · ", all),
+    el("p", {}, ui.releaseImage + ": ", el("code", {}, release.image)),
+    files,
+    files ? el("p", {}, ui.releaseChecksums) : null);
+}
+
 function block(item: Block, ui: HelpContent["ui"]): Node {
   switch (item.type) {
     case "p": return richElement("p", item.text);
@@ -201,6 +232,7 @@ function block(item: Block, ui: HelpContent["ui"]): Node {
     case "table": return table(item.head, item.rows);
     case "code": return codeBlock(item.sample, ui, item.caption);
     case "diagram": return diagram(item.source, item.caption);
+    case "release": return releaseBlock(ui);
     case "flow":
       return el("ol", { class: "flow", "aria-label": item.label }, ...item.steps.map(step =>
         el("li", { class: "flow-step" }, el("strong", {}, step.title), step.detail ? el("span", {}, step.detail) : null)));
@@ -293,8 +325,14 @@ function render(place: Located | undefined) {
   }));
   select.addEventListener("change", () => switchLocale(select.value as HelpLocale));
 
+  const { version, releases, release } = releaseInfo;
+  const versionHref = release?.url ?? releases;
+  const versionLabel = release ? ui.releaseLabel.replace("{version}", version) : ui.releaseDevelopment.replace("{version}", version);
   const header = el("header", { class: "help-mast" },
     el("a", { class: "help-brand", href: formatHelp(state.locale, help.groups[0].articles[0].id) }, ui.brand, el("span", { class: "help-brand-sub" }, ui.title)),
+    versionHref
+      ? el("a", { class: "help-version", href: versionHref, "aria-label": versionLabel, title: versionLabel }, version)
+      : el("span", { class: "help-version", title: versionLabel }, version),
     !staticPages ? el("nav", { class: "help-links", "aria-label": ui.brand },
       el("a", { href: "/" }, ui.openApp),
       el("a", { href: "/console" }, ui.console),

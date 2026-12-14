@@ -23,18 +23,28 @@ const content: HelpContent = {
     onThisPage: "Dalam halaman ini",
     previous: "Sebelumnya",
     next: "Seterusnya",
+    releaseLabel: "Keluaran {version}: nota keluaran",
+    releasePublished: "Versi {version}, diterbitkan pada {date} (UTC).",
+    releaseFilesElsewhere: "Versi {version}. Muat turunnya ada di halaman keluaran.",
+    releaseDevelopment: "Ini binaan pembangunan ({version}). Versi yang dikeluarkan dan muat turunnya disenaraikan di semua keluaran.",
+    releaseNotes: "Nota keluaran",
+    releaseAll: "Semua keluaran",
+    releaseImage: "Imej pelayan",
+    releaseFile: "Fail",
+    releaseSize: "Saiz",
+    releaseChecksums: "Semak setiap muat turun dengan SHA256SUMS daripada keluaran yang sama.",
   },
   groups: [
     {
-      id: "overview",
-      title: "Gambaran keseluruhan",
+      id: "get-started",
+      title: "Bermula",
       articles: [
         {
           id: "introduction",
           title: "Pengenalan",
           intro: [
             { type: "p", text: "7link Khidmat pelanggan (Mercury) ialah perkhidmatan sokongan pelanggan berbilang penyewa untuk pasaran dalam talian dan aplikasi SaaS: sembang langsung dengan giliran ejen, tiket dengan penjejakan SLA, pangkalan pengetahuan, perbualan e-mel, pemberitahuan mudah alih dan panggilan suara pilihan. Perkhidmatan Go berjalan sebagai beberapa replika yang disokong oleh MySQL dan Redis." },
-            { type: "p", text: "Pusat bantuan ini disusun dalam empat bahagian: gambaran keseluruhan ini, menjalankan pelayan IM, mengintegrasikan backend perniagaan anda, dan aplikasi klien." },
+            { type: "p", text: "Menu disusun mengikut urutan keperluan anda: bermula, penempatan, integrasi backend perniagaan, SDK dan aplikasi klien, penggunaan harian, penyelenggaraan dan keselamatan, serta rujukan tetapan dan penegasan." },
           ],
           sections: [
             {
@@ -149,13 +159,18 @@ const content: HelpContent = {
       ],
     },
     {
-      id: "server",
-      title: "Pelayan IM",
+      id: "deployment",
+      title: "Penempatan",
       articles: [
         {
           id: "server-start",
           title: "Mulakan pelayan",
           sections: [
+            {
+              id: "release-downloads",
+              title: "Keluaran semasa dan muat turun",
+              blocks: [{ type: "release" }],
+            },
             {
               id: "start-images",
               title: "Imej siap bina",
@@ -195,64 +210,6 @@ const content: HelpContent = {
                   [c("/livez"), ": proses sedang berjalan."],
                   [c("/readyz"), ": MySQL menjawab; 503 jika tidak. Pengimbang beban patut menggunakan yang ini."],
                   [c("/docs"), ": rujukan API (dimatikan dengan ", c("IM_API_DOCS=off"), ")."],
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "server-config",
-          title: "Konfigurasi",
-          intro: [
-            { type: "p", text: ["Konfigurasi ialah pemboleh ubah persekitaran. Hanya pangkalan data diperlukan; yang lain mempunyai nilai lalai. Tetapan bertanda ", b("masa jalan"), " juga boleh ditukar dalam konsol tanpa mula semula; nilai konsol mengatasi persekitaran."] },
-          ],
-          sections: [
-            {
-              id: "config-required",
-              title: "Pangkalan data",
-              blocks: [
-                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
-                  [[c("IM_MYSQL_DSN")], "wajib", ["Sambungan MySQL 8.4, contohnya ", c("im:password@tcp(db.example:3306)/im")]],
-                  [[c("IM_MYSQL_TLS")], [c("verify")], ["Pelayan pada hos lain dicapai melalui TLS dengan sijilnya disahkan. ", c("off"), " membenarkan teks biasa; gunakannya hanya dalam rangkaian peribadi yang dipercayai."]],
-                  [[c("IM_MYSQL_TLS_CA_FILE")], "akar sistem", "Fail PEM bagi CA peribadi, seperti pihak berkuasa sijil RDS"],
-                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "Akaun yang mengubah jadual. Dengannya, akaun dalam IM_MYSQL_DSN tidak memerlukan hak skema"],
-                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " hanya membuat migrasi dengan ", c("7link-im migrate")]],
-                ] },
-              ],
-            },
-            {
-              id: "config-recommended",
-              title: "Disyorkan",
-              blocks: [
-                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
-                  [[c("IM_REDIS_URL"), ", ", c("IM_REDIS_PREFIX")], "tiada", ["Kemas kini langsung, kehadiran dan pengabaian giliran merentas replika (", c("redis://"), ", ", c("rediss://"), ", ", c("redis+cluster://"), ")"]],
-                  [[c("IM_PLATFORM_JWKS_URL")], "tiada", "Alamat HTTPS kunci awam platform anda; menghidupkan integrasi platform"],
-                  [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "tiada", ["Lampiran dan arkib mesej (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " pilihan)"]],
-                  [[c("IM_TRUSTED_PROXY_CIDRS")], "tiada", ["Proksi yang dibenarkan menghantar ", c("X-Forwarded-For"), ". Senaraikan setiap gerbang dan pengimbang beban, atau semua klien berkongsi satu had kadar"]],
-                  [[c("IM_SETTINGS_KEY")], "tiada", "32 bait dalam base64; menyulitkan tetapan masa jalan yang rahsia"],
-                ] },
-              ],
-            },
-            {
-              id: "config-optional",
-              title: "Pilihan",
-              blocks: [
-                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
-                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Alamat dengar"],
-                  [[c("IM_OPERATOR_TENANT")], "organisasi persediaan atau platform", "Organisasi yang pentadbirnya ialah pengendali"],
-                  [[c("IM_PLATFORM_CATALOG_URL")], "tiada", ["URL asas API katalog produk platform anda; membolehkan ejen mencari produk dan menghantar kad katalog. Memerlukan ", c("IM_SETTINGS_KEY"), "; lihat ", a("Katalog produk", "#product-catalog")]],
-                  [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "tiada", "Panggilan suara untuk setiap organisasi"],
-                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "tiada", ["Fail untuk beberapa pembekal suara, pemberitahuan tolak mudah alih dan e-mel; lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels")]],
-                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Hari sebelum perbualan yang ditutup dipindahkan ke arkib, masa jalan"],
-                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Bulan sebelum perbualan yang ditutup dipadam; 0 menyimpannya, masa jalan"],
-                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Hari sebelum alamat IP pelawat dikosongkan; 0 menyimpannya, masa jalan"],
-                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " berhenti merekod alamat IP pelawat, masa jalan"]],
-                  [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "tiada", "Lokasi anggaran pelawat, masa jalan"],
-                  [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Nilai lalai giliran, masa jalan"],
-                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "kosong", "Balasan automatik sistem mengikut bahasa; kosong menggunakan teks terbina dalam, masa jalan"],
-                  [[c("IM_REALTIME_*")], "lihat konsol", "Had WebSocket bagi setiap pengguna dan alamat, masa jalan"],
-                  [[c("IM_METRICS_ADDR")], "mati", "Pendengar Prometheus pada alamat peribadi"],
-                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " dan ", c("/openapi.json")]],
                 ] },
               ],
             },
@@ -300,115 +257,6 @@ const content: HelpContent = {
             },
           ],
         },
-        {
-          id: "server-security",
-          title: "Keselamatan dan tempoh simpanan data",
-          sections: [
-            {
-              id: "security-limits",
-              title: "Had kadar dan kuota",
-              blocks: [
-                { type: "table", head: ["Perkara", "Had seminit"], rows: [
-                  ["Sesi tetamu bagi setiap alamat", "30"],
-                  ["Log masuk staf bagi setiap alamat / setiap akaun dari satu alamat / setiap akaun keseluruhan", "12 / 10 / 100"],
-                  ["Pelawat tanpa nama: bacaan / tulisan bagi setiap sesi", "240 / 120"],
-                  ["Pelawat tanpa nama: perbualan baharu bagi setiap sesi / setiap alamat", "10 / 30"],
-                  ["Pelawat tanpa nama: lampiran bagi setiap sesi", "10"],
-                  ["Jabat tangan WebSocket bagi setiap alamat dan replika", "60 (masa jalan)"],
-                ] },
-                { type: "p", text: "Alamat IPv6 dikira mengikut rangkaian /64 mereka. Mana-mana permintaan API boleh dijawab dengan HTTP 429 Too Many Requests apabila had dicapai: tunggu bilangan saat dalam pengepala Retry-After, kemudian cuba lagi." },
-              ],
-            },
-            {
-              id: "security-guests",
-              title: "Pelawat tanpa nama",
-              blocks: [
-                { type: "p", text: "Dengan platform, pelanggan datang dalam keadaan log masuk melaluinya, jadi sembang tanpa nama ditutup bagi setiap organisasi sehingga pentadbirnya menghidupkan Pelawat tanpa nama dalam konsol (Tetapan giliran). Organisasi yang ditutup menjawab seperti organisasi yang tidak dikenali. Tanpa platform, sembang tanpa nama sentiasa dibuka." },
-              ],
-            },
-            {
-              id: "security-retention",
-              title: "Tempoh simpanan data peribadi",
-              blocks: [
-                { type: "table", head: ["Data", "Disimpan selama", "Tetapan"], rows: [
-                  ["Perbualan yang ditutup bersama mesej dan lampiran", "24 bulan", [c("archive.retention_months")]],
-                  ["Alamat IP pelawat", "90 hari", [c("archive.client_ip_days")]],
-                  ["Pembilang had kadar", "Beberapa minit", "—"],
-                ] },
-                { type: "p", text: "Tempoh simpanan berjalan setiap sepuluh minit pada satu replika, juga tanpa storan objek. Perbualan dengan tiket yang belum diselesaikan tidak akan dipadam. Persetujui tempoh dengan kewajipan perlindungan data anda (PDPA) sebelum mengubahnya." },
-              ],
-            },
-            {
-              id: "security-tokens",
-              title: "Sesi dan pautan",
-              blocks: [
-                { type: "list", items: [
-                  "Token sesi adalah rawak, disimpan hanya sebagai cincangan, dan tidak sekali-kali diletakkan dalam pautan. Halaman dibuka dengan kod sekali guna yang berfungsi sekali sahaja, dalam masa satu minit.",
-                  "Log keluar atau pembatalan menamatkan sesi dan sambungan langsung orang tersebut pada setiap replika.",
-                  "Menyahdayakan organisasi menamatkan segala-galanya di bawahnya.",
-                ] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "monitoring",
-          title: "Pemantauan",
-          sections: [
-            {
-              id: "monitoring-setup",
-              title: "Titik akhir metrik",
-              blocks: [
-                { type: "p", text: ["Tetapkan ", c("IM_METRICS_ADDR"), " untuk menyajikan metrik Prometheus di ", c("/metrics"), " pada pendengar dalaman yang berasingan. Gerbang awam tidak memproksinya; kikis setiap replika secara terus."] },
-                { type: "p", text: [c("deploy/monitoring"), " mengandungi ", c("prometheus.yml"), " (konfigurasi pengikisan), ", c("alerts.yml"), " (peraturan amaran dengan ujian promtool) dan ", c("dashboard.json"), " (papan pemuka Grafana)."] },
-                { type: "code", sample: s.prometheus },
-              ],
-            },
-            {
-              id: "monitoring-metrics",
-              title: "Metrik",
-              blocks: [
-                { type: "table", head: ["Metrik", "Jenis", "Label", "Maksud"], rows: [
-                  [[c("http_server_requests_total")], "counter", "method, route, status", "Permintaan HTTP mengikut corak penghala"],
-                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "Tempoh permintaan HTTP"],
-                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "Tempoh permintaan API mengikut operasi"],
-                  [[c("im_dependency_up")], "gauge", "dependency", "Sama ada prob kebergantungan terkini berjaya"],
-                  [[c("im_realtime_outbox_pending")], "gauge", "—", "Kedalaman outbox kongsi (gunakan max merentas replika)"],
-                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "Umur entri outbox paling lama"],
-                  [[c("im_websocket_connections")], "gauge", "—", "Sambungan masa nyata yang disahkan pada replika"],
-                  [[c("im_websocket_limited_total")], "counter", "—", "Jabat tangan, sambungan dan arahan yang ditolak oleh had"],
-                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["Sambungan bagi setiap organisasi, hanya apabila ", c("metrics.tenant_labels"), " dihidupkan"]],
-                ] },
-                { type: "p", text: "Nisbah ralat 5xx:" },
-                { type: "code", sample: s.errorRatio },
-              ],
-            },
-          ],
-        },
-        {
-          id: "troubleshooting",
-          title: "Penyelesaian masalah",
-          sections: [
-            {
-              id: "troubleshooting-common",
-              title: "Masalah biasa",
-              blocks: [
-                { type: "table", head: ["Gejala", "Punca dan pembetulan"], rows: [
-                  ["Pelayan berhenti dengan ralat sijil semasa bermula", ["Pangkalan data berada pada hos lain dan sijilnya tidak dapat disahkan. Tetapkan ", c("IM_MYSQL_TLS_CA_FILE"), " kepada CA, atau ", c("IM_MYSQL_TLS=off"), " dalam rangkaian peribadi yang dipercayai."]],
-                  ["\"migrate database\" gagal semasa permulaan", ["Akaun tidak boleh mengubah jadual. Tetapkan ", c("IM_MIGRATE_DSN"), " kepada akaun yang boleh."]],
-                  [["401 daripada ", c("platform/sessions")], ["Tandatangan, ID kunci, audiens atau tempoh tamat salah, atau jti sudah digunakan. Semak jam pelayan dan pastikan ", c("IM_PLATFORM_JWKS_URL"), " menyiarkan kunci yang digunakan backend anda untuk menandatangani."]],
-                  ["\"Pautan ini telah tamat tempoh atau sudah digunakan\"", "Kod sekali guna berusia lebih daripada seminit atau telah dibuka sebelum ini. Buka sokongan semula dari platform."],
-                  ["Tetamu mendapat \"tidak ditemui\" untuk sesebuah organisasi", "Dengan platform, sembang tanpa nama ditutup sehingga pentadbir organisasi menghidupkan Pelawat tanpa nama."],
-                  ["429 Too Many Requests", ["Had kadar; cuba semula selepas bilangan saat dalam pengepala Retry-After. Jika setiap klien dihadkan serentak, alamat proksi tiada dalam ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
-                  ["Tiada kemas kini langsung, \"Masa nyata tidak tersedia\" dalam konsol", ["Redis tidak dikonfigurasikan atau tidak dapat dicapai (", c("IM_REDIS_URL"), ")."]],
-                  [[c("/docs"), " mengembalikan 404"], ["Dokumen API dimatikan dengan ", c("IM_API_DOCS=off"), "."]],
-                  ["Trend kosong sejurus selepas permulaan", "Sampel diambil sekali seminit; titik pertama muncul selepas satu atau dua minit."],
-                  ["\"Hubungi sokongan platform\" tidak berbuat apa-apa", "Pelayar menyekat tetingkap baharu. Benarkan tetingkap timbul untuk laman sokongan."],
-                ] },
-              ],
-            },
-          ],
-        },
       ],
     },
     {
@@ -451,60 +299,6 @@ const content: HelpContent = {
               title: "Organisasi pengendali",
               blocks: [
                 { type: "p", text: ["Organisasi peringkat teratas pertama yang diisytiharkan oleh penegasan dengan ", c("type"), " ", c("platform"), " menjadi organisasi pengendali; pentadbirnya melihat setiap organisasi dalam konsol. Hanya satu organisasi memegang peranan ini. Untuk menamakannya secara jelas, tetapkan ", c("IM_OPERATOR_TENANT"), " kepada ID organisasi tersebut."] },
-              ],
-            },
-          ],
-        },
-        {
-          id: "assertion-reference",
-          title: "Rujukan penegasan",
-          intro: [
-            { type: "p", text: ["Setiap penegasan ialah JWT yang ditandatangani dengan RS256, ES256 atau EdDSA, dengan pengepala ", c("kid"), " yang menamakan kunci. Tuntutan umum: ", c("aud"), " ", c("7link-im"), ", ", c("iat"), ", ", c("exp"), " paling lewat 5 minit kemudian, ", c("jti"), " unik sepanjang 8 hingga 128 aksara (diterima sekali sahaja), dan ", c("act"), "."] },
-          ],
-          sections: [
-            {
-              id: "assertion-tenant",
-              title: "Organisasi",
-              blocks: [
-                { type: "p", text: [c("tenant"), " menamakan organisasi dan induknya hingga ke akar: ", c("{id, name, type, parent}"), ". ID ialah sehingga 63 huruf kecil, digit dan tanda sempang; ", c("type"), " ialah label anda sendiri seperti merchant, agency atau platform."] },
-              ],
-            },
-            {
-              id: "assertion-acts",
-              title: "Tuntutan mengikut act",
-              blocks: [
-                { type: "table", head: ["act", "Tuntutan", "Kesan"], rows: [
-                  [[c("requester")], [c("sub"), " (ID pengguna anda), ", c("kind"), " (customer, resident...), ", c("name"), ", ", c("org"), " (kedai yang diwakili oleh ahli peniaga), ", c("queue"), " (nama), ", c("attributes"), " (sehingga 12 fakta yang disahkan)"], "Sesi peminta, 1 jam"],
-                  [[c("staff")], [c("sub"), ", ", c("name"), ", ", c("role"), " (agent atau admin), ", c("position"), " (label), ", c("queues"), " (nama)"], "Sesi staf, 8 jam; akaun, giliran dan keahlian menyusul"],
-                  [[c("revoke")], [c("target"), " (requester atau staff), ", c("sub"), ", ", c("org")], "Menamatkan sesi dan sambungan"],
-                  [[c("tenant")], [c("disabled"), " (true atau false)"], "Menutup atau membuka semula organisasi dan segala-galanya di bawahnya"],
-                ] },
-                { type: "p", text: "Staf yang dinyahdayakan oleh pentadbir IM kekal dinyahdayakan apabila platform anda melog masuk mereka semula; staf yang dibatalkan oleh platform anda didayakan semula oleh penegasan staf seterusnya." },
-              ],
-            },
-            {
-              id: "spring-errors",
-              title: "Ralat dan cubaan semula",
-              blocks: [
-                { type: "table", head: ["Status", "Maksud", "Tindakan"], rows: [
-                  ["400", "Tuntutan tidak sah: ID, label atau nama di luar julat, terlalu banyak giliran, atau rantaian induk yang berpusing", "Betulkan tuntutan; jangan cuba semula"],
-                  ["401", "Tandatangan salah, kunci tidak dikenali, audiens salah, tamat tempoh, atau jti yang sudah digunakan", "Semak jam dan ID kunci; tandatangani penegasan baharu"],
-                  ["403", "Organisasi atau salah satu induknya dinyahdayakan, atau pentadbir IM telah menyahdayakan staf ini", "Jangan cuba semula sehingga dipulihkan"],
-                  ["503", "IM tidak dapat memuatkan JWKS anda dan tiada kunci dalam cache", "Cuba semula dengan tangguhan; pastikan alamat JWKS boleh dicapai"],
-                ] },
-                { type: "p", text: "Membuka sesi semula untuk orang yang sama adalah selamat: identiti dan sejarahnya kekal sama." },
-              ],
-            },
-            {
-              id: "spring-rotation",
-              title: "Putaran kunci",
-              blocks: [
-                { type: "steps", items: [
-                  ["Jana kunci baharu dengan ", c("kid"), " baharu dan siarkan kedua-dua kunci dalam dokumen JWKS."],
-                  ["Tukar tandatangan kepada kunci baharu. IM mengambil JWKS semula apabila menemui ", c("kid"), " yang tidak dikenali."],
-                  "Selepas 5 minit tiada penegasan bertandatangan kunci lama yang sah; buang kunci itu daripada dokumen JWKS.",
-                ] },
-                { type: "p", text: "IM terus menggunakan kunci dalam cache paling lama sejam semasa alamat JWKS anda tidak dapat dicapai." },
               ],
             },
           ],
@@ -793,7 +587,7 @@ const content: HelpContent = {
     },
     {
       id: "clients",
-      title: "Aplikasi klien",
+      title: "SDK dan aplikasi klien",
       articles: [
         {
           id: "web-sdk",
@@ -904,6 +698,12 @@ const content: HelpContent = {
             },
           ],
         },
+      ],
+    },
+    {
+      id: "daily-use",
+      title: "Penggunaan harian",
+      articles: [
         {
           id: "visitor",
           title: "Halaman sokongan pelawat",
@@ -1086,6 +886,239 @@ const content: HelpContent = {
                   [[c("archive.client_ip_days")], "90", "Kosongkan alamat IP pelawat selepas sekian hari perbualan bermula; butiran pelawat lain kekal; 0 menyimpannya (0–3650)"],
                 ] },
                 { type: "note", tone: "warning", text: "Pemadaman selepas tempoh simpanan tidak boleh dibuat asal." },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "maintenance",
+      title: "Penyelenggaraan dan keselamatan",
+      articles: [
+        {
+          id: "monitoring",
+          title: "Pemantauan",
+          sections: [
+            {
+              id: "monitoring-setup",
+              title: "Titik akhir metrik",
+              blocks: [
+                { type: "p", text: ["Tetapkan ", c("IM_METRICS_ADDR"), " untuk menyajikan metrik Prometheus di ", c("/metrics"), " pada pendengar dalaman yang berasingan. Gerbang awam tidak memproksinya; kikis setiap replika secara terus."] },
+                { type: "p", text: [c("deploy/monitoring"), " mengandungi ", c("prometheus.yml"), " (konfigurasi pengikisan), ", c("alerts.yml"), " (peraturan amaran dengan ujian promtool) dan ", c("dashboard.json"), " (papan pemuka Grafana)."] },
+                { type: "code", sample: s.prometheus },
+              ],
+            },
+            {
+              id: "monitoring-metrics",
+              title: "Metrik",
+              blocks: [
+                { type: "table", head: ["Metrik", "Jenis", "Label", "Maksud"], rows: [
+                  [[c("http_server_requests_total")], "counter", "method, route, status", "Permintaan HTTP mengikut corak penghala"],
+                  [[c("http_server_request_duration_seconds")], "histogram", "method, route, status", "Tempoh permintaan HTTP"],
+                  [[c("im_http_request_duration_seconds")], "histogram", "operation, status", "Tempoh permintaan API mengikut operasi"],
+                  [[c("im_dependency_up")], "gauge", "dependency", "Sama ada prob kebergantungan terkini berjaya"],
+                  [[c("im_realtime_outbox_pending")], "gauge", "—", "Kedalaman outbox kongsi (gunakan max merentas replika)"],
+                  [[c("im_realtime_outbox_oldest_seconds")], "gauge", "—", "Umur entri outbox paling lama"],
+                  [[c("im_websocket_connections")], "gauge", "—", "Sambungan masa nyata yang disahkan pada replika"],
+                  [[c("im_websocket_limited_total")], "counter", "—", "Jabat tangan, sambungan dan arahan yang ditolak oleh had"],
+                  [[c("im_websocket_tenant_connections")], "gauge", "tenant", ["Sambungan bagi setiap organisasi, hanya apabila ", c("metrics.tenant_labels"), " dihidupkan"]],
+                ] },
+                { type: "p", text: "Nisbah ralat 5xx:" },
+                { type: "code", sample: s.errorRatio },
+              ],
+            },
+          ],
+        },
+        {
+          id: "server-security",
+          title: "Keselamatan dan tempoh simpanan data",
+          sections: [
+            {
+              id: "security-limits",
+              title: "Had kadar dan kuota",
+              blocks: [
+                { type: "table", head: ["Perkara", "Had seminit"], rows: [
+                  ["Sesi tetamu bagi setiap alamat", "30"],
+                  ["Log masuk staf bagi setiap alamat / setiap akaun dari satu alamat / setiap akaun keseluruhan", "12 / 10 / 100"],
+                  ["Pelawat tanpa nama: bacaan / tulisan bagi setiap sesi", "240 / 120"],
+                  ["Pelawat tanpa nama: perbualan baharu bagi setiap sesi / setiap alamat", "10 / 30"],
+                  ["Pelawat tanpa nama: lampiran bagi setiap sesi", "10"],
+                  ["Jabat tangan WebSocket bagi setiap alamat dan replika", "60 (masa jalan)"],
+                ] },
+                { type: "p", text: "Alamat IPv6 dikira mengikut rangkaian /64 mereka. Mana-mana permintaan API boleh dijawab dengan HTTP 429 Too Many Requests apabila had dicapai: tunggu bilangan saat dalam pengepala Retry-After, kemudian cuba lagi." },
+              ],
+            },
+            {
+              id: "security-guests",
+              title: "Pelawat tanpa nama",
+              blocks: [
+                { type: "p", text: "Dengan platform, pelanggan datang dalam keadaan log masuk melaluinya, jadi sembang tanpa nama ditutup bagi setiap organisasi sehingga pentadbirnya menghidupkan Pelawat tanpa nama dalam konsol (Tetapan giliran). Organisasi yang ditutup menjawab seperti organisasi yang tidak dikenali. Tanpa platform, sembang tanpa nama sentiasa dibuka." },
+              ],
+            },
+            {
+              id: "security-retention",
+              title: "Tempoh simpanan data peribadi",
+              blocks: [
+                { type: "table", head: ["Data", "Disimpan selama", "Tetapan"], rows: [
+                  ["Perbualan yang ditutup bersama mesej dan lampiran", "24 bulan", [c("archive.retention_months")]],
+                  ["Alamat IP pelawat", "90 hari", [c("archive.client_ip_days")]],
+                  ["Pembilang had kadar", "Beberapa minit", "—"],
+                ] },
+                { type: "p", text: "Tempoh simpanan berjalan setiap sepuluh minit pada satu replika, juga tanpa storan objek. Perbualan dengan tiket yang belum diselesaikan tidak akan dipadam. Persetujui tempoh dengan kewajipan perlindungan data anda (PDPA) sebelum mengubahnya." },
+              ],
+            },
+            {
+              id: "security-tokens",
+              title: "Sesi dan pautan",
+              blocks: [
+                { type: "list", items: [
+                  "Token sesi adalah rawak, disimpan hanya sebagai cincangan, dan tidak sekali-kali diletakkan dalam pautan. Halaman dibuka dengan kod sekali guna yang berfungsi sekali sahaja, dalam masa satu minit.",
+                  "Log keluar atau pembatalan menamatkan sesi dan sambungan langsung orang tersebut pada setiap replika.",
+                  "Menyahdayakan organisasi menamatkan segala-galanya di bawahnya.",
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "troubleshooting",
+          title: "Penyelesaian masalah",
+          sections: [
+            {
+              id: "troubleshooting-common",
+              title: "Masalah biasa",
+              blocks: [
+                { type: "table", head: ["Gejala", "Punca dan pembetulan"], rows: [
+                  ["Pelayan berhenti dengan ralat sijil semasa bermula", ["Pangkalan data berada pada hos lain dan sijilnya tidak dapat disahkan. Tetapkan ", c("IM_MYSQL_TLS_CA_FILE"), " kepada CA, atau ", c("IM_MYSQL_TLS=off"), " dalam rangkaian peribadi yang dipercayai."]],
+                  ["\"migrate database\" gagal semasa permulaan", ["Akaun tidak boleh mengubah jadual. Tetapkan ", c("IM_MIGRATE_DSN"), " kepada akaun yang boleh."]],
+                  [["401 daripada ", c("platform/sessions")], ["Tandatangan, ID kunci, audiens atau tempoh tamat salah, atau jti sudah digunakan. Semak jam pelayan dan pastikan ", c("IM_PLATFORM_JWKS_URL"), " menyiarkan kunci yang digunakan backend anda untuk menandatangani."]],
+                  ["\"Pautan ini telah tamat tempoh atau sudah digunakan\"", "Kod sekali guna berusia lebih daripada seminit atau telah dibuka sebelum ini. Buka sokongan semula dari platform."],
+                  ["Tetamu mendapat \"tidak ditemui\" untuk sesebuah organisasi", "Dengan platform, sembang tanpa nama ditutup sehingga pentadbir organisasi menghidupkan Pelawat tanpa nama."],
+                  ["429 Too Many Requests", ["Had kadar; cuba semula selepas bilangan saat dalam pengepala Retry-After. Jika setiap klien dihadkan serentak, alamat proksi tiada dalam ", c("IM_TRUSTED_PROXY_CIDRS"), "."]],
+                  ["Tiada kemas kini langsung, \"Masa nyata tidak tersedia\" dalam konsol", ["Redis tidak dikonfigurasikan atau tidak dapat dicapai (", c("IM_REDIS_URL"), ")."]],
+                  [[c("/docs"), " mengembalikan 404"], ["Dokumen API dimatikan dengan ", c("IM_API_DOCS=off"), "."]],
+                  ["Trend kosong sejurus selepas permulaan", "Sampel diambil sekali seminit; titik pertama muncul selepas satu atau dua minit."],
+                  ["\"Hubungi sokongan platform\" tidak berbuat apa-apa", "Pelayar menyekat tetingkap baharu. Benarkan tetingkap timbul untuk laman sokongan."],
+                ] },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "reference",
+      title: "Rujukan",
+      articles: [
+        {
+          id: "server-config",
+          title: "Konfigurasi",
+          intro: [
+            { type: "p", text: ["Konfigurasi ialah pemboleh ubah persekitaran. Hanya pangkalan data diperlukan; yang lain mempunyai nilai lalai. Tetapan bertanda ", b("masa jalan"), " juga boleh ditukar dalam konsol tanpa mula semula; nilai konsol mengatasi persekitaran."] },
+          ],
+          sections: [
+            {
+              id: "config-required",
+              title: "Pangkalan data",
+              blocks: [
+                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
+                  [[c("IM_MYSQL_DSN")], "wajib", ["Sambungan MySQL 8.4, contohnya ", c("im:password@tcp(db.example:3306)/im")]],
+                  [[c("IM_MYSQL_TLS")], [c("verify")], ["Pelayan pada hos lain dicapai melalui TLS dengan sijilnya disahkan. ", c("off"), " membenarkan teks biasa; gunakannya hanya dalam rangkaian peribadi yang dipercayai."]],
+                  [[c("IM_MYSQL_TLS_CA_FILE")], "akar sistem", "Fail PEM bagi CA peribadi, seperti pihak berkuasa sijil RDS"],
+                  [[c("IM_MIGRATE_DSN")], [c("IM_MYSQL_DSN")], "Akaun yang mengubah jadual. Dengannya, akaun dalam IM_MYSQL_DSN tidak memerlukan hak skema"],
+                  [[c("IM_AUTO_MIGRATE")], [c("on")], [c("off"), " hanya membuat migrasi dengan ", c("7link-im migrate")]],
+                ] },
+              ],
+            },
+            {
+              id: "config-recommended",
+              title: "Disyorkan",
+              blocks: [
+                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
+                  [[c("IM_REDIS_URL"), ", ", c("IM_REDIS_PREFIX")], "tiada", ["Kemas kini langsung, kehadiran dan pengabaian giliran merentas replika (", c("redis://"), ", ", c("rediss://"), ", ", c("redis+cluster://"), ")"]],
+                  [[c("IM_PLATFORM_JWKS_URL")], "tiada", "Alamat HTTPS kunci awam platform anda; menghidupkan integrasi platform"],
+                  [[c("IM_S3_ENDPOINT"), ", ", c("IM_S3_BUCKET"), ", ", c("IM_S3_ACCESS_KEY"), ", ", c("IM_S3_SECRET_KEY")], "tiada", ["Lampiran dan arkib mesej (", c("IM_S3_REGION"), ", ", c("IM_S3_SESSION_TOKEN"), " pilihan)"]],
+                  [[c("IM_TRUSTED_PROXY_CIDRS")], "tiada", ["Proksi yang dibenarkan menghantar ", c("X-Forwarded-For"), ". Senaraikan setiap gerbang dan pengimbang beban, atau semua klien berkongsi satu had kadar"]],
+                  [[c("IM_SETTINGS_KEY")], "tiada", "32 bait dalam base64; menyulitkan tetapan masa jalan yang rahsia"],
+                ] },
+              ],
+            },
+            {
+              id: "config-optional",
+              title: "Pilihan",
+              blocks: [
+                { type: "table", head: ["Pemboleh ubah", "Lalai", "Maksud"], rows: [
+                  [[c("IM_HTTP_ADDR")], [c("127.0.0.1:8080")], "Alamat dengar"],
+                  [[c("IM_OPERATOR_TENANT")], "organisasi persediaan atau platform", "Organisasi yang pentadbirnya ialah pengendali"],
+                  [[c("IM_PLATFORM_CATALOG_URL")], "tiada", ["URL asas API katalog produk platform anda; membolehkan ejen mencari produk dan menghantar kad katalog. Memerlukan ", c("IM_SETTINGS_KEY"), "; lihat ", a("Katalog produk", "#product-catalog")]],
+                  [[c("IM_AGORA_APP_ID"), ", ", c("IM_AGORA_APP_CERTIFICATE")], "tiada", "Panggilan suara untuk setiap organisasi"],
+                  [[c("IM_RTC_CONFIG"), ", ", c("IM_PUSH_CONFIG"), ", ", c("IM_MAIL_CONFIG")], "tiada", ["Fail untuk beberapa pembekal suara, pemberitahuan tolak mudah alih dan e-mel; lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels")]],
+                  [[c("IM_ARCHIVE_HOT_DAYS")], "90", "Hari sebelum perbualan yang ditutup dipindahkan ke arkib, masa jalan"],
+                  [[c("IM_ARCHIVE_RETENTION_MONTHS")], "24", "Bulan sebelum perbualan yang ditutup dipadam; 0 menyimpannya, masa jalan"],
+                  [[c("IM_ARCHIVE_CLIENT_IP_DAYS")], "90", "Hari sebelum alamat IP pelawat dikosongkan; 0 menyimpannya, masa jalan"],
+                  [[c("IM_VISITOR_IP")], [c("on")], [c("off"), " berhenti merekod alamat IP pelawat, masa jalan"]],
+                  [[c("IM_GEOIP_DIR"), ", ", c("IM_GEOIP_SOURCES"), ", ", c("IM_GEOIP_DB")], "tiada", "Lokasi anggaran pelawat, masa jalan"],
+                  [[c("IM_QUEUE_ABANDON_MINUTES"), ", ", c("IM_QUEUE_MESSAGE_MINUTES"), ", ", c("IM_QUEUE_BOT")], "10, 15, on", "Nilai lalai giliran, masa jalan"],
+                  [[c("IM_QUEUE_WELCOME_ZH_CN"), ", ", c("IM_QUEUE_WELCOME_EN_US"), ", ", c("IM_QUEUE_WELCOME_MS_MY"), ", ", c("IM_QUEUE_OFFLINE_*")], "kosong", "Balasan automatik sistem mengikut bahasa; kosong menggunakan teks terbina dalam, masa jalan"],
+                  [[c("IM_REALTIME_*")], "lihat konsol", "Had WebSocket bagi setiap pengguna dan alamat, masa jalan"],
+                  [[c("IM_METRICS_ADDR")], "mati", "Pendengar Prometheus pada alamat peribadi"],
+                  [[c("IM_API_DOCS")], [c("on")], [c("/docs"), " dan ", c("/openapi.json")]],
+                ] },
+              ],
+            },
+          ],
+        },
+        {
+          id: "assertion-reference",
+          title: "Rujukan penegasan",
+          intro: [
+            { type: "p", text: ["Setiap penegasan ialah JWT yang ditandatangani dengan RS256, ES256 atau EdDSA, dengan pengepala ", c("kid"), " yang menamakan kunci. Tuntutan umum: ", c("aud"), " ", c("7link-im"), ", ", c("iat"), ", ", c("exp"), " paling lewat 5 minit kemudian, ", c("jti"), " unik sepanjang 8 hingga 128 aksara (diterima sekali sahaja), dan ", c("act"), "."] },
+          ],
+          sections: [
+            {
+              id: "assertion-tenant",
+              title: "Organisasi",
+              blocks: [
+                { type: "p", text: [c("tenant"), " menamakan organisasi dan induknya hingga ke akar: ", c("{id, name, type, parent}"), ". ID ialah sehingga 63 huruf kecil, digit dan tanda sempang; ", c("type"), " ialah label anda sendiri seperti merchant, agency atau platform."] },
+              ],
+            },
+            {
+              id: "assertion-acts",
+              title: "Tuntutan mengikut act",
+              blocks: [
+                { type: "table", head: ["act", "Tuntutan", "Kesan"], rows: [
+                  [[c("requester")], [c("sub"), " (ID pengguna anda), ", c("kind"), " (customer, resident...), ", c("name"), ", ", c("org"), " (kedai yang diwakili oleh ahli peniaga), ", c("queue"), " (nama), ", c("attributes"), " (sehingga 12 fakta yang disahkan)"], "Sesi peminta, 1 jam"],
+                  [[c("staff")], [c("sub"), ", ", c("name"), ", ", c("role"), " (agent atau admin), ", c("position"), " (label), ", c("queues"), " (nama)"], "Sesi staf, 8 jam; akaun, giliran dan keahlian menyusul"],
+                  [[c("revoke")], [c("target"), " (requester atau staff), ", c("sub"), ", ", c("org")], "Menamatkan sesi dan sambungan"],
+                  [[c("tenant")], [c("disabled"), " (true atau false)"], "Menutup atau membuka semula organisasi dan segala-galanya di bawahnya"],
+                ] },
+                { type: "p", text: "Staf yang dinyahdayakan oleh pentadbir IM kekal dinyahdayakan apabila platform anda melog masuk mereka semula; staf yang dibatalkan oleh platform anda didayakan semula oleh penegasan staf seterusnya." },
+              ],
+            },
+            {
+              id: "spring-errors",
+              title: "Ralat dan cubaan semula",
+              blocks: [
+                { type: "table", head: ["Status", "Maksud", "Tindakan"], rows: [
+                  ["400", "Tuntutan tidak sah: ID, label atau nama di luar julat, terlalu banyak giliran, atau rantaian induk yang berpusing", "Betulkan tuntutan; jangan cuba semula"],
+                  ["401", "Tandatangan salah, kunci tidak dikenali, audiens salah, tamat tempoh, atau jti yang sudah digunakan", "Semak jam dan ID kunci; tandatangani penegasan baharu"],
+                  ["403", "Organisasi atau salah satu induknya dinyahdayakan, atau pentadbir IM telah menyahdayakan staf ini", "Jangan cuba semula sehingga dipulihkan"],
+                  ["503", "IM tidak dapat memuatkan JWKS anda dan tiada kunci dalam cache", "Cuba semula dengan tangguhan; pastikan alamat JWKS boleh dicapai"],
+                ] },
+                { type: "p", text: "Membuka sesi semula untuk orang yang sama adalah selamat: identiti dan sejarahnya kekal sama." },
+              ],
+            },
+            {
+              id: "spring-rotation",
+              title: "Putaran kunci",
+              blocks: [
+                { type: "steps", items: [
+                  ["Jana kunci baharu dengan ", c("kid"), " baharu dan siarkan kedua-dua kunci dalam dokumen JWKS."],
+                  ["Tukar tandatangan kepada kunci baharu. IM mengambil JWKS semula apabila menemui ", c("kid"), " yang tidak dikenali."],
+                  "Selepas 5 minit tiada penegasan bertandatangan kunci lama yang sah; buang kunci itu daripada dokumen JWKS.",
+                ] },
+                { type: "p", text: "IM terus menggunakan kunci dalam cache paling lama sejam semasa alamat JWKS anda tidak dapat dicapai." },
               ],
             },
           ],

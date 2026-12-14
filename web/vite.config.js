@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
+import { releaseInfo } from "./release-info.mjs";
 
 /**
  * Path addresses (docs/routing.md), as the gateway's nginx serves them: a page
@@ -24,8 +25,10 @@ export function historyFallback() {
 }
 
 const target = process.env.IM_DEV_TARGET || "http://127.0.0.1:8080";
-export default defineConfig({
+export default defineConfig(async () => ({
   plugins: [historyFallback()],
+  // The release the built-in Help describes: IM_RELEASE_TAG or an exact git tag (release-info.mjs).
+  define: { __HELP_RELEASE__: JSON.stringify(await releaseInfo()) },
   server: {
     host: "127.0.0.1",
     strictPort: true,
@@ -45,4 +48,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

@@ -1,5 +1,7 @@
 plugins { id("com.android.application") }
 if (file("google-services.json").isFile) apply(plugin = "com.google.gms.google-services")
+// CI passes -PmercuryVersion=MAJOR.MINOR.PATCH from the release tag; other builds are development builds.
+val release = providers.gradleProperty("mercuryVersion").orNull
 android {
     namespace = "im.sevenlink.demo"
     compileSdk = 36
@@ -7,8 +9,8 @@ android {
         applicationId = "im.sevenlink.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = release?.split('.')?.map(String::toInt)?.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch } ?: 1
+        versionName = release ?: "0.0.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 }

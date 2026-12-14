@@ -1,3 +1,4 @@
+import { release } from "./release";
 import type { HelpLocale, Sample } from "./types";
 
 /** Code samples shared by every locale. They are never translated, except the layout drawing below. */
@@ -512,7 +513,8 @@ go run ./cmd/7link-im migrate
 # Compose deployment
 docker compose -f deploy/compose.yml --profile tools run --rm --build migrate` };
 
-export const androidClient: Sample = { lang: "kotlin", code: `// build.gradle.kts: implementation(files("libs/sdk-release.aar"))
+const aar = release?.files ? `libs/${release.files.androidSdk.name}` : "libs/sdk-release.aar";
+export const androidClient: Sample = { lang: "kotlin", code: `// build.gradle.kts: implementation(files("${aar}"))
 //                   implementation("io.github.centrifugal:centrifuge-java:0.8.1")
 // Every SDK call is blocking: run it off the main thread.
 val api = SupportClient("https://support.example.com")
@@ -531,7 +533,8 @@ val watch = client.watch(onSync = {
 })
 // onStop(): watch.close()` };
 
-export const iosClient: Sample = { lang: "swift", code: `// Xcode: File > Add Package Dependencies > Add Local... > ios/ ; link SevenLinkSupport
+const swiftPackage = release?.files ? `ios/ from ${release.files.swiftSdk.name} (${release.tag})` : "ios/";
+export const iosClient: Sample = { lang: "swift", code: `// Xcode: File > Add Package Dependencies > Add Local... > ${swiftPackage} ; link SevenLinkSupport
 import SevenLinkSupport
 
 let api = try SupportClient(origin: URL(string: "https://support.example.com")!)
@@ -563,13 +566,18 @@ go run ./cmd/7link-im          # prints a one-time setup code in its log
 # Terminal 2: the web pages
 cd web && npm ci && npm run dev` };
 
-export const composeStart: Sample = { lang: "sh", code: `# deploy/im.env
+/** With a release the deployment names it; a development build asks for the tag. */
+const composeFiles = release?.files ? `curl -fLO ${release.files.compose.url}
+tar -xzf ${release.files.compose.name}         # unpacks deploy/
+` : "";
+const serverImage = release ? `export IM_SERVER_IMAGE="${release.image}"` : `printf "%s " "Release tag:"
+read -r IM_RELEASE
+export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:\${IM_RELEASE:?}"`;
+export const composeStart: Sample = { lang: "sh", code: `${composeFiles}# deploy/im.env
 #   IM_MYSQL_DSN=im:password@tcp(rds.example:3306)/im?tls=true
 #   IM_REDIS_URL=redis://redis.example:6379
 #   IM_REDIS_PREFIX=mercury-production
-printf "%s " "Release tag:"
-read -r IM_RELEASE
-export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:\${IM_RELEASE:?}"
+${serverImage}
 docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz` };
@@ -596,7 +604,10 @@ mercury-server × ${replicas}
    └─ ${storage}` };
 }
 
-export const webInstall: Sample = { lang: "sh", code: `# From this repository until the package is published
+export const webInstall: Sample = { lang: "sh", code: release?.files
+  ? `# @sevenlink/support-sdk from the ${release.tag} release
+npm install ${release.files.webSdk.url}`
+  : `# From this repository until the package is published
 cd web && npm ci && npm run build:sdk
 npm install ../path/to/web/sdk        # @sevenlink/support-sdk` };
 
