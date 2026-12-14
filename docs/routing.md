@@ -62,6 +62,11 @@ Excluded:
 | `/console/live` | `tenant` = slug or `*`, `range` = `1h`, `6h` or `24h` | Admins | Live dashboard |
 | `/console/queues` | `q`, `customized=1` | Admins | Queue settings list |
 | `/console/queues/{queue}` | — | Admins | Edit drawer for one queue; `default` is the organization default |
+| `/console/notifications` | `tenant` (operators: slug or `*`), `from`, `to` (`YYYY-MM-DD`), `category` | Admins | Business notification records |
+| `/console/notifications/{id}` | as above | Admins | Drawer for one business notification with its targets |
+| `/console/notifications/deliveries` | `tenant`, `from`, `to`, `state`, `channel`, `source` | Admins | Delivery records |
+| `/console/notifications/deliveries/{id}` | as above | Admins | Drawer for one delivery with its provider attempts |
+| `/console/notifications/audit` | `tenant`, `from`, `to`, `source`, `entity` | Admins | Notification audit trail |
 | `/console/overview` | `q` | Operators | Platform overview |
 | `/console/settings` | — | Operators | Runtime settings |
 | `/console/settings/{name}` | — | Operators | Editor for one runtime setting |

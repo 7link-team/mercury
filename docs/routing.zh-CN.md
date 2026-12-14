@@ -62,6 +62,11 @@
 | `/console/live` | `tenant` = slug 或 `*`，`range` = `1h`、`6h` 或 `24h` | 管理员 | 实时看板 |
 | `/console/queues` | `q`、`customized=1` | 管理员 | 队列设置列表 |
 | `/console/queues/{queue}` | — | 管理员 | 单个队列的编辑抽屉；`default` 表示组织默认值 |
+| `/console/notifications` | `tenant`（运营方：slug 或 `*`）、`from`、`to`（`YYYY-MM-DD`）、`category` | 管理员 | 业务通知记录 |
+| `/console/notifications/{id}` | 同上 | 管理员 | 单条业务通知及其目标的抽屉 |
+| `/console/notifications/deliveries` | `tenant`、`from`、`to`、`state`、`channel`、`source` | 管理员 | 投递记录 |
+| `/console/notifications/deliveries/{id}` | 同上 | 管理员 | 单条投递及其服务商尝试的抽屉 |
+| `/console/notifications/audit` | `tenant`、`from`、`to`、`source`、`entity` | 管理员 | 通知审计记录 |
 | `/console/overview` | `q` | 运营 | 平台总览 |
 | `/console/settings` | — | 运营 | 运行时设置 |
 | `/console/settings/{name}` | — | 运营 | 单个运行时设置的编辑器 |

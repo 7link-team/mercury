@@ -1,0 +1,429 @@
+import {
+  APIError, type NotificationAuditRecord, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationDetail, type NotificationPage,
+  type NotificationRecord, type NotificationRecordQuery, type NotificationState, type SupportClient,
+} from "../sdk";
+import {
+  type ConsoleRoute, type NotificationFilters, type NotificationTab, auditEntities, auditSources, deliverySources, formatConsole, notificationChannels, notificationStates,
+} from "../routes";
+import { tenantPicker } from "./live";
+import { type Column, type ConsoleAddress, type Key, type View, badge, dateTime, errorText, h, notice, num, skeleton, t, table, tCount, timeZone, tOr } from "./ui";
+
+/**
+ * Notification records (docs/notifications.md): business notifications with
+ * their delivery counts, every delivery with its provider attempts, and the
+ * audit trail. Read only. Administrators see their own organization; operators
+ * pick any organization or all of them. Each tab is a list loaded a page at a
+ * time; a notification or a delivery opens in a drawer (a full-screen sheet on phones).
+ */
+
+type Route = Extract<ConsoleRoute, { page: "notifications" }>;
+type Row = NotificationRecord | NotificationDelivery | NotificationAuditRecord;
+
+const pageSize = 50;
+const tabs: [NotificationTab, Key][] = [["business", "tabBusiness"], ["deliveries", "tabDeliveries"], ["audit", "tabAudit"]];
+/** The filters each tab sends; the address keeps only these. */
+const tabFilters: Record<NotificationTab, (keyof NotificationFilters)[]> = {
+  business: ["category"], deliveries: ["state", "channel", "source"], audit: ["source", "entity"],
+};
+const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit" };
+
+/** Badge tones by state: done, failed, waiting or not sent. */
+const stateTone: Record<string, string> = {
+  delivered: "ok", accepted: "ok", queued: "", retry: "warn", rejected: "bad", invalid_endpoint: "bad", expired: "warn", skipped: "muted", canceled: "muted",
+};
+const stateBadge = (state: string) => badge(tOr("state_" + state, state), "state-" + (stateTone[state] ?? ""));
+const channelLabel = (channel?: string) => channel ? tOr("channel_" + channel, channel) : "—";
+/** The stored hint is all the console ever shows of an endpoint. */
+const endpoint = (hint?: string) => hint ? h("code", {}, "…" + hint.slice(-4)) : "—";
+const reason = (code?: string) => code ? h("code", { class: "reason" }, code) : "—";
+const time = (iso?: string) => iso ? h("time", { datetime: iso }, dateTime(iso)) : "—";
+
+/** A day (YYYY-MM-DD) at midnight in the viewer's time zone, as RFC 3339 UTC; `after` gives the next midnight. */
+function dayBound(day: string | undefined, after = false) {
+  if (!day) return undefined;
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date + (after ? 1 : 0)).toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+/** Delivery counts per state, in the order of the lifecycle; states without deliveries are left out. */
+function counts(values: Record<string, number> | undefined) {
+  const known = notificationStates.filter(state => (values?.[state] ?? 0) > 0);
+  const other = Object.keys(values ?? {}).filter(state => !(notificationStates as readonly string[]).includes(state) && values![state] > 0);
+  const states = [...known, ...other];
+  if (!states.length) return h("span", { class: "inherited" }, "—");
+  return h("span", { class: "stack" }, ...states.map(state => h("span", { class: "count-chip state-" + (stateTone[state] ?? "") },
+    tOr("state_" + state, state), " ", h("strong", {}, num(values![state])))));
+}
+
+function json(value: unknown) {
+  if (value === undefined || value === null) return "—";
+  return typeof value === "string" ? value : JSON.stringify(value, null, 1);
+}
+
+export function notificationsView(client: SupportClient, operator: boolean, own: { slug: string; name: string }, deny: (cause: unknown) => boolean,
+  hasChildren: boolean, address: ConsoleAddress): View {
+  const element = h("div", { class: "view" });
+  const listSlot = h("div", { class: "view-body" });
+  let tab: NotificationTab = "business";
+  let filters: NotificationFilters = {};
+  let rows: Row[] = [];
+  let next = "";
+  let phase: "loading" | "ready" | "failed" | "more" | "invalid" = "loading";
+  let listError = "";
+  let listKey = "";
+  let request = 0;
+  /** Picker labels of organizations chosen in this page. */
+  const labels = new Map<string, string>();
+
+  /** Organizations other than the caller's own are the operator's to read. */
+  const tenant = () => operator ? filters.tenant ?? "" : "";
+  const route = (change: Partial<Route> = {}): Route => ({ page: "notifications", tab, ...filters, ...change });
+  const all = () => tenant() === "*";
+
+  // ------------------------------------------------------------------ Drawer
+  const drawer = h("dialog", { class: "drawer", "aria-labelledby": "record-drawer-title" }) as HTMLDialogElement;
+  /** The open record as "business:<id>" or "deliveries:<id>". */
+  let opened = "";
+  let pending: Route | undefined;
+  let quiet = false;
+  drawer.addEventListener("close", () => {
+    opened = "";
+    drawer.replaceChildren();
+    if (!quiet) address.up(route({ id: undefined }));
+  });
+  drawer.addEventListener("click", event => { if (event.target === drawer) drawer.close(); });
+
+  function drawerShell(title: string, ...body: (Node | null)[]) {
+    const close = h("button", { type: "button", class: "outline icon-button", "aria-label": t("close") }, "×");
+    close.addEventListener("click", () => drawer.close());
+    drawer.replaceChildren(h("div", { class: "drawer-head" }, h("h2", { id: "record-drawer-title" }, title), close),
+      h("div", { class: "drawer-body record-detail" }, ...body));
+  }
+
+  function facts(...pairs: [Key, Node | string | null | undefined][]) {
+    return h("dl", { class: "queue-values record-facts" }, ...pairs.filter(([, value]) => value !== null && value !== undefined && value !== "")
+      .flatMap(([key, value]) => [h("dt", {}, t(key)), h("dd", {}, value!)]));
+  }
+
+  async function openRecord(kind: "business" | "deliveries", id: string) {
+    const key = kind + ":" + id;
+    opened = key;
+    const title = t(kind === "business" ? "notificationTitle" : "deliveryTitle", { id });
+    drawerShell(title, skeleton(2));
+    if (!drawer.open) drawer.showModal();
+    try {
+      const body = kind === "business" ? notificationDetail(await client.consoleNotification(id, tenant()))
+        : deliveryDetail(await client.consoleNotificationDelivery(id, tenant()));
+      if (opened !== key) return;
+      drawerShell(title, body);
+    } catch (cause) {
+      if (deny(cause) || opened !== key) return;
+      if (cause instanceof APIError && cause.status === 404) { drawerShell(title, notice(t("recordMissing"), "warn")); return; }
+      const retry = h("button", { type: "button", class: "outline" }, t("retry"));
+      retry.addEventListener("click", () => void openRecord(kind, id));
+      drawerShell(title, notice(t("loadFailed") + " " + errorText(cause), "bad"), retry);
+    }
+  }
+
+  function deliveryLink(delivery: NotificationDelivery, label: Node | string) {
+    return h("a", { href: formatConsole({ page: "notifications", tab: "deliveries", id: String(delivery.id), tenant: filters.tenant }),
+      "aria-label": t("openDelivery", { id: delivery.id }) }, label);
+  }
+
+  function notificationDetail(record: NotificationDetail) {
+    const targets = record.targets ?? [];
+    return h("div", { class: "view-body" },
+      facts(["fieldID", h("code", {}, record.id)], ["colOrganization", all() ? record.tenant : null], ["colClientRef", record.client_ref ? h("code", {}, record.client_ref) : null],
+        ["colApp", record.app], ["colCategory", h("code", {}, record.category)], ["fieldKind", tOr("kind_" + record.kind, record.kind)],
+        ["colPriority", tOr("priority_" + record.priority, record.priority)], ["colTargets", num(record.target_count)],
+        ["fieldCreated", time(record.created_at)], ["fieldExpires", time(record.expires_at)], ["fieldCanceled", record.canceled_at ? time(record.canceled_at) : null]),
+      h("section", { class: "record-section", "aria-labelledby": "record-counts" }, h("h3", { id: "record-counts" }, t("countsTitle")),
+        Object.values(record.counts ?? {}).some(value => value > 0) ? counts(record.counts) : h("p", { class: "hint" }, t("noCounts"))),
+      h("section", { class: "record-section", "aria-labelledby": "record-targets" }, h("h3", { id: "record-targets" }, t("targetsTitle")),
+        targets.length ? h("ul", { class: "record-targets" }, ...targets.map(target => {
+          const deliveries = target.deliveries ?? [];
+          return h("li", { class: "record-target" },
+            h("div", { class: "record-target-head" }, h("code", {}, target.sub),
+              target.org ? h("span", { class: "hint" }, t("targetOrg", { org: target.org })) : null,
+              target.staff ? badge(t("targetStaff")) : null,
+              target.known ? null : badge(t("targetUnknown"), "state-warn")),
+            target.known ? deliveries.length ? h("ul", { class: "record-deliveries" }, ...deliveries.map(delivery => h("li", {},
+              deliveryLink(delivery, h("span", { class: "stack" }, h("span", {}, channelLabel(delivery.channel)), endpoint(delivery.endpoint_hint))),
+              stateBadge(delivery.state), delivery.reason ? reason(delivery.reason) : null))) : h("p", { class: "hint" }, t("noTargetDeliveries")) : null);
+        })) : h("p", { class: "hint" }, t("noTargets"))));
+  }
+
+  function deliveryDetail(record: NotificationDeliveryDetail) {
+    const history = record.history ?? [];
+    const notificationLink = record.notification_id
+      ? h("a", { href: formatConsole({ page: "notifications", tab: "business", id: record.notification_id, tenant: filters.tenant }) }, h("code", {}, record.notification_id))
+      : null;
+    return h("div", { class: "view-body" },
+      facts(["fieldID", h("code", {}, String(record.id))], ["colOrganization", all() ? record.tenant : null], ["colState", stateBadge(record.state)],
+        ["colReason", record.reason ? reason(record.reason) : null], ["colSource", tOr("dsource_" + record.source, record.source)],
+        ["colChannel", channelLabel(record.channel)], ["colApp", record.app], ["colEndpoint", endpoint(record.endpoint_hint)],
+        ["fieldInstallation", record.installation_id ? h("code", {}, record.installation_id) : null], ["fieldPerson", record.actor_id ? h("code", {}, record.actor_id) : null],
+        ["fieldNotification", notificationLink], ["fieldConversation", record.conversation_id ? h("code", {}, record.conversation_id) : null],
+        ["fieldSequence", record.sequence ? num(record.sequence) : null], ["fieldCall", record.call_id ? h("code", {}, record.call_id) : null],
+        ["colAttempts", num(record.attempts)], ["fieldCreated", time(record.created_at)], ["fieldExpires", time(record.expires_at)],
+        ["colFinished", record.finished_at ? time(record.finished_at) : null]),
+      h("section", { class: "record-section", "aria-labelledby": "record-attempts" }, h("h3", { id: "record-attempts" }, t("attemptsTitle")),
+        history.length ? table(t("attemptsTitle"), [
+          { label: t("colAttempt"), value: attempt => num(attempt.attempt), numeric: true, primary: true },
+          { label: t("colStarted"), value: attempt => time(attempt.started_at) },
+          { label: t("colDuration"), value: attempt => t("durationMs", { ms: num(attempt.duration_ms) }), numeric: true },
+          { label: t("colOutcome"), value: attempt => stateBadge(attempt.outcome) },
+          { label: t("colHTTP"), value: attempt => attempt.http_status ? String(attempt.http_status) : "—", numeric: true },
+          { label: t("colReason"), value: attempt => reason(attempt.reason) },
+          { label: t("replica"), value: attempt => attempt.replica ? h("code", {}, attempt.replica) : "—" },
+        ], history) : h("p", { class: "hint" }, t("noAttempts"))));
+  }
+
+  // ---------------------------------------------------------------- Filters
+  function select(name: keyof NotificationFilters, label: Key, values: readonly string[], prefix: string) {
+    const id = "records-" + name;
+    const control = h("select", { id, name }, h("option", { value: "" }, t("anyValue")),
+      ...values.map(value => h("option", { value, selected: filters[name] === value }, tOr(prefix + value, value)))) as HTMLSelectElement;
+    control.addEventListener("change", () => address.go(route({ id: undefined, [name]: control.value || undefined })));
+    return h("div", { class: "field" }, h("label", { for: id }, t(label)), control);
+  }
+
+  function filterBar() {
+    const from = h("input", { id: "records-from", type: "date", value: filters.from ?? "", max: filters.to, "aria-describedby": "records-days" }) as HTMLInputElement;
+    const to = h("input", { id: "records-to", type: "date", value: filters.to ?? "", min: filters.from, "aria-describedby": "records-days" }) as HTMLInputElement;
+    for (const [input, name] of [[from, "from"], [to, "to"]] as const) {
+      input.addEventListener("change", () => {
+        if (input.value && !/^\d{4}-\d{2}-\d{2}$/.test(input.value)) return;
+        address.go(route({ id: undefined, [name]: input.value || undefined }));
+      });
+    }
+    const fields: Node[] = [
+      h("div", { class: "field" }, h("label", { for: "records-from" }, t("filterFrom")), from),
+      h("div", { class: "field" }, h("label", { for: "records-to" }, t("filterTo")), to),
+    ];
+    const form = h("form", { class: "records-filters", role: "search", "aria-label": t("filter") });
+    if (tab === "business") {
+      const category = h("input", { id: "records-category", name: "category", type: "search", value: filters.category ?? "", maxlength: 64,
+        placeholder: t("categoryPlaceholder"), autocomplete: "off", spellcheck: "false" }) as HTMLInputElement;
+      fields.push(h("div", { class: "field grow" }, h("label", { for: "records-category" }, t("filterCategory")), category));
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        const value = category.value.trim();
+        if (value !== (filters.category ?? "")) address.go(route({ id: undefined, category: value || undefined }));
+      });
+    } else form.addEventListener("submit", event => event.preventDefault());
+    if (tab === "deliveries") {
+      fields.push(select("state", "filterState", notificationStates, "state_"), select("channel", "filterChannel", notificationChannels, "channel_"),
+        select("source", "filterSource", deliverySources, "dsource_"));
+    }
+    if (tab === "audit") fields.push(select("source", "filterSource", auditSources, "asource_"), select("entity", "filterEntity", auditEntities, "entity_"));
+    const actions = h("div", { class: "records-actions" });
+    if (tab === "business") actions.append(h("button", { type: "submit" }, t("applyFilters")));
+    const active = !!(filters.from || filters.to || tabFilters[tab].some(name => filters[name]));
+    if (active) {
+      const clear = h("button", { type: "button", class: "outline" }, t("clearFilters"));
+      clear.addEventListener("click", () => address.go({ page: "notifications", tab, tenant: filters.tenant }));
+      actions.append(clear);
+    }
+    form.append(...fields, actions, h("p", { class: "hint records-days", id: "records-days" }, t("daysHint", { zone: timeZone() })));
+    return form;
+  }
+
+  // ------------------------------------------------------------------- List
+  function openLink(kind: "business" | "deliveries", id: string, label: Node | string) {
+    return h("a", { class: "record-open", href: formatConsole(route({ tab: kind, id })), "aria-label": t(kind === "business" ? "openNotification" : "openDelivery", { id }) }, label);
+  }
+
+  function columns(): Column<Row>[] {
+    const organization: Column<Row>[] = all() ? [{ label: t("colOrganization"), value: row => row.tenant || "—" }] : [];
+    if (tab === "business") {
+      return [
+        { label: t("colTime"), value: row => openLink("business", (row as NotificationRecord).id, time((row as NotificationRecord).created_at)), primary: true },
+        ...organization,
+        { label: t("colCategory"), value: row => h("code", {}, (row as NotificationRecord).category) },
+        { label: t("colClientRef"), value: row => (row as NotificationRecord).client_ref ? h("code", { class: "clip", title: (row as NotificationRecord).client_ref }, (row as NotificationRecord).client_ref) : "—" },
+        { label: t("colApp"), value: row => (row as NotificationRecord).app },
+        { label: t("colPriority"), value: row => tOr("priority_" + (row as NotificationRecord).priority, (row as NotificationRecord).priority) },
+        { label: t("colTargets"), value: row => num((row as NotificationRecord).target_count), numeric: true },
+        { label: t("colDeliveries"), value: row => counts((row as NotificationRecord).counts) },
+      ];
+    }
+    if (tab === "deliveries") {
+      const d = (row: Row) => row as NotificationDelivery;
+      return [
+        { label: t("colTime"), value: row => openLink("deliveries", String(d(row).id), time(d(row).created_at)), primary: true },
+        ...organization,
+        { label: t("colSource"), value: row => tOr("dsource_" + d(row).source, d(row).source) },
+        { label: t("colChannel"), value: row => channelLabel(d(row).channel) },
+        { label: t("colEndpoint"), value: row => endpoint(d(row).endpoint_hint) },
+        { label: t("colState"), value: row => stateBadge(d(row).state) },
+        { label: t("colReason"), value: row => reason(d(row).reason) },
+        { label: t("colAttempts"), value: row => num(d(row).attempts), numeric: true },
+        { label: t("colFinished"), value: row => time(d(row).finished_at) },
+      ];
+    }
+    const a = (row: Row) => row as NotificationAuditRecord;
+    return [
+      { label: t("colTime"), value: row => time(a(row).occurred_at), primary: true },
+      ...organization,
+      { label: t("colSource"), value: row => tOr("asource_" + a(row).source, a(row).source) },
+      { label: t("colEntity"), value: row => tOr("entity_" + a(row).entity, a(row).entity) },
+      { label: t("colKey"), value: row => h("code", { class: "clip", title: a(row).key }, a(row).key) },
+      { label: t("colAction"), value: row => h("code", {}, a(row).action) },
+      { label: t("colBy"), value: row => a(row).occurred_by ? h("code", {}, a(row).occurred_by!) : a(row).platform_assertion ? t("platformAssertion") : t("bySystem") },
+      { label: t("colClientIP"), value: row => a(row).client_ip ? h("code", {}, a(row).client_ip!) : "—" },
+      { label: t("colChanges"), value: row => a(row).before === undefined && a(row).after === undefined ? "—"
+        : h("details", { class: "record-change" }, h("summary", {}, t("showChanges")),
+          h("dl", {}, h("dt", {}, t("before")), h("dd", {}, h("pre", {}, json(a(row).before))), h("dt", {}, t("after")), h("dd", {}, h("pre", {}, json(a(row).after))))) },
+    ];
+  }
+
+  function drawList() {
+    const nodes: Node[] = [];
+    if (phase === "invalid") nodes.push(notice(t("rangeInvalid"), "bad"));
+    else if (phase === "loading") nodes.push(h("p", { class: "updated", role: "status", "aria-busy": "true" }, t("loading")), h("div", { class: "queue-rows", "aria-hidden": "true" }, ...Array.from({ length: 6 }, () => h("div", { class: "queue-row skeleton" }))));
+    else if (phase === "failed" && !rows.length) {
+      const retry = h("button", { type: "button", class: "outline" }, t("retry"));
+      retry.addEventListener("click", () => void loadList());
+      nodes.push(notice(t("loadFailed") + " " + listError, "bad"), h("div", { class: "actions" }, retry));
+    } else if (!rows.length) {
+      const filtered = !!(filters.from || filters.to || tabFilters[tab].some(name => filters[name]));
+      nodes.push(notice(t(filtered ? "noRecordMatches" : emptyKey[tab])));
+    } else {
+      nodes.push(h("p", { class: "history-count records-count", role: "status" }, tCount("recordsShown", rows.length)));
+      const label = t(tabs.find(([name]) => name === tab)![1]);
+      const list = table(label, columns(), rows);
+      list.classList.add("records-table");
+      // A row opens its record; the link in the first cell does the same for keyboards and screen readers.
+      if (tab !== "audit") {
+        list.querySelectorAll<HTMLTableRowElement>("tbody tr").forEach(tr => {
+          const link = tr.querySelector<HTMLAnchorElement>("a.record-open");
+          if (!link) return;
+          tr.classList.add("is-link");
+          tr.addEventListener("click", event => {
+            if ((event.target as Element).closest("a, button, summary, details")) return;
+            link.click();
+          });
+        });
+      }
+      nodes.push(list);
+      if (phase === "failed") nodes.push(notice(t("loadFailed") + " " + listError, "bad"));
+      if (next) {
+        const more = h("button", { type: "button", class: "outline queue-more", disabled: phase === "more" }, phase === "more" ? t("loading") : t("more"));
+        more.addEventListener("click", () => void loadList(true));
+        nodes.push(more);
+      }
+    }
+    listSlot.replaceChildren(...nodes);
+  }
+
+  function query(cursor?: string): NotificationRecordQuery {
+    const q: NotificationRecordQuery = { tenant: tenant() || undefined, from: dayBound(filters.from), to: dayBound(filters.to, true), cursor, limit: pageSize };
+    if (tab === "business") q.category = filters.category;
+    if (tab === "deliveries") { q.state = filters.state as NotificationState | undefined; q.channel = filters.channel; q.source = filters.source; }
+    if (tab === "audit") { q.source = filters.source; q.entity = filters.entity; }
+    return q;
+  }
+
+  async function loadList(more = false) {
+    const current = ++request;
+    if (!more) { rows = []; next = ""; }
+    if (filters.from && filters.to && filters.from > filters.to) { phase = "invalid"; drawList(); return; }
+    phase = more ? "more" : "loading";
+    drawList();
+    try {
+      const q = query(more ? next : undefined);
+      const page: NotificationPage<Row> = tab === "business" ? await client.consoleNotifications(q)
+        : tab === "deliveries" ? await client.consoleNotificationDeliveries(q) : await client.consoleNotificationAudit(q);
+      if (current !== request) return;
+      rows = more ? [...rows, ...page.items ?? []] : page.items ?? [];
+      next = page.next ?? "";
+      phase = "ready";
+    } catch (cause) {
+      if (deny(cause) || current !== request) return;
+      listError = errorText(cause);
+      phase = "failed";
+    }
+    drawList();
+  }
+
+  // ------------------------------------------------------------------- Page
+  function tabBar() {
+    return h("div", { class: "segmented record-tabs", role: "group", "aria-label": t("recordTabs") }, ...tabs.map(([name, label]) =>
+      h("a", { href: formatConsole({ page: "notifications", tab: name, tenant: filters.tenant }), "aria-current": name === tab ? "page" : undefined }, t(label))));
+  }
+
+  function picker() {
+    const slug = filters.tenant ?? "";
+    const shown = !slug || slug === own.slug ? undefined : slug === "*" ? { value: "*", label: t("allTenants") } : { value: slug, label: labels.get(slug) || slug };
+    return tenantPicker({ id: "records-tenant", client, operator, own, hasChildren, shown }, (value, label) => {
+      labels.set(value, label);
+      address.go({ ...route({ id: undefined }), tenant: value === own.slug ? undefined : value });
+    });
+  }
+
+  const controls = h("div", { class: "view-body" });
+  /** The heading, organization, tabs and filters, which follow the address. */
+  function drawControls() {
+    controls.replaceChildren(
+      h("div", { class: "page-head" }, h("div", { class: "history-heading" }, h("h1", {}, t("navNotifications")), h("p", { class: "lead" }, t("notificationsLead"))),
+        operator ? picker() : ""),
+      tabBar(), filterBar());
+  }
+
+  /** Rebuilds everything; used on start and after a language change. */
+  function render() {
+    drawControls();
+    element.replaceChildren(controls, listSlot, drawer);
+    drawList();
+    if (opened && drawer.open) {
+      const [kind, id] = opened.split(":") as ["business" | "deliveries", string];
+      void openRecord(kind, id);
+    }
+  }
+
+  function key() {
+    return JSON.stringify([tab, tenant(), filters.from, filters.to, ...tabFilters[tab].map(name => filters[name])]);
+  }
+
+  async function load() {
+    listKey = key();
+    if (pending) {
+      const wanted = pending;
+      pending = undefined;
+      showRecord(wanted, true);
+    }
+    await loadList();
+  }
+
+  /** Opens or closes the drawer for the record the address names. */
+  function showRecord(next: Route, shown: boolean) {
+    const kind = next.tab ?? "business";
+    const wanted = next.id && kind !== "audit" ? kind + ":" + next.id : "";
+    if (!wanted) {
+      pending = undefined;
+      if (drawer.open) { quiet = true; drawer.close(); quiet = false; }
+      return;
+    }
+    if (wanted === opened && drawer.open) return;
+    if (!shown) { pending = next; return; }
+    void openRecord(kind as "business" | "deliveries", next.id!);
+  }
+
+  render();
+  return {
+    element, load, render, poll: false,
+    route(next, shown) {
+      if (next.page !== "notifications") return;
+      const { page: _page, tab: nextTab, id: _id, ...nextFilters } = next;
+      const before = JSON.stringify([tab, filters]);
+      tab = nextTab ?? "business";
+      filters = nextFilters;
+      const changed = before !== JSON.stringify([tab, filters]);
+      if (shown && changed) drawControls();
+      if (shown && key() !== listKey) { listKey = key(); void loadList(); }
+      showRecord(next, shown);
+    },
+    title: () => opened && drawer.open ? drawer.querySelector("h2")?.textContent || undefined : undefined,
+  };
+}

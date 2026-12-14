@@ -249,6 +249,40 @@ export interface ConsoleChild { slug: string; name: string; kind?: string }
 /** Searches and pages child organizations: `q` matches slugs that start with it and names that contain it. */
 export interface ConsoleChildQuery { q?: string; cursor?: string; limit?: number }
 
+/** One page of notification records, newest first; pass `next` back as `cursor`. */
+export interface NotificationPage<T> { items: T[]; next?: string }
+export type NotificationState = "queued" | "accepted" | "delivered" | "rejected" | "invalid_endpoint" | "expired" | "skipped" | "canceled";
+/**
+ * Filters a notification record list. Times are RFC 3339; `to` is exclusive.
+ * `tenant` is a slug or `*` (operators only); `limit` is 1–100, 50 by default.
+ */
+export interface NotificationRecordQuery {
+  tenant?: string; from?: string; to?: string; category?: string; state?: NotificationState; channel?: string;
+  source?: string; entity?: string; cursor?: string; limit?: number;
+}
+/** A business notification with its deliveries per state. */
+export interface NotificationRecord {
+  id: string; tenant: string; client_ref: string; app: string; category: string; kind: "transactional" | "marketing"; priority: "normal" | "high";
+  target_count: number; created_at: string; expires_at: string; canceled_at?: string; counts: Record<string, number>;
+}
+/** One delivery to one device, or a recipient that was skipped. `endpoint_hint` is the last four characters of the token. */
+export interface NotificationDelivery {
+  id: number; tenant: string; source: "im_message" | "im_call" | "business"; notification_id?: string; conversation_id?: string; sequence?: number;
+  call_id?: string; actor_id?: string; channel?: string; app?: string; installation_id?: string; endpoint_hint?: string;
+  state: NotificationState; reason?: string; attempts: number; created_at: string; expires_at: string; finished_at?: string;
+}
+export interface NotificationAttempt {
+  attempt: number; started_at: string; duration_ms: number; outcome: string; http_status?: number; reason?: string; replica?: string;
+}
+export interface NotificationDeliveryDetail extends NotificationDelivery { history: NotificationAttempt[] }
+/** How one person of a notification fared; `known` is false for someone IM has never seen. */
+export interface NotificationTarget { sub: string; org?: string; staff?: boolean; actor?: string; known: boolean; deliveries: NotificationDelivery[] | null }
+export interface NotificationDetail extends NotificationRecord { content?: Record<string, unknown>; targets: NotificationTarget[] }
+export interface NotificationAuditRecord {
+  id: number; tenant: string; occurred_at: string; occurred_by?: string; source: string; entity: string; key: string; action: string;
+  before?: unknown; after?: unknown; client_ip?: string; platform_assertion?: boolean;
+}
+
 export interface ConsoleOverview {
   generated_at: string;
   totals: { tenants: number; waiting: number; active: number; connections: number; online: number; messages_per_second: number };
@@ -718,6 +752,31 @@ export class SupportClient {
   /** Setting changes, newest first, 50 per page. */
   consoleSettingChanges(after = "") {
     return this.request<ConsoleSettingChange[]>("GET", "/v1/console/settings/changes" + (after ? "?after=" + encodeURIComponent(after) : ""));
+  }
+
+  /** Business notifications with their delivery counts. Administrators read their own organization; operators any, or `*`. */
+  consoleNotifications(query: NotificationRecordQuery = {}) {
+    return this.request<NotificationPage<NotificationRecord>>("GET", "/v1/console/notifications" + search(query));
+  }
+
+  /** One business notification with each target's deliveries. */
+  consoleNotification(id: string, tenant = "") {
+    return this.request<NotificationDetail>("GET", "/v1/console/notifications/" + encodeURIComponent(id) + search({ tenant }));
+  }
+
+  /** Deliveries of every source: IM messages, IM calls and business notifications. */
+  consoleNotificationDeliveries(query: NotificationRecordQuery = {}) {
+    return this.request<NotificationPage<NotificationDelivery>>("GET", "/v1/console/notification-deliveries" + search(query));
+  }
+
+  /** One delivery with each provider attempt. */
+  consoleNotificationDelivery(id: number | string, tenant = "") {
+    return this.request<NotificationDeliveryDetail>("GET", "/v1/console/notification-deliveries/" + encodeURIComponent(String(id)) + search({ tenant }));
+  }
+
+  /** Audit events of devices, categories, preferences and notifications. */
+  consoleNotificationAudit(query: NotificationRecordQuery = {}) {
+    return this.request<NotificationPage<NotificationAuditRecord>>("GET", "/v1/console/notification-audit" + search(query));
   }
 
   claim(id: string) { return this.request<Conversation>("POST", this.room(id) + "/claim"); }

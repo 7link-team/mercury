@@ -173,6 +173,42 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 - Downloads still need `IM_GEOIP_DIR`, because the directory is deployment configuration.
 - Secrets are sealed with AES-256-GCM. The key comes from `IM_SETTINGS_KEY` (32 bytes, base64), and the setting name is the additional data.
 
+## Notification records
+
+`/console/notifications` shows the records of the notification module ([notifications.md](notifications.md)) read only, in three tabs. Administrators see their own organization; operators pick any organization or "All organizations" with the same picker as the live dashboard. Parent administrators do not see their children's records, because records name people.
+
+| Dimension | Decision |
+|---|---|
+| Evidence | `GET /v1/console/notifications`, `/notifications/{id}`, `/notification-deliveries`, `/notification-deliveries/{id}` and `/notification-audit` (`internal/support/notifications.go`, `internal/notify/records.go`, tag "Notifications" in `docs/openapi.json`). |
+| Scope | Business notifications (time, category, client reference, app, priority, targets, deliveries per state); deliveries (time, source, channel, endpoint hint, state, reason code, attempts, finished); audit (time, source, entity, key, action, by, client IP, before and after). A notification opens its targets and their deliveries; a delivery opens its attempts (time, duration, outcome, HTTP status, reason, replica). Excluded: sending, cancelling or editing anything, notification content, and filters by person or notification. |
+| Rollout | None: the page appears for every administrator with the release. |
+| Workflow | Read only. Filters and the open record are part of the address; a filter pushes a history entry, closing a drawer goes back up. A start date after the end date is refused on the page with a message and nothing is loaded. |
+| Exceptions | Loading, load failure with Try again, an empty list ("no records yet", or "no records match" when filtered), a missing or expired record (404) in the drawer, and Load more failure keeping the loaded rows. Long keys and client references are clipped with the full text in a tooltip. |
+| Audit | Reading is not recorded. The page shows the module's audit trail. |
+| Deletion and retention | No deletion from the page. Rows expire under `notify.record_days`, `notify.im_record_days` and `notify.audit_days`. |
+| Access control | The server scopes every call by the session: own organization for administrators, any slug or `*` for operators; another organization answers 404. The page sends `tenant` only for operators. |
+| Calculations | `from` is local midnight of the start day and `to` local midnight after the end day, in the browser time zone named in the header and next to the dates, sent as UTC RFC 3339; the server's `to` is exclusive. |
+| Modes | List per tab and a view drawer. No create or edit. |
+| Field dependencies | Each tab sends only its own filters: business `category`; deliveries `state`, `channel`, `source` (`im_message`, `im_call`, `business`); audit `source` (`platform`, `user`, `console`, `worker`, `migration`) and `entity`. |
+| State actions | None. |
+| Validation | Dates are `YYYY-MM-DD`; category is at most 64 characters; select values outside the lists are dropped from the address. |
+| Data model | None (no schema change). |
+| Time audit | None. |
+| Indexes | None (served by the module's indexes). |
+| DDL | None. |
+| Localization | zh-CN, en-US and ms-MY. States, channels (`apns`, `pushkit`, `fcm`, `sms`, `email`, `whatsapp`, `inbox`), sources, entities, kinds and priorities have labels; an unknown value shows its raw code. Reasons always show the raw code. |
+| Configuration | None. |
+| States | Delivery states `queued`, `accepted`, `delivered`, `rejected`, `invalid_endpoint`, `expired`, `skipped`, `canceled`; attempt outcomes add `retry`. |
+| Core workflow impact | None. |
+| Existing data impact | None. |
+| Provider dependencies | None. |
+| Compatibility | Compatible. The `whatsapp` and `inbox` channel filters need a server that accepts them. |
+| Conflicts | None. |
+| Testability | `test/routes.mjs` (addresses and per-tab filters), `test/sdk.mjs` (endpoints), and a browser run against mocked responses: row click opens the drawer, closing goes back, filters and Load more send the expected queries. |
+| Acceptance traceability | No Figma designs; screenshots at 1440, 900 and 390 px in light and dark. |
+| Responsive delivery | Desktop: tables. Tablet: wrapping filters, tables in labeled scroll containers. Phone: two-column filters, rows as cards, the drawer as a full-screen sheet. The endpoint shows only its last four characters. |
+| Precision | Lists are newest first, 50 per page, and are not polled; reopening the tab or changing a filter reloads. |
+
 ## Review dimensions
 
 | Dimension | Decision |

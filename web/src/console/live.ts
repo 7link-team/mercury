@@ -17,6 +17,41 @@ const agentName = (agent: Agent) => agent.name || agent.login ? staffName(agent)
 const slugPattern = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /**
+ * The organization picker of a console page. Operators pick any slug or "*";
+ * with `hasChildren`, the direct children are searched and loaded a page at a
+ * time. `shown` is the organization on screen, the caller's own when absent.
+ */
+export function tenantPicker(options: { id: string; client: SupportClient; operator: boolean; own: { slug: string; name: string }; hasChildren: boolean; shown?: Choice },
+  pick: (value: string, label: string) => void) {
+  const { id, client, operator, own, hasChildren } = options;
+  const select = h("select", { id, name: "tenant" }) as HTMLSelectElement;
+  const ownChoice = (): Choice => ({ value: own.slug, label: t("ownTenant") + " · " + own.name });
+  const shown = options.shown ?? ownChoice();
+  select.add(new Option(shown.label, shown.value, true, true));
+  const all = operator ? h("button", { type: "button", class: "outline" }, t("allTenants")) : null;
+  const form = h("form", { class: "toolbar", role: "search" }, h("label", { for: id }, t("pickTenant")), select, all);
+  const tenants = searchSelect(select, {
+    async load(q, cursor) {
+      if (!hasChildren) return { items: [] };
+      const page = await client.consoleChildren({ q, cursor, limit: 30 });
+      return { items: page.items.map(child => ({ value: child.slug, label: child.name + " · " + child.slug })), next: page.next_cursor };
+    },
+    // Operators may show any organization by its slug, not only children.
+    fixed() {
+      const typed = operator ? tenants?.input.value.trim().toLowerCase() ?? "" : "";
+      return [...(operator ? [{ value: "*", label: t("allTenants") }] : []), ownChoice(),
+        ...(slugPattern.test(typed) && typed !== own.slug ? [{ value: typed, label: t("tenantSlug", { slug: typed }) }] : [])];
+    },
+    text: () => ({ search: t("tenantSearch"), loading: t("loading"), empty: t("tenantNone"), failed: t("loadFailed"), more: t("tenantMore") }),
+  });
+  tenants.input.maxLength = 100;
+  select.addEventListener("change", () => pick(select.value, select.selectedOptions[0]?.text ?? ""));
+  form.addEventListener("submit", event => event.preventDefault());
+  all?.addEventListener("click", () => pick("*", t("allTenants")));
+  return form;
+}
+
+/**
  * The live dashboard. Operators pick any tenant or "*"; administrators of a
  * parent organization pick their own tenant or a direct child. Children are
  * searched and loaded a page at a time, as a mall may hold tens of thousands.
@@ -42,35 +77,11 @@ export function liveView(client: SupportClient, operator: boolean, own: { slug: 
     address.go({ page: "live", tenant: next && next !== own.slug ? next : undefined, range: nextRange === "1h" ? undefined : nextRange });
 
   function picker() {
-    const select = h("select", { id: "live-tenant", name: "tenant" }) as HTMLSelectElement;
-    const ownChoice = (): Choice => ({ value: own.slug, label: t("ownTenant") + " · " + own.name });
-    const shown = !tenant ? ownChoice() : tenant === "*" ? { value: "*", label: t("allTenants") } : { value: tenant, label: tenantLabel || tenant };
-    select.add(new Option(shown.label, shown.value, true, true));
-    const form = h("form", { class: "toolbar", role: "search" },
-      h("label", { for: "live-tenant" }, t("pickTenant")), select,
-      operator ? h("button", { type: "button", class: "outline", "data-all": "" }, t("allTenants")) : null);
-    const tenants = searchSelect(select, {
-      async load(q, cursor) {
-        if (!hasChildren) return { items: [] };
-        const page = await client.consoleChildren({ q, cursor, limit: 30 });
-        return { items: page.items.map(child => ({ value: child.slug, label: child.name + " · " + child.slug })), next: page.next_cursor };
-      },
-      // Operators may show any organization by its slug, not only children.
-      fixed() {
-        const typed = operator ? tenants?.input.value.trim().toLowerCase() ?? "" : "";
-        return [...(operator ? [{ value: "*", label: t("allTenants") }] : []), ownChoice(),
-          ...(slugPattern.test(typed) && typed !== own.slug ? [{ value: typed, label: t("tenantSlug", { slug: typed }) }] : [])];
-      },
-      text: () => ({ search: t("tenantSearch"), loading: t("loading"), empty: t("tenantNone"), failed: t("loadFailed"), more: t("tenantMore") }),
+    const shown = !tenant ? undefined : tenant === "*" ? { value: "*", label: t("allTenants") } : { value: tenant, label: tenantLabel || tenant };
+    return tenantPicker({ id: "live-tenant", client, operator, own, hasChildren, shown }, (value, label) => {
+      labels.set(value, label);
+      go(value, range);
     });
-    tenants.input.maxLength = 100;
-    select.addEventListener("change", () => {
-      labels.set(select.value, select.selectedOptions[0]?.text ?? "");
-      go(select.value, range);
-    });
-    form.addEventListener("submit", event => event.preventDefault());
-    form.querySelector("[data-all]")?.addEventListener("click", () => go("*", range));
-    return form;
   }
 
   function choose(next: string, label = "") {

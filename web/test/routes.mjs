@@ -83,6 +83,12 @@ test("console addresses", () => {
     ["/console/settings", { page: "settings" }],
     ["/console/settings/realtime.user_connections", { page: "settings", setting: "realtime.user_connections" }],
     ["/console/history?setting=geoip.sources&q=ops", { page: "history", setting: "geoip.sources", q: "ops" }],
+    ["/console/notifications", { page: "notifications", tab: "business" }],
+    ["/console/notifications?tenant=*&from=2026-12-01&to=2026-12-14&category=order.shipped", { page: "notifications", tab: "business", tenant: "*", from: "2026-12-01", to: "2026-12-14", category: "order.shipped" }],
+    ["/console/notifications/7203849120", { page: "notifications", tab: "business", id: "7203849120" }],
+    ["/console/notifications/deliveries?state=invalid_endpoint&channel=whatsapp&source=business", { page: "notifications", tab: "deliveries", state: "invalid_endpoint", channel: "whatsapp", source: "business" }],
+    ["/console/notifications/deliveries/42?tenant=shop-7", { page: "notifications", tab: "deliveries", id: "42", tenant: "shop-7" }],
+    ["/console/notifications/audit?source=platform&entity=device", { page: "notifications", tab: "audit", source: "platform", entity: "device" }],
   ];
   for (const [address, route] of cases) {
     const parsed = parse(parseConsole, address);
@@ -92,7 +98,12 @@ test("console addresses", () => {
   for (const entry of ["/console", "/console/", "/console.html"]) assert.deepEqual(parse(parseConsole, entry), { page: "entry" }, entry);
   assert.equal(formatConsole(parse(parseConsole, "/console/live?range=7d")), "/console/live");
   assert.equal(formatConsole(parse(parseConsole, "/console/queues?customized=yes")), "/console/queues");
-  for (const unknown of ["/console/billing", "/console/live/x", "/console/queues/a/b", "/console.html/live", "/consoles"]) {
+  // Each tab keeps only its own filters, and invalid values are dropped.
+  assert.equal(formatConsole(parse(parseConsole, "/console/notifications?state=delivered&entity=device&from=2026-13-01&category=a")), "/console/notifications?category=a");
+  assert.equal(formatConsole(parse(parseConsole, "/console/notifications/deliveries?category=a&state=lost&source=im_call")), "/console/notifications/deliveries?source=im_call");
+  assert.equal(formatConsole(parse(parseConsole, "/console/notifications/audit?source=im_call&entity=topic")), "/console/notifications/audit?entity=topic");
+  for (const unknown of ["/console/billing", "/console/live/x", "/console/queues/a/b", "/console.html/live", "/consoles",
+    "/console/notifications/1/2", "/console/notifications/audit/1", "/console/notifications/deliveries/x", "/console/notifications/deliveries/0"]) {
     assert.deepEqual(parse(parseConsole, unknown), { page: "not-found" }, unknown);
   }
 });

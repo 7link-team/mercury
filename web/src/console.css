@@ -475,3 +475,57 @@ p.notice:empty { display: none; }
   .segmented { width: 100%; }
   .segmented button { flex: 1; }
 }
+
+/* Notification records: tabs as links, a filter bar, record tables whose rows open a drawer. */
+.record-tabs { justify-self: start; flex-wrap: wrap; border-radius: 22px; }
+.record-tabs a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 18px; border-radius: 999px; color: var(--muted); font-weight: 600; text-decoration: none; }
+.record-tabs a:hover { color: var(--ink); }
+.record-tabs a[aria-current="page"] { background: var(--primary); color: var(--on-primary); }
+.records-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 10px 12px; align-items: end; }
+.records-filters .field.grow { grid-column: span 2; }
+.records-filters select, .records-filters input { width: 100%; }
+.records-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.records-days { grid-column: 1 / -1; }
+.records-count { margin: 0; }
+.badge.state-ok { background: var(--ok-bg); color: var(--ok); }
+.badge.state-warn { background: var(--warn-bg); color: var(--warn); }
+.badge.state-bad { background: var(--bad-bg); color: var(--bad); }
+.badge.state-muted { background: var(--soft); color: var(--muted); }
+.count-chip { display: inline-flex; align-items: baseline; gap: 2px; padding: 1px 9px; border-radius: 999px; background: var(--tint); color: var(--link); font-size: 12px; white-space: nowrap; }
+.count-chip strong { font-variant-numeric: tabular-nums; }
+.count-chip.state-ok { background: var(--ok-bg); color: var(--ok); }
+.count-chip.state-warn { background: var(--warn-bg); color: var(--warn); }
+.count-chip.state-bad { background: var(--bad-bg); color: var(--bad); }
+.count-chip.state-muted { background: var(--soft); color: var(--muted); }
+.reason { overflow-wrap: break-word; }
+.records-table :is(th, td), .record-detail .table-scroll :is(th, td) { overflow-wrap: break-word; }
+.records-table time, .record-detail .table-scroll time { white-space: nowrap; }
+.record-facts a { color: var(--link); font-weight: 600; }
+.clip { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.table-scroll tbody tr.is-link { cursor: pointer; }
+.record-open { color: var(--link); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.record-open:hover { text-decoration: underline; }
+.record-change summary { min-height: 32px; cursor: pointer; color: var(--link); font-weight: 600; }
+.record-change dl { display: grid; gap: 4px; margin: 6px 0 0; }
+.record-change dt { color: var(--muted); font-size: 12px; }
+.record-change dd { margin: 0; }
+.record-change pre { margin: 0; max-width: 360px; max-height: 200px; overflow: auto; padding: 6px 8px; border-radius: 8px; background: var(--soft); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-detail { padding-bottom: 20px; }
+.record-facts code { overflow-wrap: anywhere; }
+.record-section { display: grid; gap: 10px; }
+.record-section h3 { font-size: 14px; color: var(--ink); }
+.record-targets, .record-deliveries { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.record-target { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); }
+.record-target-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.record-deliveries li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.record-deliveries a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 600; text-decoration: none; }
+@media (max-width: 767px) {
+  .records-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .records-filters .field.grow, .records-actions { grid-column: 1 / -1; }
+  .records-actions button { flex: 1 1 0; }
+  .record-tabs { width: 100%; }
+  .record-tabs a { flex: 1 1 auto; padding: 0 12px; }
+  .clip { max-width: 60vw; }
+  .record-change pre { max-width: 100%; }
+  table.cards td:has(> .record-change) { display: grid; text-align: start; }
+}

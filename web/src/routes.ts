@@ -21,12 +21,28 @@ export type WorkbenchRoute =
   | { page: "admin"; panel: AdminPanel; id?: string }
   | { page: "not-found" };
 
-export type ConsolePage = "live" | "queues" | "overview" | "settings" | "history";
+export type ConsolePage = "live" | "queues" | "notifications" | "overview" | "settings" | "history";
 export type TrendRange = "1h" | "6h" | "24h";
+/** The tabs of the notification records page: business notifications, deliveries and the audit trail. */
+export type NotificationTab = "business" | "deliveries" | "audit";
+export const notificationStates = ["queued", "accepted", "delivered", "rejected", "invalid_endpoint", "expired", "skipped", "canceled"] as const;
+export const notificationChannels = ["apns", "pushkit", "fcm", "sms", "email", "whatsapp", "inbox"] as const;
+export const deliverySources = ["im_message", "im_call", "business"] as const;
+export const auditSources = ["platform", "user", "console", "worker", "migration"] as const;
+export const auditEntities = ["device", "category", "preference", "notification", "contact", "policy", "topic"] as const;
+/**
+ * Filters of the notification records page. `from` and `to` are days in the
+ * viewer's time zone, both included. Each tab reads only the filters it has:
+ * business: category; deliveries: state, channel and source; audit: source and entity.
+ */
+export interface NotificationFilters {
+  tenant?: string; from?: string; to?: string; category?: string; state?: string; channel?: string; source?: string; entity?: string;
+}
 export type ConsoleRoute =
   | { page: "entry" }
   | { page: "live"; tenant?: string; range?: TrendRange }
   | { page: "queues"; queue?: string; q?: string; customized?: boolean }
+  | ({ page: "notifications"; tab?: NotificationTab; id?: string } & NotificationFilters)
   | { page: "overview"; q?: string }
   | { page: "settings"; setting?: string }
   | { page: "history"; setting?: string; q?: string }
@@ -138,14 +154,32 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
   const parts = segments(pathname);
   const query = new URLSearchParams(search);
   if (!parts || (parts[0] !== "console" && parts[0] !== "console.html")) return { page: "not-found" };
-  const [first, page, item, ...rest] = parts;
+  const [first, page, item, sub, ...rest] = parts;
   if (!page) return { page: "entry" };
-  if (first !== "console" || rest.length) return { page: "not-found" };
+  if (first !== "console" || rest.length || (sub && page !== "notifications")) return { page: "not-found" };
   switch (page) {
     case "live":
       return item ? { page: "not-found" } : { page: "live", tenant: text(query, "tenant", 100)?.toLowerCase(), range: oneOf<TrendRange>(query, "range", ranges) };
     case "queues":
       return { page: "queues", queue: item, q: text(query, "q"), customized: query.get("customized") === "1" || undefined };
+    case "notifications": {
+      // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit
+      const tab: NotificationTab = item === "deliveries" || item === "audit" ? item : "business";
+      const id = tab === "business" ? item : sub;
+      if ((tab === "business" && sub) || (tab === "audit" && sub) || (tab === "deliveries" && sub && !/^[1-9]\d{0,18}$/.test(sub))) return { page: "not-found" };
+      const filters: NotificationFilters = { tenant: text(query, "tenant", 63)?.toLowerCase(), from: day(query, "from"), to: day(query, "to") };
+      if (tab === "business") filters.category = text(query, "category", 64);
+      if (tab === "deliveries") {
+        filters.state = oneOf(query, "state", notificationStates);
+        filters.channel = oneOf(query, "channel", notificationChannels);
+        filters.source = oneOf(query, "source", deliverySources);
+      }
+      if (tab === "audit") {
+        filters.source = oneOf(query, "source", auditSources);
+        filters.entity = oneOf(query, "entity", auditEntities);
+      }
+      return { page: "notifications", tab, id, ...filters };
+    }
     case "overview":
       return item ? { page: "not-found" } : { page: "overview", q: text(query, "q", 64)?.toLowerCase() };
     case "settings":
@@ -162,6 +196,10 @@ export function formatConsole(route: ConsoleRoute): string {
     case "not-found": return "/console";
     case "live": return address(["console", "live"], [["tenant", route.tenant], ["range", route.range]]);
     case "queues": return address(["console", "queues", route.queue], [["q", route.q], ["customized", route.customized ? "1" : undefined]]);
+    case "notifications":
+      return address(["console", "notifications", route.tab === "business" ? undefined : route.tab, route.tab === "audit" ? undefined : route.id],
+        [["tenant", route.tenant], ["from", route.from], ["to", route.to], ["category", route.category], ["state", route.state],
+          ["channel", route.channel], ["source", route.source], ["entity", route.entity]]);
     case "overview": return address(["console", "overview"], [["q", route.q]]);
     case "settings": return address(["console", "settings", route.setting]);
     case "history": return address(["console", "history"], [["setting", route.setting], ["q", route.q]]);
