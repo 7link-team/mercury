@@ -26,7 +26,7 @@ import (
 const (
 	KindPushApp   = "push_app"   // name: the app ID; document: {apns, fcm}
 	KindSMS       = "sms"        // name: the provider name; document: one SMS provider
-	KindSMSRoutes = "sms_routes" // name: default; document: {routes, callback_key}
+	KindSMSRoutes = "sms_routes" // name: default; document: {routes, callback_key (legacy, shared)}
 	KindEmail     = "email"      // name: default; document: the mail gateway
 	KindWhatsApp  = "whatsapp"   // name: default; document: the WhatsApp Cloud API account
 )
@@ -46,7 +46,7 @@ func Secrets(kind string) []string {
 	case KindPushApp:
 		return []string{"apns.key", "fcm.credentials"}
 	case KindSMS:
-		return []string{"access_key_secret", "password"}
+		return []string{"access_key_secret", "password", "callback_key"}
 	case KindSMSRoutes:
 		return []string{"callback_key"}
 	case KindEmail:

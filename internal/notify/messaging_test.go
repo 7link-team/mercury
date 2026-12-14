@@ -251,6 +251,49 @@ func TestReports(t *testing.T) {
 	if !s.CallbackKey("sms", "k") || s.CallbackKey("sms", "x") || s.CallbackKey("email", "") || !s.WhatsAppVerify("subscribe", "verify-token-123") {
 		t.Error("callback keys")
 	}
+	s.active.Store(&providers{sms: map[string]smsProvider{"oneway-a": {kind: "onewaysms", key: "key-a"}, "legacy": {kind: "aliyun"}}})
+	if kind, ok := s.SMSCallback("oneway-a", "key-a"); !ok || kind != "onewaysms" {
+		t.Error("provider key refused")
+	}
+	for _, c := range [][2]string{{"oneway-a", "key-b"}, {"oneway-b", "key-a"}, {"legacy", ""}, {"", ""}} {
+		if _, ok := s.SMSCallback(c[0], c[1]); ok {
+			t.Errorf("accepted %v", c)
+		}
+	}
+}
+
+func TestSMSCallbackKeys(t *testing.T) {
+	provider := func(key string) string {
+		document := `{"type":"onewaysms","endpoint":"https://sms.example.com","username":"u","password":"p","sender_id":"S"`
+		if key != "" {
+			document += `,"callback_key":"` + key + `"`
+		}
+		return document + "}"
+	}
+	routes := func(key string) json.RawMessage {
+		if key == "" {
+			return json.RawMessage(`{"routes":{"*":"a"}}`)
+		}
+		return json.RawMessage(`{"routes":{"*":"a"},"callback_key":"` + key + `"}`)
+	}
+	good, shared := strings.Repeat("p", 32), strings.Repeat("s", 32)
+	for _, c := range []struct {
+		own, shared string
+		ok          bool
+	}{{good, "", true}, {"", shared, true}, {good, shared, true}, {"", "", false}, {"short", "", false}, {good, "short", false}} {
+		err := CheckItems(Items{{KindSMS, "a"}: json.RawMessage(provider(c.own)), {KindSMSRoutes, "default"}: routes(c.shared)})
+		if (err == nil) != c.ok {
+			t.Errorf("own %q shared %q: %v", c.own, c.shared, err)
+		}
+	}
+	// A provider's key reaches its report URL check.
+	s := New(nil)
+	if err := s.ApplyConfig(Items{{KindSMS, "a"}: json.RawMessage(provider(good)), {KindSMSRoutes, "default"}: routes(shared)}); err != nil {
+		t.Fatal(err)
+	}
+	if kind, ok := s.SMSCallback("a", good); !ok || kind != "onewaysms" || !s.CallbackKey("sms", shared) || s.CallbackKey("sms", good) {
+		t.Error("keys in effect")
+	}
 }
 
 func TestUnsubscribeToken(t *testing.T) {

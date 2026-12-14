@@ -2147,6 +2147,10 @@
             ],
             "type": "string"
           },
+          "report_path": {
+            "description": "Delivery report URL path with its key, for SMS providers and the email gateway: prefix it with the public origin and give it to the provider",
+            "type": "string"
+          },
           "revision": {
             "type": "string"
           },
@@ -2342,7 +2346,9 @@
             "description": "Keep the item but leave it out of the configuration",
             "type": "boolean"
           },
-          "document": {},
+          "document": {
+            "description": "Secret fields left out or sent as {\"set\": true} keep their value; \"\" clears one. The callback_key of an SMS provider or the email gateway is generated when absent and replaced on {\"rotate\": true}."
+          },
           "reason": {
             "maxLength": 200,
             "type": "string"
@@ -14591,6 +14597,8 @@
     },
     "/v1/notification-callbacks/aliyun/{key}": {
       "post": {
+        "deprecated": true,
+        "description": "Deprecated: use /v1/notification-callbacks/sms/{provider}/{key}. Accepts the shared sms.callback_key of IM_PUSH_CONFIG and matches the reports among every SMS provider's deliveries.",
         "operationId": "reportAliyunSMS",
         "parameters": [
           {
@@ -14677,7 +14685,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Aliyun SMS delivery reports (SmsReport)",
+        "summary": "Aliyun SMS delivery reports (deprecated)",
         "tags": [
           "Notification callbacks"
         ]
@@ -14685,6 +14693,7 @@
     },
     "/v1/notification-callbacks/email/{key}": {
       "post": {
+        "description": "The URL carries the email gateway's callback_key; the console generates it and shows this URL.",
         "operationId": "reportEmail",
         "parameters": [
           {
@@ -14777,6 +14786,8 @@
     },
     "/v1/notification-callbacks/onewaysms/{key}": {
       "get": {
+        "deprecated": true,
+        "description": "Deprecated: use /v1/notification-callbacks/sms/{provider}/{key}. Accepts the shared sms.callback_key of IM_PUSH_CONFIG and matches the report among every SMS provider's deliveries.",
         "operationId": "reportOneWaySMS",
         "parameters": [
           {
@@ -14869,7 +14880,227 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "OneWaySMS delivery report",
+        "summary": "OneWaySMS delivery report (deprecated)",
+        "tags": [
+          "Notification callbacks"
+        ]
+      }
+    },
+    "/v1/notification-callbacks/sms/{provider}/{key}": {
+      "get": {
+        "description": "The delivery report URL of one OneWaySMS provider, shown in the console. 404 for another type, an unknown provider or a wrong key.",
+        "operationId": "reportSMSProviderGet",
+        "parameters": [
+          {
+            "description": "The SMS provider name",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "description": "The SMS provider name",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The provider's callback_key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The provider's callback_key",
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "mtid",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "SMS delivery report (OneWaySMS)",
+        "tags": [
+          "Notification callbacks"
+        ]
+      },
+      "post": {
+        "description": "The delivery report URL of one Aliyun provider, shown in the console. 404 for another type, an unknown provider or a wrong key.",
+        "operationId": "reportSMSProviderPost",
+        "parameters": [
+          {
+            "description": "The SMS provider name",
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "description": "The SMS provider name",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The provider's callback_key",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "The provider's callback_key",
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AliyunReply"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "SMS delivery reports (Aliyun SmsReport)",
         "tags": [
           "Notification callbacks"
         ]
@@ -23041,7 +23272,7 @@
       "name": "Notifications"
     },
     {
-      "description": "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, and the one-click unsubscribe link in marketing email. SMS and email report URLs carry the callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.",
+      "description": "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, and the one-click unsubscribe link in marketing email. Each SMS provider's report URL names it and carries its own callback_key, the email URL the gateway's; the console generates the keys and shows the URLs. WhatsApp signs its body.",
       "name": "Notification callbacks"
     },
     {

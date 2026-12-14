@@ -411,3 +411,169 @@ func TestNotificationChannelsMySQL(t *testing.T) {
 		t.Fatalf("rows after revoke: %d", after)
 	}
 }
+
+// sameIDSender accepts every message with one message ID, as two accounts of
+// one provider can.
+type sameIDSender struct {
+	id   string
+	sent chan notify.Envelope
+}
+
+func (f *sameIDSender) Send(_ context.Context, e notify.Envelope) notify.Result {
+	f.sent <- e
+	return notify.Result{Outcome: notify.Accepted, Status: 200, MessageID: f.id, Segments: 1}
+}
+
+// Each SMS provider's report URL updates only that provider's deliveries.
+func TestSMSProviderReportsMySQL(t *testing.T) {
+	dsn := os.Getenv("IM_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("IM_TEST_MYSQL_DSN is unset")
+	}
+	ctx := t.Context()
+	if err := storage.Migrate(ctx, dsn); err != nil {
+		t.Fatal(err)
+	}
+	db, err := storage.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	service := newMySQLSupport(t, db)
+	tenant := "smsrep-" + strings.ToLower(rand.Text())
+	const password = "sample secure test password"
+	if err := service.BootstrapAdmin(ctx, tenant, "Org "+tenant, "owner", password); err != nil {
+		t.Fatal(err)
+	}
+	signer := testPlatform(t, service)
+	mtid := "mt-" + tenant
+	sentA := &sameIDSender{id: mtid, sent: make(chan notify.Envelope, 4)}
+	sentB := &sameIDSender{id: mtid, sent: make(chan notify.Envelope, 4)}
+	aliyun := &sameIDSender{id: "biz-" + tenant, sent: make(chan notify.Envelope, 4)}
+	keyA, keyB, keyAliyun, shared := strings.Repeat("a", 43), strings.Repeat("b", 43), strings.Repeat("c", 43), strings.Repeat("s", 40)
+	service.Notifier().ConfigureChannels(notify.Channels{
+		SMS:      map[string]notify.Sender{"oneway-a": sentA, "oneway-b": sentB, "aliyun-cn": aliyun},
+		SMSTypes: map[string]string{"oneway-a": "onewaysms", "oneway-b": "onewaysms", "aliyun-cn": "aliyun"},
+		SMSKeys:  map[string]string{"oneway-a": keyA, "oneway-b": keyB, "aliyun-cn": keyAliyun},
+		Routes:   map[string]string{"60": "oneway-a", "65": "oneway-b", "*": "aliyun-cn"}, SMSKey: shared,
+	})
+	service.ConfigureNotifyLimits(notify.Limits{AddressHourly: 1000})
+	var ready atomic.Bool
+	api := handler(&ready, service)
+	call := func(method, target, token, body string) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, target, strings.NewReader(body))
+		request.RemoteAddr = "198.51.100.32:4000"
+		if body != "" {
+			request.Header.Set("Content-Type", "application/json")
+		}
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		response := httptest.NewRecorder()
+		api.ServeHTTP(response, request)
+		return response
+	}
+	check := func(method, target, token, body string, status int, out any) {
+		t.Helper()
+		response := call(method, target, token, body)
+		if response.Code != status {
+			t.Fatalf("%s %s returned %d, want %d: %s", method, target, response.Code, status, response.Body)
+		}
+		if out != nil {
+			if err := json.Unmarshal(response.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	org := map[string]any{"id": tenant}
+	platform := func(path string, claims map[string]any, out any) {
+		t.Helper()
+		check("POST", path, "", assertion(signer, claims), 200, out)
+	}
+	var owner support.Session
+	check("POST", "/v1/staff/login", "", `{"tenant":"`+tenant+`","login":"owner","password":"`+password+`"}`, 200, &owner)
+	platform("/v1/platform/notification-categories", map[string]any{"act": "notify.category", "tenant": org,
+		"category": map[string]any{"key": "account.security", "kind": "transactional", "names": map[string]string{"en-US": "Security"}}}, nil)
+	platform("/v1/platform/notification-templates", map[string]any{"act": "notify.template", "tenant": org, "template": map[string]any{
+		"key": "login_code", "channel": "sms", "body": "Code {{code}}", "variables": []string{"code"},
+		"provider_refs": map[string]string{"aliyun-cn": "SMS_100"}}}, nil)
+
+	work, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); service.DeliverPush(work, slog.Default()) }()
+	defer func() { stop(); <-done }()
+
+	suffix := fmt.Sprintf("%07d", time.Now().UnixNano()%10000000)
+	var sent support.NotificationSent
+	platform("/v1/platform/notifications", map[string]any{"act": "notify", "tenant": org, "notification": map[string]any{
+		"client_ref": "otp-" + suffix, "category": "account.security", "channels": []string{"sms"},
+		"template": map[string]any{"key": "login_code", "vars": map[string]string{"code": "1"}},
+		"targets":  []map[string]any{{"phone": "+6019" + suffix}, {"phone": "+6591" + suffix}, {"phone": "+4479" + suffix}}}}, &sent)
+	if sent.Queued != 3 {
+		t.Fatalf("sent %+v", sent)
+	}
+	for _, sender := range []*sameIDSender{sentA, sentB, aliyun} {
+		select {
+		case <-sender.sent:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: nothing sent", sender.id)
+		}
+	}
+	states := func() map[string]string {
+		t.Helper()
+		var page notify.Page[notify.DeliveryRecord]
+		check("GET", "/v1/console/notification-deliveries?channel=sms&notification="+sent.ID.String(), owner.Token, "", 200, &page)
+		result := map[string]string{}
+		for _, d := range page.Items {
+			result[d.Provider] = d.State
+		}
+		return result
+	}
+	wait := func(want map[string]string) {
+		t.Helper()
+		var got map[string]string
+		for range 50 {
+			if got = states(); fmt.Sprint(got) == fmt.Sprint(want) {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		t.Fatalf("deliveries %v, want %v", got, want)
+	}
+	wait(map[string]string{"oneway-a": "accepted", "oneway-b": "accepted", "aliyun-cn": "accepted"})
+
+	// Wrong keys, another provider's key, unknown providers and the other type's method answer 404.
+	for _, c := range [][2]string{
+		{"GET", "/v1/notification-callbacks/sms/oneway-b/" + keyA + "?mtid=" + mtid + "&status=1"},
+		{"GET", "/v1/notification-callbacks/sms/oneway-b/wrong?mtid=" + mtid + "&status=1"},
+		{"GET", "/v1/notification-callbacks/sms/oneway-c/" + keyB + "?mtid=" + mtid + "&status=1"},
+		{"GET", "/v1/notification-callbacks/sms/aliyun-cn/" + keyAliyun + "?mtid=" + mtid + "&status=1"},
+		{"POST", "/v1/notification-callbacks/sms/oneway-b/" + keyB},
+		{"GET", "/v1/notification-callbacks/onewaysms/" + keyB + "?mtid=" + mtid + "&status=1"},
+	} {
+		body := ""
+		if c[0] == "POST" {
+			body = `[{"success":true,"biz_id":"` + mtid + `"}]`
+		}
+		if response := call(c[0], c[1], "", body); response.Code != 404 {
+			t.Fatalf("%s %s: %d %s", c[0], c[1], response.Code, response.Body)
+		}
+	}
+	// B's report carries the message ID A also has: only B's delivery changes.
+	check("GET", "/v1/notification-callbacks/sms/oneway-b/"+keyB+"?mtid="+mtid+"&status=1", "", "", 200, nil)
+	wait(map[string]string{"oneway-a": "accepted", "oneway-b": "delivered", "aliyun-cn": "accepted"})
+	// Aliyun posts to its own URL and gets its own reply.
+	var reply struct {
+		Code int    `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	check("POST", "/v1/notification-callbacks/sms/aliyun-cn/"+keyAliyun, "", `[{"success":false,"err_code":"MK:0001","biz_id":"biz-`+tenant+`"}]`, 200, &reply)
+	if reply.Code != 0 || reply.Msg != "成功" {
+		t.Fatalf("aliyun reply %+v", reply)
+	}
+	wait(map[string]string{"oneway-a": "accepted", "oneway-b": "delivered", "aliyun-cn": "rejected"})
+	// The v2.1.0 URL with the shared key still applies reports, across providers.
+	check("GET", "/v1/notification-callbacks/onewaysms/"+shared+"?mtid="+mtid+"&status=1", "", "", 200, nil)
+	wait(map[string]string{"oneway-a": "delivered", "oneway-b": "delivered", "aliyun-cn": "rejected"})
+}

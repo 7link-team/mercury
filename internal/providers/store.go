@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,6 +105,9 @@ type Integration struct {
 	UpdatedBy string     `json:"updated_by,omitempty"`
 	// Problem says why a stored console value is not in effect: unreadable (it does not decrypt) or locked.
 	Problem string `json:"problem,omitempty" enum:"unreadable,locked"`
+	// ReportPath is the delivery report URL path, with its key, of an SMS
+	// provider or the email gateway, for the operator to give the provider.
+	ReportPath string `json:"report_path,omitempty" doc:"Delivery report URL path with its key, for SMS providers and the email gateway: prefix it with the public origin and give it to the provider"`
 }
 
 // IntegrationKind describes one configurable kind.
@@ -208,8 +212,10 @@ func (s *Store) List(ctx context.Context) (Integrations, error) {
 		item := Integration{Kind: row.kind, Name: row.name, Source: "console", Environment: environment, Disabled: row.disabled,
 			Document: redact(row.kind, row.document), Revision: strconv.FormatInt(revisions[key], 10), UpdatedAt: &at,
 			UpdatedBy: strconv.FormatInt(row.updatedBy, 10)}
-		if _, err := s.open(key, row.document); err != nil {
+		if plain, err := s.open(key, row.document); err != nil {
 			item.Problem = "unreadable"
+		} else {
+			item.ReportPath = reportPath(key, plain)
 		}
 		if s.locked[row.kind] {
 			item.Problem = "locked"
@@ -219,7 +225,7 @@ func (s *Store) List(ctx context.Context) (Integrations, error) {
 	for key, raw := range s.baseline {
 		if !seen[key] {
 			result.Items = append(result.Items, Integration{Kind: key.Kind, Name: key.Name, Source: "environment", Environment: true,
-				Document: redact(key.Kind, raw), Revision: strconv.FormatInt(revisions[key], 10)})
+				Document: redact(key.Kind, raw), Revision: strconv.FormatInt(revisions[key], 10), ReportPath: reportPath(key, raw)})
 		}
 	}
 	slices.SortFunc(result.Items, func(a, b Integration) int {
@@ -229,6 +235,37 @@ func (s *Store) List(ctx context.Context) (Integrations, error) {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return result, nil
+}
+
+// generatedKey is the secret field the store creates for a kind: the key of
+// the delivery report URL, made when a save has none and on {"rotate": true}.
+var generatedKey = map[string]string{notify.KindSMS: "callback_key", notify.KindEmail: "callback_key"}
+
+// reportPath is the delivery report URL path of an SMS provider or the email
+// gateway, from its plain document; empty without a key.
+func reportPath(key notify.ItemKey, plain json.RawMessage) string {
+	if generatedKey[key.Kind] == "" {
+		return ""
+	}
+	var document struct {
+		CallbackKey string `json:"callback_key"`
+	}
+	if json.Unmarshal(plain, &document) != nil || document.CallbackKey == "" {
+		return ""
+	}
+	if key.Kind == notify.KindEmail {
+		return "/v1/notification-callbacks/email/" + url.PathEscape(document.CallbackKey)
+	}
+	return "/v1/notification-callbacks/sms/" + url.PathEscape(key.Name) + "/" + url.PathEscape(document.CallbackKey)
+}
+
+// newCallbackKey is 32 random bytes, base64url.
+func newCallbackKey() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // revisions are the most recent change of each item, tests excluded.
@@ -291,7 +328,9 @@ func (s *Store) prepare(ctx context.Context, key notify.ItemKey, document json.R
 	default:
 		return nil, err
 	}
-	keepSecrets(key.Kind, incoming, previous)
+	if err := completeSecrets(key.Kind, incoming, previous); err != nil {
+		return nil, err
+	}
 	raw, _ := json.Marshal(incoming)
 	if err := notify.ConsoleItem(key, raw); err != nil {
 		return nil, invalid(err)
@@ -302,6 +341,8 @@ func (s *Store) prepare(ctx context.Context, key notify.ItemKey, document json.R
 // Put stores a console value. revision is the one List returned; secret
 // fields left out (or sent as {"set": true}) keep their value, an empty
 // string clears them. A disabled item is left out of the configuration.
+// The callback_key of an SMS provider or the email gateway is generated
+// when there is none, and replaced on {"rotate": true}.
 func (s *Store) Put(ctx context.Context, kind, name string, document json.RawMessage, disabled bool, revision, reason string,
 	by settings.Editor) error {
 	if err := s.writable(kind); err != nil {
@@ -729,6 +770,22 @@ func keepSecrets(kind string, document, previous map[string]any) {
 			}
 		}
 	}
+}
+
+// completeSecrets keeps secrets as keepSecrets does, then generates the
+// report URL key of a kind that has one when it is missing or the document
+// sends {"rotate": true} for it.
+func completeSecrets(kind string, document, previous map[string]any) error {
+	generated := generatedKey[kind]
+	request, _ := document[generated].(map[string]any)
+	rotate, _ := request["rotate"].(bool)
+	keepSecrets(kind, document, previous)
+	if generated == "" || (!rotate && document[generated] != nil) {
+		return nil
+	}
+	key, err := newCallbackKey()
+	document[generated] = key
+	return err
 }
 
 // seal replaces each secret of a plain document by its sealed form.

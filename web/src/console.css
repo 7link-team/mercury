@@ -586,6 +586,18 @@ label.file-button:hover { background: var(--soft); }
 .route-arrow { color: var(--muted); text-align: center; }
 .routes-field > .small { justify-self: start; }
 .integration-form input[aria-invalid="true"], .integration-form select[aria-invalid="true"], .integration-form textarea[aria-invalid="true"] { border-color: var(--bad); }
+/* Delivery report URL of an SMS provider or the email gateway. */
+.report-url { display: grid; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); min-width: 0; }
+.report-url h3 { margin: 0; font-size: 14px; }
+.report-url .hint { margin: 0; }
+.report-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.report-input { flex: 1 1 260px; min-width: 0; font-family: var(--mono); font-size: 12.5px; }
+.report-rotate { display: flex; justify-content: flex-start; }
+.copy-state { color: var(--muted); font-size: 12.5px; }
+.copy-state:empty { display: none; }
+.integration-report { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.report-label { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.report-code { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
 .test-dialog { width: min(480px, 100vw); }
 .test-result { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .test-result h3 { margin: 0; font-size: 14px; }

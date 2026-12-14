@@ -602,11 +602,12 @@ export const messagingConfig: Sample = { lang: "json", code: `{
   "apps": { "default": { "fcm": { "credentials_file": "/run/secrets/fcm.json", "project_id": "<Firebase project ID>" } } },
   "sms": {
     "providers": {
-      "oneway": { "type": "onewaysms", "username": "<user>", "password": "<password>", "sender_id": "INFO", "prefix": "RM0.00 " },
-      "aliyun-cn": { "type": "aliyun", "access_key_id": "<AccessKey ID>", "access_key_secret": "<AccessKey secret>", "sign_name": "<approved signature>" }
+      "oneway": { "type": "onewaysms", "username": "<user>", "password": "<password>", "sender_id": "INFO", "prefix": "RM0.00 ",
+                  "callback_key": "<32+ random characters; part of this provider's report URL>" },
+      "aliyun-cn": { "type": "aliyun", "access_key_id": "<AccessKey ID>", "access_key_secret": "<AccessKey secret>", "sign_name": "<approved signature>",
+                     "callback_key": "<32+ random characters; part of this provider's report URL>" }
     },
-    "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
-    "callback_key": "<32+ random characters; part of the report URLs>"
+    "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" }
   },
   "email": {
     "url": "https://mail-gateway.example.com/send",

@@ -53,6 +53,12 @@ type rawPage struct {
 	Body         []byte
 }
 
+// SMSReportPath names an SMS provider's delivery report URL.
+type SMSReportPath struct {
+	Provider string `path:"provider" maxLength:"64" doc:"The SMS provider name"`
+	Key      string `path:"key" maxLength:"256" doc:"The provider's callback_key"`
+}
+
 func registerNotifyChannels(api huma.API, s *Service) {
 	secured(api, "GET", "/v1/notification-inbox", "listNotificationInbox", func(ctx context.Context, a actor, in *struct {
 		App    string `query:"app" maxLength:"64" doc:"App ID; default when absent"`
@@ -131,16 +137,62 @@ func registerNotifyChannels(api huma.API, s *Service) {
 			return completedAction{Completed: err == nil}, err
 		})
 
-	// Provider delivery reports. The SMS and email URLs carry the
-	// callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.
+	// Provider delivery reports. Each SMS provider's URL names it and carries
+	// its own callback_key, and the email URL the gateway's; the console
+	// generates both. WhatsApp signs its body.
 	callback := func(op huma.Operation) huma.Operation {
 		op.MaxBodyBytes = 256 << 10
 		op.SkipValidateBody = true // providers post their own formats; the handlers parse them
 		op.Errors = []int{400, 401, 404}
 		return op
 	}
+	huma.Register(api, callback(huma.Operation{Method: http.MethodGet, Path: "/v1/notification-callbacks/sms/{provider}/{key}",
+		OperationID: "reportSMSProviderGet", Summary: "SMS delivery report (OneWaySMS)",
+		Description: "The delivery report URL of one OneWaySMS provider, shown in the console. 404 for another type, an unknown provider or a wrong key."}),
+		func(ctx context.Context, in *struct {
+			SMSReportPath
+			MTID   string `query:"mtid" maxLength:"128"`
+			Status string `query:"status" maxLength:"16"`
+		}) (*response[completedAction], error) {
+			if kind, ok := s.notifier.SMSCallback(in.Provider, in.Key); !ok || kind != "onewaysms" {
+				return nil, httpError(ErrNotFound)
+			}
+			if report, ok := notify.OneWayReport(in.MTID, in.Status); ok {
+				report.Provider = in.Provider
+				if err := s.notifier.Apply(ctx, []notify.Report{report}); err != nil {
+					return nil, httpError(err)
+				}
+			}
+			return &response[completedAction]{Body: completedAction{Completed: true}}, nil
+		})
+	huma.Register(api, callback(huma.Operation{Method: http.MethodPost, Path: "/v1/notification-callbacks/sms/{provider}/{key}",
+		OperationID: "reportSMSProviderPost", Summary: "SMS delivery reports (Aliyun SmsReport)",
+		Description: "The delivery report URL of one Aliyun provider, shown in the console. 404 for another type, an unknown provider or a wrong key."}),
+		func(ctx context.Context, in *struct {
+			SMSReportPath
+			RawBody []byte `contentType:"application/json"`
+		}) (*response[aliyunReply], error) {
+			if kind, ok := s.notifier.SMSCallback(in.Provider, in.Key); !ok || kind != "aliyun" {
+				return nil, httpError(ErrNotFound)
+			}
+			reports, err := notify.AliyunReports(in.RawBody)
+			if err == nil {
+				for i := range reports {
+					reports[i].Provider = in.Provider
+				}
+				err = s.notifier.Apply(ctx, reports)
+			}
+			if err != nil {
+				return nil, httpError(err)
+			}
+			return &response[aliyunReply]{Body: aliyunReply{Code: 0, Msg: "成功"}}, nil
+		})
+	// The v2.1.0 URLs with the shared sms.callback_key match reports by
+	// message ID across every provider.
 	huma.Register(api, callback(huma.Operation{Method: http.MethodGet, Path: "/v1/notification-callbacks/onewaysms/{key}",
-		OperationID: "reportOneWaySMS", Summary: "OneWaySMS delivery report"}),
+		OperationID: "reportOneWaySMS", Summary: "OneWaySMS delivery report (deprecated)", Deprecated: true,
+		Description: "Deprecated: use /v1/notification-callbacks/sms/{provider}/{key}. Accepts the shared sms.callback_key of IM_PUSH_CONFIG " +
+			"and matches the report among every SMS provider's deliveries."}),
 		func(ctx context.Context, in *struct {
 			Key    string `path:"key" maxLength:"256"`
 			MTID   string `query:"mtid" maxLength:"128"`
@@ -157,7 +209,9 @@ func registerNotifyChannels(api huma.API, s *Service) {
 			return &response[completedAction]{Body: completedAction{Completed: true}}, nil
 		})
 	huma.Register(api, callback(huma.Operation{Method: http.MethodPost, Path: "/v1/notification-callbacks/aliyun/{key}",
-		OperationID: "reportAliyunSMS", Summary: "Aliyun SMS delivery reports (SmsReport)"}),
+		OperationID: "reportAliyunSMS", Summary: "Aliyun SMS delivery reports (deprecated)", Deprecated: true,
+		Description: "Deprecated: use /v1/notification-callbacks/sms/{provider}/{key}. Accepts the shared sms.callback_key of IM_PUSH_CONFIG " +
+			"and matches the reports among every SMS provider's deliveries."}),
 		func(ctx context.Context, in *struct {
 			Key     string `path:"key" maxLength:"256"`
 			RawBody []byte `contentType:"application/json"`
@@ -205,7 +259,8 @@ func registerNotifyChannels(api huma.API, s *Service) {
 			return &response[completedAction]{Body: completedAction{Completed: true}}, nil
 		})
 	huma.Register(api, callback(huma.Operation{Method: http.MethodPost, Path: "/v1/notification-callbacks/email/{key}",
-		OperationID: "reportEmail", Summary: "Mail gateway delivery events"}),
+		OperationID: "reportEmail", Summary: "Mail gateway delivery events",
+		Description: "The URL carries the email gateway's callback_key; the console generates it and shows this URL."}),
 		func(ctx context.Context, in *struct {
 			Key  string `path:"key" maxLength:"256"`
 			Body struct {

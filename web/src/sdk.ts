@@ -355,12 +355,18 @@ export interface Integration {
   updated_at?: string; updated_by?: string;
   /** `unreadable`: the stored secrets do not decrypt and the environment value stays; `locked`: IM_CONSOLE_LOCK names the kind. */
   problem?: "unreadable" | "locked";
+  /** SMS providers and the email gateway: the delivery report URL path with its key, to prefix with the public origin and give the provider. */
+  report_path?: string;
 }
 export interface IntegrationKindInfo { kind: IntegrationKind; locked: boolean; single: boolean; secrets: string[] }
 export interface Integrations {
   /** False without IM_SETTINGS_KEY: nothing can be saved. */
   editable: boolean; kinds: IntegrationKindInfo[]; items: Integration[];
 }
+/**
+ * A save. Secret fields left out or sent as {"set": true} keep their value, "" clears one. The callback_key of an
+ * SMS provider or the email gateway is generated when absent; `{"callback_key": {"rotate": true}}` replaces it.
+ */
 export interface IntegrationSave { document: IntegrationDocument; revision: string; reason: string; disabled?: boolean }
 /** The target of a test: a device token (with `channel`), an E.164 number or an email address. */
 export interface IntegrationProbe {

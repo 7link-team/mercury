@@ -121,6 +121,67 @@ func TestKeepSecrets(t *testing.T) {
 	keepSecrets(notify.KindEmail, map[string]any{}, nil)
 }
 
+func TestCallbackKeyGeneration(t *testing.T) {
+	// A new SMS provider gets a 32-byte base64url key.
+	document := map[string]any{"type": "onewaysms"}
+	if err := completeSecrets(notify.KindSMS, document, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := document["callback_key"].(string)
+	if raw, err := base64.RawURLEncoding.DecodeString(first); err != nil || len(raw) != 32 {
+		t.Fatalf("generated key %q: %v", first, err)
+	}
+	// A save without the field, or with {"set": true}, keeps it.
+	for _, kept := range []map[string]any{{"type": "onewaysms"}, {"type": "onewaysms", "callback_key": map[string]any{"set": true}}} {
+		if err := completeSecrets(notify.KindSMS, kept, document); err != nil || kept["callback_key"] != first {
+			t.Errorf("kept %v: %v", kept, err)
+		}
+	}
+	// Rotate replaces it; an empty string makes a new one too.
+	for _, changed := range []map[string]any{{"callback_key": map[string]any{"rotate": true}}, {"callback_key": ""}} {
+		if err := completeSecrets(notify.KindSMS, changed, document); err != nil || changed["callback_key"] == first ||
+			len(changed["callback_key"].(string)) != 43 {
+			t.Errorf("rotated %v: %v", changed, err)
+		}
+	}
+	// A given key is used as it is; the email gateway keeps the environment's.
+	given := map[string]any{"callback_key": strings.Repeat("g", 40)}
+	if completeSecrets(notify.KindSMS, given, document); given["callback_key"] != strings.Repeat("g", 40) {
+		t.Errorf("given: %v", given)
+	}
+	email := map[string]any{"url": "https://mail.example.com"}
+	if completeSecrets(notify.KindEmail, email, map[string]any{"callback_key": strings.Repeat("e", 32)}); email["callback_key"] != strings.Repeat("e", 32) {
+		t.Errorf("email: %v", email)
+	}
+	// Other kinds never get one.
+	routes := map[string]any{"routes": map[string]any{"*": "a"}}
+	if completeSecrets(notify.KindSMSRoutes, routes, nil); routes["callback_key"] != nil {
+		t.Errorf("routes: %v", routes)
+	}
+}
+
+func TestReportPath(t *testing.T) {
+	sms := json.RawMessage(`{"type":"aliyun","callback_key":"abc_DEF-123"}`)
+	if got := reportPath(notify.ItemKey{Kind: notify.KindSMS, Name: "aliyun-cn"}, sms); got != "/v1/notification-callbacks/sms/aliyun-cn/abc_DEF-123" {
+		t.Errorf("sms: %s", got)
+	}
+	if got := reportPath(notify.ItemKey{Kind: notify.KindEmail, Name: "default"}, json.RawMessage(`{"callback_key":"a/b"}`)); got != "/v1/notification-callbacks/email/a%2Fb" {
+		t.Errorf("email: %s", got)
+	}
+	for _, item := range []struct {
+		kind string
+		raw  string
+	}{{notify.KindSMS, `{"type":"aliyun"}`}, {notify.KindSMSRoutes, `{"callback_key":"x"}`}, {notify.KindWhatsApp, `{"verify_token":"x"}`}} {
+		if got := reportPath(notify.ItemKey{Kind: item.kind, Name: "default"}, json.RawMessage(item.raw)); got != "" {
+			t.Errorf("%s: %s", item.kind, got)
+		}
+	}
+	audited := string(audit(notify.KindSMS, json.RawMessage(`{"type":"aliyun","callback_key":"abc_DEF-123"}`)))
+	if strings.Contains(audited, "abc_DEF") || !strings.Contains(audited, `"callback_key":"***"`) {
+		t.Errorf("audit: %s", audited)
+	}
+}
+
 func TestWritable(t *testing.T) {
 	locked, _ := ParseLock("sms")
 	s := New(nil, sealer(t), nil, nil, locked)

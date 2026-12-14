@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -235,8 +236,9 @@ func TestIntegrationsMySQL(t *testing.T) {
 		!strings.Contains(string(env.Document), `"password":{"set":true}`) || !strings.Contains(string(env.Document), `"sender_id":"ENV"`) {
 		t.Fatalf("environment item %+v", env)
 	}
-	if routes := find(all, "sms_routes", "default"); !strings.Contains(string(routes.Document), `"callback_key":{"set":true}`) {
-		t.Fatalf("routes %s", routes.Document)
+	if routes := find(all, "sms_routes", "default"); !strings.Contains(string(routes.Document), `"callback_key":{"set":true}`) ||
+		routes.ReportPath != "" || env.ReportPath != "" {
+		t.Fatalf("routes %+v, environment provider without its own key %+v", routes, env)
 	}
 
 	// The database may hold earlier runs: a fresh provider name, the routes' current revision.
@@ -255,13 +257,14 @@ func TestIntegrationsMySQL(t *testing.T) {
 		"revision": "0", "reason": "Push"}), 422, nil)
 	check("PUT", "/v1/console/integrations/storage/default", operator.Token, `{"document":{},"revision":"0","reason":"S3"}`, 422, nil)
 
-	// Save a provider, then route every number to it, keeping the callback key.
+	// Save a provider, then route every number to it; the routes keep the
+	// environment's shared callback key without sending it.
 	check("PUT", "/v1/console/integrations/sms/"+provider, operator.Token, body(map[string]any{"document": console1, "revision": "0",
 		"reason": "Second provider"}), 200, nil)
 	check("PUT", "/v1/console/integrations/sms/"+provider, operator.Token, body(map[string]any{"document": console1, "revision": "0",
 		"reason": "Concurrent editor"}), 409, nil)
 	check("PUT", "/v1/console/integrations/sms_routes/default", operator.Token, body(map[string]any{
-		"document": map[string]any{"routes": map[string]string{"*": provider}, "callback_key": map[string]bool{"set": true}},
+		"document": map[string]any{"routes": map[string]string{"*": provider}},
 		"revision": routesRevision, "reason": "Move all traffic"}), 200, nil)
 	for i, name := range []string{"editor", "worker"} {
 		logs[i].wait(t, name, 0, func(items []string) bool { return slices.Contains(items, "sms/"+provider) })
@@ -271,6 +274,13 @@ func TestIntegrationsMySQL(t *testing.T) {
 	if saved.Source != "console" || saved.Environment || saved.Revision == "0" || saved.UpdatedAt == nil ||
 		!strings.Contains(string(saved.Document), `"password":{"set":true}`) {
 		t.Fatalf("saved item %+v", saved)
+	}
+	// The provider got its own report URL key, shown to the operator as a path.
+	reportPrefix := "/v1/notification-callbacks/sms/" + provider + "/"
+	providerKey := strings.TrimPrefix(saved.ReportPath, reportPrefix)
+	if !strings.HasPrefix(saved.ReportPath, reportPrefix) || len(providerKey) != 43 ||
+		!strings.Contains(string(saved.Document), `"callback_key":{"set":true}`) || strings.Contains(string(saved.Document), providerKey) {
+		t.Fatalf("report path %q of %s", saved.ReportPath, saved.Document)
 	}
 	routes := find(all, "sms_routes", "default")
 	if routes.Source != "console" || !routes.Environment || !strings.Contains(string(routes.Document), `"callback_key":{"set":true}`) {
@@ -291,10 +301,18 @@ func TestIntegrationsMySQL(t *testing.T) {
 		!strings.Contains(keyDocument, `"sealed"`) {
 		t.Fatalf("unsubscribe key rows %d %s %v", keys, keyDocument, err)
 	}
-	// The callback key kept from the environment still authenticates reports on both replicas.
+	// The callback key kept from the environment still authenticates reports on both replicas,
+	// and so does the provider's own key.
 	if !editor.Notifier().CallbackKey("sms", callbackKey) || !worker.Notifier().CallbackKey("sms", callbackKey) {
 		t.Fatal("the kept callback key is not in effect")
 	}
+	if _, ok := worker.Notifier().SMSCallback(provider, providerKey); !ok {
+		t.Fatal("the provider's key is not in effect on the worker")
+	}
+	check("GET", saved.ReportPath+"?mtid=1&status=1", "", "", 200, nil)
+	check("GET", reportPrefix+strings.Repeat("x", 43)+"?mtid=1&status=1", "", "", 404, nil)
+	check("POST", saved.ReportPath, "", `[]`, 404, nil)
+	check("GET", "/v1/notification-callbacks/onewaysms/"+callbackKey+"?mtid=1&status=1", "", "", 200, nil)
 
 	// The editor queues; the worker replica sends with the console provider.
 	org := map[string]any{"id": tenant}
@@ -356,6 +374,9 @@ func TestIntegrationsMySQL(t *testing.T) {
 	if call := next(t); call.password != "console-password-2" {
 		t.Fatalf("rotated call %+v", call)
 	}
+	if kept := find(list(), "sms", provider); kept.ReportPath != saved.ReportPath {
+		t.Fatalf("a save without the key changed the report path: %s", kept.ReportPath)
+	}
 
 	// The audit names the editor and the reason and hides secrets.
 	var changes []providers.IntegrationChange
@@ -378,6 +399,59 @@ func TestIntegrationsMySQL(t *testing.T) {
 	if len(page) < 2 || page[0].ID != changes[2].ID || page[1].ID != changes[3].ID {
 		t.Fatalf("second page %+v", page)
 	}
+
+	// Rotating the key replaces the report URL at once; the audit hides both keys.
+	before = [2]int{}
+	for i := range logs {
+		before[i], _ = logs[i].applied()
+	}
+	check("PUT", "/v1/console/integrations/sms/"+provider, operator.Token, body(map[string]any{
+		"document": map[string]any{"type": "onewaysms", "endpoint": gateway.URL, "username": "console", "sender_id": "CONSOLE",
+			"callback_key": map[string]bool{"rotate": true}}, "revision": find(list(), "sms", provider).Revision, "reason": "Rotate the report key"}), 200, nil)
+	for i, name := range []string{"editor", "worker"} {
+		logs[i].wait(t, name, before[i], func([]string) bool { return true })
+	}
+	rotated := find(list(), "sms", provider)
+	if rotated.ReportPath == saved.ReportPath || !strings.HasPrefix(rotated.ReportPath, reportPrefix) ||
+		!strings.Contains(string(rotated.Document), `"password":{"set":true}`) {
+		t.Fatalf("rotated %+v", rotated)
+	}
+	check("GET", saved.ReportPath+"?mtid=1&status=1", "", "", 404, nil)
+	check("GET", rotated.ReportPath+"?mtid=1&status=1", "", "", 200, nil)
+	page = nil
+	check("GET", "/v1/console/integrations/changes?kind=sms", operator.Token, "", 200, &page)
+	if len(page) == 0 || page[0].Reason != "Rotate the report key" || !strings.Contains(string(page[0].OldDocument), `"callback_key":"***"`) ||
+		!strings.Contains(string(page[0].NewDocument), `"callback_key":"***"`) || strings.Contains(string(page[0].NewDocument), providerKey) {
+		t.Fatalf("rotation audit %+v", page)
+	}
+
+	// The email gateway gets a generated key and report URL too.
+	email := map[string]any{"url": gateway.URL, "token": strings.Repeat("t", 32), "from": "noreply@example.com",
+		"message_id_domain": "example.com", "public_url": "https://im.example.com"}
+	// Earlier runs removed theirs; a save sends the latest change of the item.
+	var emailRevision int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE((SELECT id FROM provider_config_changes WHERE tenant_id = 0 AND kind = 'email'
+		AND name = 'default' AND action <> 'test' ORDER BY changed_at DESC, id DESC LIMIT 1), 0)`).Scan(&emailRevision); err != nil {
+		t.Fatal(err)
+	}
+	check("PUT", "/v1/console/integrations/email/default", operator.Token, body(map[string]any{"document": email,
+		"revision": strconv.FormatInt(emailRevision, 10), "reason": "Mail gateway"}), 200, nil)
+	gatewayItem := find(list(), "email", "default")
+	if !strings.HasPrefix(gatewayItem.ReportPath, "/v1/notification-callbacks/email/") || len(gatewayItem.ReportPath) != len("/v1/notification-callbacks/email/")+43 {
+		t.Fatalf("email report path %q", gatewayItem.ReportPath)
+	}
+	for i, name := range []string{"editor", "worker"} {
+		logs[i].wait(t, name, 0, func(items []string) bool { return slices.Contains(items, "email/default") })
+	}
+	check("POST", gatewayItem.ReportPath, "", `{"events":[]}`, 200, nil)
+	email["callback_key"] = map[string]bool{"rotate": true}
+	check("PUT", "/v1/console/integrations/email/default", operator.Token, body(map[string]any{"document": email,
+		"revision": gatewayItem.Revision, "reason": "Rotate the mail key"}), 200, nil)
+	rotatedGateway := find(list(), "email", "default")
+	if rotatedGateway.ReportPath == gatewayItem.ReportPath || rotatedGateway.ReportPath == "" {
+		t.Fatalf("email rotation %q", rotatedGateway.ReportPath)
+	}
+	check("DELETE", "/v1/console/integrations/email/default?revision="+rotatedGateway.Revision+"&reason=Remove+the+gateway", operator.Token, "", 200, nil)
 
 	// Removing a provider the routes use is refused; reset the routes, then remove it.
 	all = list()

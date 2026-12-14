@@ -24,7 +24,8 @@ type IntegrationPath struct {
 // IntegrationSave is the body of a save.
 type IntegrationSave struct {
 	// Document is the item's configuration; secret fields left out or sent as {"set": true} keep their value, "" clears one.
-	Document json.RawMessage `json:"document"`
+	// The callback_key of an SMS provider or the email gateway is generated when absent; {"rotate": true} replaces it.
+	Document json.RawMessage `json:"document" doc:"Secret fields left out or sent as {\"set\": true} keep their value; \"\" clears one. The callback_key of an SMS provider or the email gateway is generated when absent and replaced on {\"rotate\": true}."`
 	Disabled bool            `json:"disabled,omitempty" doc:"Keep the item but leave it out of the configuration"`
 	Revision string          `json:"revision" maxLength:"20"`
 	Reason   string          `json:"reason" maxLength:"200"`

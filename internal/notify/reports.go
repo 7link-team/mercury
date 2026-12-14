@@ -102,6 +102,7 @@ func (s *Service) advance(ctx context.Context, tx *sql.Tx, tenant, id guid.ID, i
 // Report is a provider's delivery report for one message.
 type Report struct {
 	Channel   string // sms, email, whatsapp
+	Provider  string // the SMS provider name when the report URL names it; empty matches any
 	MessageID string // the provider's message ID
 	Delivery  int64  // or our delivery ID, when the provider echoes it
 	Delivered bool
@@ -134,13 +135,18 @@ func (s *Service) apply(ctx context.Context, r Report) error {
 	defer tx.Rollback()
 	var id int64
 	var segments sql.NullInt64
-	query, args := `SELECT id, segments FROM notify_deliveries WHERE channel = ? AND provider_message_id = ? AND state = 'accepted' FOR UPDATE`,
+	// Two accounts of one provider can issue the same message ID: a report
+	// from a provider's own URL matches only that provider's deliveries.
+	query, args := `SELECT id, segments FROM notify_deliveries WHERE channel = ? AND provider_message_id = ? AND state = 'accepted'`,
 		[]any{r.Channel, r.MessageID}
 	if r.Delivery > 0 {
-		query, args = `SELECT id, segments FROM notify_deliveries WHERE id = ? AND channel = ? AND state = 'accepted' FOR UPDATE`,
+		query, args = `SELECT id, segments FROM notify_deliveries WHERE id = ? AND channel = ? AND state = 'accepted'`,
 			[]any{r.Delivery, r.Channel}
 	}
-	err = tx.QueryRowContext(ctx, query, args...).Scan(&id, &segments)
+	if r.Provider != "" {
+		query, args = query+" AND provider = ?", append(args, r.Provider)
+	}
+	err = tx.QueryRowContext(ctx, query+" FOR UPDATE", args...).Scan(&id, &segments)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -181,7 +187,19 @@ func (s *Service) suppressDelivery(ctx context.Context, tx *sql.Tx, id int64, re
 		map[string]string{"reason": reason, "delivery": strconv.FormatInt(id, 10)})
 }
 
-// CallbackKey checks the secret in a provider report URL.
+// SMSCallback checks the key in an SMS provider's own report URL and returns
+// the provider's type (aliyun, onewaysms); ok is false for an unknown
+// provider or a wrong key.
+func (s *Service) SMSCallback(provider, key string) (kind string, ok bool) {
+	p, found := s.current().sms[provider]
+	if !found || p.key == "" || subtle.ConstantTimeCompare([]byte(p.key), []byte(key)) != 1 {
+		return "", false
+	}
+	return p.kind, true
+}
+
+// CallbackKey checks the secret in a provider report URL: the email
+// gateway's, or the shared SMS key of the v2.1.0 report URLs.
 func (s *Service) CallbackKey(channel, key string) bool {
 	keys := s.current().keys
 	want := map[string]string{"sms": keys.sms, "email": keys.email}[channel]

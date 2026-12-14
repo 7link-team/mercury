@@ -45,6 +45,7 @@ type Sender interface {
 type smsProvider struct {
 	kind   string // aliyun, onewaysms
 	sender Sender
+	key    string // its own report URL key; empty when only the shared sms.callback_key applies
 }
 
 // route picks the SMS provider for a number by its longest matching dialing
@@ -398,12 +399,15 @@ type smsProviderConfig struct {
 	Password        string `json:"password,omitempty"`
 	SenderID        string `json:"sender_id,omitempty"`
 	Prefix          string `json:"prefix,omitempty"`
+	// CallbackKey authenticates this provider's delivery report URL,
+	// /v1/notification-callbacks/sms/{name}/{key}. The console generates it.
+	CallbackKey string `json:"callback_key,omitempty"`
 }
 
 type smsConfig struct {
 	Providers   map[string]smsProviderConfig `json:"providers"`
 	Routes      map[string]string            `json:"routes"`
-	CallbackKey string                       `json:"callback_key"`
+	CallbackKey string                       `json:"callback_key,omitempty"` // shared key of the v2.1.0 report URLs
 }
 
 type emailConfig struct {
@@ -449,7 +453,7 @@ func loadSMS(config *smsConfig, client *http.Client) (map[string]smsProvider, ma
 	if len(config.Providers) == 0 || len(config.Providers) > 16 || len(config.Routes) == 0 || len(config.Routes) > 256 {
 		return nil, nil, errors.New("sms needs 1 to 16 providers and 1 to 256 routes")
 	}
-	if !goodSecret(config.CallbackKey) {
+	if config.CallbackKey != "" && !goodSecret(config.CallbackKey) {
 		return nil, nil, errors.New("sms callback_key must be 32 to 256 printable characters")
 	}
 	providers := map[string]smsProvider{}
@@ -457,6 +461,9 @@ func loadSMS(config *smsConfig, client *http.Client) (map[string]smsProvider, ma
 		provider, err := loadSMSProvider(name, p, client)
 		if err != nil {
 			return nil, nil, err
+		}
+		if provider.key == "" && config.CallbackKey == "" {
+			return nil, nil, fmt.Errorf("sms provider %s needs a callback_key for its delivery reports", name)
 		}
 		providers[name] = provider
 	}
@@ -476,6 +483,9 @@ func loadSMSProvider(name string, p smsProviderConfig, client *http.Client) (sms
 	if !appPattern.MatchString(name) {
 		return smsProvider{}, fmt.Errorf("invalid sms provider name %q", name)
 	}
+	if p.CallbackKey != "" && !goodSecret(p.CallbackKey) {
+		return smsProvider{}, fmt.Errorf("sms provider %s: callback_key must be 32 to 256 printable characters", name)
+	}
 	switch p.Type {
 	case "aliyun":
 		if p.Endpoint == "" {
@@ -484,7 +494,7 @@ func loadSMSProvider(name string, p smsProviderConfig, client *http.Client) (sms
 		if !secureURL(p.Endpoint) || p.AccessKeyID == "" || p.AccessKeySecret == "" || p.SignName == "" {
 			return smsProvider{}, fmt.Errorf("sms provider %s: aliyun needs access_key_id, access_key_secret and sign_name", name)
 		}
-		return smsProvider{kind: p.Type, sender: &aliyunSMS{client: client, endpoint: p.Endpoint,
+		return smsProvider{kind: p.Type, key: p.CallbackKey, sender: &aliyunSMS{client: client, endpoint: p.Endpoint,
 			keyID: p.AccessKeyID, keySecret: p.AccessKeySecret, signName: p.SignName, now: time.Now}}, nil
 	case "onewaysms":
 		if p.Endpoint == "" {
@@ -493,7 +503,7 @@ func loadSMSProvider(name string, p smsProviderConfig, client *http.Client) (sms
 		if !secureURL(p.Endpoint) || p.Username == "" || p.Password == "" || p.SenderID == "" || len(p.Prefix) > 40 {
 			return smsProvider{}, fmt.Errorf("sms provider %s: onewaysms needs username, password and sender_id", name)
 		}
-		return smsProvider{kind: p.Type, sender: &onewaySMS{client: client, endpoint: p.Endpoint,
+		return smsProvider{kind: p.Type, key: p.CallbackKey, sender: &onewaySMS{client: client, endpoint: p.Endpoint,
 			username: p.Username, password: p.Password, senderID: p.SenderID, prefix: p.Prefix}}, nil
 	}
 	return smsProvider{}, fmt.Errorf("sms provider %s: unknown type %q", name, p.Type)

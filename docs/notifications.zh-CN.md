@@ -188,11 +188,12 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
     "apps": { "default": { "fcm": { "project_id": "shop-app", "credentials_file": "/run/secrets/fcm.json" } } },
     "sms": {
       "providers": {
-        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 " },
-        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联" }
+        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 ",
+                    "callback_key": "32+ random characters" },
+        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联",
+                       "callback_key": "32+ random characters" }
       },
-      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
-      "callback_key": "32+ random characters"
+      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" }
     },
     "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
                "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
@@ -200,12 +201,14 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
   }
   ```
 
-  OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。WhatsApp 还可选配 `api_version` 和 `endpoint`。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
+  每个短信服务商有自己的 `callback_key`，用于它的送达回执地址。v2.1.0 共享的 `sms.callback_key` 仍然有效：没有自己密钥的服务商需要它，下面的旧回执地址也靠它继续工作。在运营控制台保存的服务商和邮件网关会自动生成密钥（32 个随机字节，base64url），控制台显示完整回执地址供复制，并可按需轮换密钥（[provider-config.md](provider-config.md)）。OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。WhatsApp 还可选配 `api_version` 和 `endpoint`。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
 - **谁收到什么。**已知用户的短信和 WhatsApp 发到其联系手机号，邮件发到其联系邮箱，使用联系方式中的语言（否则使用请求的 `locale`）。单独的 `{phone}` 或 `{email}` 接收人使用请求的 `locale`。偏好按渠道生效；屏蔽名单和按地址限频（`notify.address_hourly`，默认每个地址每个渠道每小时 10 条，跨组织计算）对每个地址都生效。
 - **发送。**每次短信、邮件或 WhatsApp 投递都在发送时渲染，所以期间修正过的模板会生效。重试规则与推送相同。无效的号码或地址以 `invalid_endpoint` 结束。
-- **送达回执**把 `accepted` 变为 `delivered` 或 `rejected`，失败时开始下一个降级步骤：
-  - OneWaySMS：`GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`。状态 0 和 1 为已送达，100 为中间状态并忽略，其余为失败。v3 只把 1 当作成功；这一点须在正式账号上与 OneWaySMS 确认。
-  - 阿里云：`POST /v1/notification-callbacks/aliyun/{callback_key}`，请求体为 SmsReport 数组；按 `out_id`（我们的投递 ID）匹配。
+- **送达回执**把 `accepted` 变为 `delivered` 或 `rejected`，失败时开始下一个降级步骤。短信回执地址指明服务商，回执只匹配该服务商的投递，因为同一服务商的两个账号可能给出相同的消息 ID：
+  - OneWaySMS：`GET /v1/notification-callbacks/sms/{provider}/{callback_key}?mtid=&status=`。状态 0 和 1 为已送达，100 为中间状态并忽略，其余为失败。v3 只把 1 当作成功；这一点须在正式账号上与 OneWaySMS 确认。
+  - 阿里云：`POST /v1/notification-callbacks/sms/{provider}/{callback_key}`，请求体为 SmsReport 数组，应答 `{"code":0,"msg":"成功"}`；按 `out_id`（我们的投递 ID）匹配。
+  - 未知服务商、密钥错误，或使用另一类型的方法（阿里云用 GET、OneWaySMS 用 POST）时返回 404。
+  - 自本版本起弃用、为 v2.1.0 配置保留：`GET /v1/notification-callbacks/onewaysms/{key}` 和 `POST /v1/notification-callbacks/aliyun/{key}`，使用共享的 `sms.callback_key`；它们在所有服务商的投递中按消息 ID 匹配。
   - WhatsApp：`GET` 和 `POST /v1/notification-callbacks/whatsapp`，用 `verify_token` 和 `X-Hub-Signature-256` HMAC 校验。
   - 邮件网关：`POST /v1/notification-callbacks/email/{callback_key}`，请求体为 `{events: [{message_id, event}]}`；`bounced` 和 `complained` 还会屏蔽该地址。
 - **退订。**发给已知用户的营销邮件带有签名的一键退订链接（`List-Unsubscribe`，RFC 8058），指向 `/v1/notification-unsubscribe`。GET 显示确认页面，POST 关闭该类别的邮件。签名密钥由邮件网关令牌派生，因此不需要新增配置。

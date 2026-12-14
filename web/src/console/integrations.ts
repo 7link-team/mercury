@@ -11,6 +11,8 @@ import { type ConsoleAddress, type Key, type View, Freshness, badge, dateTime, e
  * items of one kind with their source; an item opens in a drawer at
  * /console/integrations/{tab}/{name}, its test in a dialog over it at
  * …/test. Secrets are write-only: the server says only whether one is set.
+ * SMS providers and the email gateway show their delivery report URL, whose
+ * key the server generates on the first save and replaces on a rotation.
  * Without IM_SETTINGS_KEY, or for a kind IM_CONSOLE_LOCK names, the page is
  * read-only and tests still run.
  */
@@ -63,16 +65,14 @@ const fields: Record<IntegrationKind, Field[]> = {
     { path: "prefix", label: "intFieldPrefix", smsType: "onewaysms", maxlength: 40, hint: "intHintPrefix" },
     { path: "endpoint", label: "intFieldEndpoint", type: "url", hint: "intHintEndpoint", maxlength: 2048 },
   ],
-  sms_routes: [
-    { path: "callback_key", label: "intFieldCallbackKey", type: "secret", required: true, minlength: 32, maxlength: 256, hint: "intHintCallbackKey" },
-  ],
+  // The routes keep the shared callback_key of IM_PUSH_CONFIG for the v2.1.0 report URLs without showing it.
+  sms_routes: [],
   email: [
     { path: "url", label: "intFieldGatewayURL", type: "url", required: true, maxlength: 2048, hint: "intHintHTTPS" },
     { path: "token", label: "intFieldToken", type: "secret", required: true, minlength: 32, maxlength: 256, hint: "intHintToken" },
     { path: "from", label: "intFieldFrom", required: true, maxlength: 200, placeholder: "Example <noreply@example.com>" },
     { path: "message_id_domain", label: "intFieldMessageDomain", required: true, maxlength: 200, pattern: "[^.\\s]+(\\.[^.\\s]+)+", placeholder: "mail.example.com" },
     { path: "public_url", label: "intFieldPublicURL", type: "url", required: true, maxlength: 2048, hint: "intHintPublicURL" },
-    { path: "callback_key", label: "intFieldCallbackKey", type: "secret", required: true, minlength: 32, maxlength: 256, hint: "intHintCallbackKey" },
   ],
   whatsapp: [
     { path: "phone_number_id", label: "intFieldPhoneNumberID", required: true, pattern: "[0-9]{1,32}", maxlength: 32 },
@@ -123,9 +123,11 @@ interface Draft {
   routes: { prefix: string; provider: string }[];
   enabled: boolean;
   reason: string;
-  confirm?: "save" | "reset";
+  confirm?: "save" | "reset" | "rotate";
   busy?: boolean;
   message?: { text: string; tone: "bad" | "warn" };
+  /** The report key was just rotated: the new URL shows with a reminder to paste it. */
+  rotated?: boolean;
   /** Field errors the browser cannot check, by field ID. */
   invalid?: string;
   /** The document as loaded, to test the item in effect while nothing changed. */
@@ -159,6 +161,22 @@ function summary(item: Integration): string {
     case "email": return text("from") + " · " + text("url");
     case "whatsapp": return t("intFieldPhoneNumberID") + " " + text("phone_number_id");
   }
+}
+
+/** The full delivery report URL of an item, on this console's origin. */
+const reportURL = (item?: Integration) => item?.report_path ? location.origin + item.report_path : "";
+
+/** A copy button and the status line it reports to. */
+function copyControl(url: string, id: string, name: string): Node[] {
+  const state = h("span", { class: "copy-state", role: "status", id: id + "-state" });
+  const button = h("button", { type: "button", class: "outline small", id, "aria-label": t("intReportCopyLabel", { name }) }, t("intReportCopy"));
+  button.addEventListener("click", () => {
+    const done = (ok: boolean) => { state.textContent = t(ok ? "intReportCopied" : "intReportCopyFailed"); };
+    const clipboard = navigator.clipboard;
+    if (!clipboard?.writeText) { done(false); return; }
+    clipboard.writeText(url).then(() => done(true), () => done(false));
+  });
+  return [button, state];
 }
 
 export function integrationsView(client: SupportClient, deny: (cause: unknown) => boolean, address: ConsoleAddress): View {
@@ -452,6 +470,8 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
     if (d.base?.problem === "unreadable") body.push(notice(t("intUnreadableHint"), "bad"));
     if (d.base?.updated_at) body.push(h("p", { class: "hint" }, t("intUpdated", { time: dateTime(d.base.updated_at) })));
     if (d.kind === "sms") body.push(h("p", { class: "hint" }, t("intSMSRoutesHint")));
+    const report = reportSection(d, frozen);
+    if (report) body.push(report);
     const form = h("form", { class: "editor drawer-form integration-form", novalidate: false });
     const groups: Node[] = [];
     if (d.creating && !singleIntegrations.includes(d.tab)) {
@@ -495,9 +515,9 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
     const resetLabel = d.base?.environment ? "intResetEnv" : "intRemove";
     if (d.confirm) {
       const text = d.confirm === "reset" ? t(d.base?.environment ? "intConfirmResetEnv" : "intConfirmRemove")
-        : t(d.enabled ? "intConfirmSave" : "intConfirmDisable");
+        : d.confirm === "rotate" ? t("intConfirmRotate") : t(d.enabled ? "intConfirmSave" : "intConfirmDisable");
       actions.append(h("p", { class: "confirm" }, text),
-        button(d.busy ? t("saving") : t("confirm"), d.confirm === "reset" ? "danger" : "", "int-confirm", () => void apply(d)),
+        button(d.busy ? t("saving") : t("confirm"), d.confirm === "save" ? "" : "danger", "int-confirm", () => void apply(d)),
         button(t("back"), "outline", "int-back", () => { d.confirm = undefined; renderDrawer(); document.getElementById("int-save")?.focus(); }));
     } else {
       if (!frozen) actions.append(button(t("save"), "", "int-save"));
@@ -509,11 +529,11 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
     form.append(h("fieldset", { class: "editor-fields", disabled: !!d.confirm || !!d.busy }, ...groups),
       ...(d.message ? [h("p", { class: "notice " + d.message.tone, role: "alert", id: "int-message", tabindex: -1 }, d.message.text)] : []),
       actions);
-    function ask(kind: "save" | "reset") {
+    function ask(kind: "save" | "reset" | "rotate") {
       const reasonInput = document.getElementById("int-reason") as HTMLInputElement | null;
       const text = d!.reason.trim();
       reasonInput?.setCustomValidity(text.length < 1 || text.length > 200 || control.test(text) ? t("reasonInvalid") : "");
-      if (kind === "reset" ? !reasonInput?.reportValidity() : !form.reportValidity()) return;
+      if (kind !== "save" ? !reasonInput?.reportValidity() : !form.reportValidity()) return;
       if (kind === "save" && check(d!)) { renderDrawer(); reveal("int-message"); document.getElementById(d!.invalid!)?.focus({ preventScroll: true }); return; }
       d!.confirm = kind;
       d!.message = undefined;
@@ -521,9 +541,36 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
       document.getElementById("int-confirm")?.focus();
     }
     form.addEventListener("submit", event => { event.preventDefault(); if (!frozen && !d.confirm) ask("save"); });
+    rotateRequest = () => ask("rotate");
     drawer.replaceChildren(h("div", { class: "drawer-head" }, h("h2", { id: "integration-title" }, title), close),
       h("div", { class: "drawer-body" }, ...body, form));
     if (focused) document.getElementById(focused)?.focus();
+  }
+
+  /** Asks to rotate the report key of the open item: set by renderDrawer, which owns the reason and confirmation. */
+  let rotateRequest = () => {};
+
+  /** SMS providers and the email gateway: the delivery report URL to copy, where to paste it, and the key rotation. */
+  function reportSection(d: Draft, frozen: boolean): Node | null {
+    if (d.kind !== "sms" && d.kind !== "email") return null;
+    const url = reportURL(d.base);
+    const title = h("h3", { id: "int-report-title" }, t("intReportURL"));
+    if (!url) return h("section", { class: "report-url", "aria-labelledby": "int-report-title" }, title,
+      h("p", { class: "hint" }, t(d.base && d.kind === "sms" ? "intReportNoKey" : "intReportPending")));
+    const type = d.kind === "email" ? "email" : read(d.base?.document, "type") === "aliyun" ? "aliyun" : "onewaysms";
+    const name = d.kind === "email" ? t(kindLabels[d.kind]) : d.name;
+    const field = h("input", { id: "int-report-url", class: "report-input", readonly: true, value: url, spellcheck: "false",
+      "aria-labelledby": "int-report-title", "aria-describedby": "int-report-hint" }) as HTMLInputElement;
+    field.addEventListener("focus", () => field.select());
+    const nodes: (Node | null)[] = [title, d.rotated ? h("p", { class: "notice ok", role: "status", id: "int-report-done", tabindex: -1 }, t("intRotated")) : null,
+      h("div", { class: "report-line" }, field, ...copyControl(url, "int-report-copy", name)),
+      h("small", { class: "hint", id: "int-report-hint" }, t(("intReportHint_" + type) as Key), " ", t("intReportSecret"))];
+    if (!frozen) {
+      const rotate = h("button", { type: "button", class: "outline small", id: "int-rotate", disabled: !!d.confirm || !!d.busy }, t("intRotate"));
+      rotate.addEventListener("click", () => rotateRequest());
+      nodes.push(h("div", { class: "report-rotate" }, rotate));
+    }
+    return h("section", { class: "report-url", "aria-labelledby": "int-report-title" }, ...nodes);
   }
 
   /** Focuses a message and scrolls it clear of the pinned actions. */
@@ -543,6 +590,18 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
     const reason = d.reason.trim();
     const name = d.name;
     try {
+      if (kind === "rotate") {
+        // Only the key changes: the document as loaded, whatever else the form holds.
+        const document = { ...JSON.parse(d.initial ?? "{}") as IntegrationDocument, callback_key: { rotate: true } };
+        await client.saveIntegration(d.kind, name, { document, disabled: !!d.base?.disabled, revision: d.base!.revision, reason });
+        await load();
+        if (draft !== d) return;
+        draft = newDraft(d.tab, name);
+        draft.rotated = true;
+        renderDrawer();
+        reveal("int-report-done");
+        return;
+      }
       if (kind === "reset") await client.resetIntegration(d.kind, name, d.base!.revision, reason);
       else await client.saveIntegration(d.kind, name, { document: documentOf(d), disabled: !d.enabled, revision: d.base?.revision ?? "0", reason });
       notes = new Map([[d.kind + "/" + name, t(kind === "reset" ? (d.base?.environment ? "intResetDone" : "intRemoved") : d.enabled ? "intSaved" : "intSavedDisabled")]]);
@@ -696,6 +755,9 @@ export function integrationsView(client: SupportClient, deny: (cause: unknown) =
       h("div", { class: "integration-text" },
         h("p", { class: "integration-name" }, h("strong", {}, name), statusLine(item, item.kind)),
         h("p", { class: "integration-summary" }, summary(item)),
+        item.report_path ? h("p", { class: "integration-report" }, h("span", { class: "report-label" }, t("intReportURL")),
+          h("code", { class: "report-code", title: reportURL(item) }, reportURL(item)),
+          ...copyControl(reportURL(item), "int-copy-" + item.kind + "-" + item.name, name)) : null,
         item.updated_at ? h("p", { class: "hint" }, t("intUpdated", { time: dateTime(item.updated_at) })) : null,
         item.problem === "unreadable" ? h("p", { class: "hint bad-text" }, t("intUnreadableHint")) : null,
         note ? h("p", { class: "notice ok", role: "status" }, note) : null),

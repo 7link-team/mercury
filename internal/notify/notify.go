@@ -128,9 +128,11 @@ type callbackKeys struct {
 
 // Channels configures SMS, email and WhatsApp directly instead of through
 // LoadConfig, for tests and embedding. SMS maps provider names to senders
-// and Routes dialing prefixes ("60", "*") to provider names.
+// and Routes dialing prefixes ("60", "*") to provider names; SMSTypes and
+// SMSKeys give a provider its type (aliyun, onewaysms) and report URL key.
 type Channels struct {
 	SMS                            map[string]Sender
+	SMSTypes, SMSKeys              map[string]string
 	Routes                         map[string]string
 	Email, WhatsApp                Sender
 	SMSKey, EmailKey               string
@@ -142,7 +144,11 @@ type Channels struct {
 func (s *Service) ConfigureChannels(c Channels) {
 	sms := map[string]smsProvider{}
 	for name, sender := range c.SMS {
-		sms[name] = smsProvider{kind: "custom", sender: sender}
+		kind := c.SMSTypes[name]
+		if kind == "" {
+			kind = "custom"
+		}
+		sms[name] = smsProvider{kind: kind, sender: sender, key: c.SMSKeys[name]}
 	}
 	s.edit(func(p *providers) {
 		p.sms, p.smsRoutes, p.email, p.whatsapp = sms, c.Routes, c.Email, c.WhatsApp

@@ -54,7 +54,7 @@ var Tags = []Tag{
 		"Devices register under Realtime and devices; delivery records, usage and the audit trail are in the operations console.",
 		[]string{"/v1/notification-preferences", "/v1/notification-inbox", "/v1/notification-topics"}},
 	{"Notification callbacks", "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, " +
-		"and the one-click unsubscribe link in marketing email. SMS and email report URLs carry the callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.",
+		"and the one-click unsubscribe link in marketing email. Each SMS provider's report URL names it and carries its own callback_key, the email URL the gateway's; the console generates the keys and shows the URLs. WhatsApp signs its body.",
 		[]string{"/v1/notification-callbacks", "/v1/notification-unsubscribe"}},
 	{"Health", "Liveness and readiness probes for load balancers and orchestrators.", []string{"/livez", "/readyz"}},
 }

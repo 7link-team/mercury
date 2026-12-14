@@ -188,11 +188,12 @@ Audit events record before and after values with tokens and addresses masked, th
     "apps": { "default": { "fcm": { "project_id": "shop-app", "credentials_file": "/run/secrets/fcm.json" } } },
     "sms": {
       "providers": {
-        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 " },
-        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联" }
+        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 ",
+                    "callback_key": "32+ random characters" },
+        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联",
+                       "callback_key": "32+ random characters" }
       },
-      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
-      "callback_key": "32+ random characters"
+      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" }
     },
     "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
                "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
@@ -200,12 +201,14 @@ Audit events record before and after values with tokens and addresses masked, th
   }
   ```
 
-  The OneWaySMS `prefix` (such as Malaysia's `RM0.00 `) is configuration, not code. WhatsApp also takes optional `api_version` and `endpoint`. Aliyun numbers in +86 are sent without the country code; others with it.
+  Each SMS provider has its own `callback_key` for its delivery report URL. The v2.1.0 shared `sms.callback_key` is still accepted: a provider without its own key needs it, and it keeps the legacy report URLs below working. Providers and the mail gateway saved in the operations console get a generated key (32 random bytes, base64url), and the console shows the full report URL to copy and rotates the key on request ([provider-config.md](provider-config.md)). The OneWaySMS `prefix` (such as Malaysia's `RM0.00 `) is configuration, not code. WhatsApp also takes optional `api_version` and `endpoint`. Aliyun numbers in +86 are sent without the country code; others with it.
 - **Who gets what.** A known person gets SMS and WhatsApp at their contact phone and email at their contact email, in the contact's locale (else the request's `locale`). A bare `{phone}` or `{email}` target uses the request's `locale`. Preferences apply per channel; suppressions and the per-address limit (`notify.address_hourly`, default 10 per address and channel per hour, counted across organizations) apply to every address.
 - **Sending.** Each SMS, email or WhatsApp delivery is rendered when it is sent, so a template fixed in the meantime applies. Retries follow push. An invalid number or address ends as `invalid_endpoint`.
-- **Delivery reports** move `accepted` to `delivered` or `rejected`, and a failure starts the next fallback step:
-  - OneWaySMS: `GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`. Status 0 and 1 are delivered, 100 is interim and ignored, anything else failed. v3 treated only 1 as success; this must be confirmed with OneWaySMS on the live account.
-  - Aliyun: `POST /v1/notification-callbacks/aliyun/{callback_key}` with the SmsReport array; matched by `out_id` (our delivery ID).
+- **Delivery reports** move `accepted` to `delivered` or `rejected`, and a failure starts the next fallback step. An SMS report URL names its provider, and a report matches only that provider's deliveries, since two accounts of one provider can issue the same message ID:
+  - OneWaySMS: `GET /v1/notification-callbacks/sms/{provider}/{callback_key}?mtid=&status=`. Status 0 and 1 are delivered, 100 is interim and ignored, anything else failed. v3 treated only 1 as success; this must be confirmed with OneWaySMS on the live account.
+  - Aliyun: `POST /v1/notification-callbacks/sms/{provider}/{callback_key}` with the SmsReport array, answered `{"code":0,"msg":"成功"}`; matched by `out_id` (our delivery ID).
+  - An unknown provider, a wrong key, or the other type's method (GET for Aliyun, POST for OneWaySMS) answers 404.
+  - Deprecated since this release, kept for v2.1.0 configurations: `GET /v1/notification-callbacks/onewaysms/{key}` and `POST /v1/notification-callbacks/aliyun/{key}` with the shared `sms.callback_key`; they match by message ID among every provider's deliveries.
   - WhatsApp: `GET` and `POST /v1/notification-callbacks/whatsapp`, verified by `verify_token` and the `X-Hub-Signature-256` HMAC.
   - Mail gateway: `POST /v1/notification-callbacks/email/{callback_key}` with `{events: [{message_id, event}]}`; `bounced` and `complained` also suppress the address.
 - **Unsubscribe.** Marketing email to a known person carries a signed one-click link (`List-Unsubscribe`, RFC 8058) to `/v1/notification-unsubscribe`. GET shows a confirmation page, POST switches the category off for email. The signing key is derived from the mail gateway token, so nothing new is configured.
