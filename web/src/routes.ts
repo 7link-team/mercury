@@ -23,8 +23,8 @@ export type WorkbenchRoute =
 
 export type ConsolePage = "live" | "queues" | "notifications" | "overview" | "settings" | "history";
 export type TrendRange = "1h" | "6h" | "24h";
-/** The tabs of the notification records page: business notifications, deliveries, the audit trail and daily usage. */
-export type NotificationTab = "business" | "deliveries" | "audit" | "usage";
+/** The tabs of the notification records page: business notifications, deliveries, the audit trail, daily usage and the sending policy. */
+export type NotificationTab = "business" | "deliveries" | "audit" | "usage" | "policy";
 export const notificationStates = ["queued", "accepted", "delivered", "rejected", "invalid_endpoint", "expired", "skipped", "canceled"] as const;
 export const notificationChannels = ["apns", "pushkit", "fcm", "sms", "email", "whatsapp", "inbox"] as const;
 export const deliverySources = ["im_message", "im_call", "business"] as const;
@@ -35,7 +35,7 @@ export const auditEntities = ["device", "category", "preference", "notification"
  * included: in the viewer's time zone, except on the usage tab, where they are
  * UTC days. Each tab reads only the filters it has: business: category;
  * deliveries: state, channel, source, notification and actor (IDs); audit:
- * source and entity; usage: channel.
+ * source and entity; usage: channel; policy: none (and no days).
  */
 export interface NotificationFilters {
   tenant?: string; from?: string; to?: string; category?: string; state?: string; channel?: string; source?: string; entity?: string;
@@ -172,11 +172,15 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
     case "queues":
       return { page: "queues", queue: item, q: text(query, "q"), customized: query.get("customized") === "1" || undefined };
     case "notifications": {
-      // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit, /console/notifications/usage
-      const tab: NotificationTab = item === "deliveries" || item === "audit" || item === "usage" ? item : "business";
+      // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit, /console/notifications/usage,
+      // /console/notifications/policy
+      const tab: NotificationTab = item === "deliveries" || item === "audit" || item === "usage" || item === "policy" ? item : "business";
       const id = tab === "business" ? item : sub;
-      if ((tab === "business" && sub) || ((tab === "audit" || tab === "usage") && sub) || (tab === "deliveries" && sub && !idPattern.test(sub))) return { page: "not-found" };
-      const filters: NotificationFilters = { tenant: text(query, "tenant", 63)?.toLowerCase(), from: day(query, "from"), to: day(query, "to") };
+      if ((tab === "business" && sub) || ((tab === "audit" || tab === "usage" || tab === "policy") && sub) || (tab === "deliveries" && sub && !idPattern.test(sub))) {
+        return { page: "not-found" };
+      }
+      const filters: NotificationFilters = { tenant: text(query, "tenant", 63)?.toLowerCase() };
+      if (tab !== "policy") { filters.from = day(query, "from"); filters.to = day(query, "to"); }
       if (tab === "business") filters.category = text(query, "category", 64);
       if (tab === "deliveries") {
         filters.state = oneOf(query, "state", notificationStates);
@@ -210,7 +214,7 @@ export function formatConsole(route: ConsoleRoute): string {
     case "queues": return address(["console", "queues", route.queue], [["q", route.q], ["customized", route.customized ? "1" : undefined]]);
     case "notifications":
       return address(["console", "notifications", route.tab === "business" ? undefined : route.tab,
-        route.tab === "audit" || route.tab === "usage" ? undefined : route.id],
+        route.tab === "audit" || route.tab === "usage" || route.tab === "policy" ? undefined : route.id],
       [["tenant", route.tenant], ["from", route.from], ["to", route.to], ["category", route.category], ["state", route.state],
         ["channel", route.channel], ["source", route.source], ["entity", route.entity], ["notification", route.notification], ["actor", route.actor]]);
     case "overview": return address(["console", "overview"], [["q", route.q]]);

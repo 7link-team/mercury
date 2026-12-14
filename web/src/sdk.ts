@@ -292,6 +292,17 @@ export interface NotificationUsageQuery { tenant?: string; from?: string; to?: s
 export interface NotificationUsage {
   day: string; tenant: string; channel: string; provider?: string; region?: string; accepted: number; delivered: number; failed: number; segments: number;
 }
+/**
+ * A sending policy (docs/notifications.md, Policies). Quiet hours are minutes after local midnight; `quiet_end` before
+ * `quiet_start` spans midnight. `marketing_daily` caps marketing notifications per person per UTC day by channel (`push`,
+ * `sms`, `email`, `whatsapp`); `sms_daily` caps SMS per organization per UTC day; `sends_per_minute` caps platform sends
+ * per organization. An absent field means no limit (or, in `own`, that the platform default applies).
+ */
+export interface NotificationPolicy {
+  quiet_start?: number; quiet_end?: number; time_zone?: string; marketing_daily?: Record<string, number>; sms_daily?: number; sends_per_minute?: number;
+}
+/** An organization's own policy, absent when it has none, and the effective one: its fields over the platform default's. */
+export interface NotificationPolicyView { own?: NotificationPolicy; effective: NotificationPolicy }
 export interface NotificationAuditRecord {
   id: number; tenant: string; occurred_at: string; occurred_by?: string; source: string; entity: string; key: string; action: string;
   before?: unknown; after?: unknown; client_ip?: string; platform_assertion?: boolean;
@@ -857,6 +868,11 @@ export class SupportClient {
   /** Daily sends by channel, provider and dialing region, newest day first (up to 2000 rows). */
   consoleNotificationUsage(query: NotificationUsageQuery = {}) {
     return this.request<{ items: NotificationUsage[] | null }>("GET", "/v1/console/notification-usage" + search(query));
+  }
+
+  /** The organization's own and effective sending policy; operators name another organization (not `*`). */
+  consoleNotificationPolicy(tenant = "") {
+    return this.request<NotificationPolicyView>("GET", "/v1/console/notification-policy" + search({ tenant }));
   }
 
   /** Audit events of devices, categories, preferences and notifications. */

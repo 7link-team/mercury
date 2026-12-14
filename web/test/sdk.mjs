@@ -71,6 +71,8 @@ const cases = [
   ["consoleNotificationDeliveries", [{ notification: "7203849120", actor: "88" }], "GET", "/v1/console/notification-deliveries?notification=7203849120&actor=88"],
   ["consoleNotificationUsage", [], "GET", "/v1/console/notification-usage"],
   ["consoleNotificationUsage", [{ tenant: "*", from: "2026-11-15", to: "2026-12-14", channel: "sms" }], "GET", "/v1/console/notification-usage?tenant=*&from=2026-11-15&to=2026-12-14&channel=sms"],
+  ["consoleNotificationPolicy", [], "GET", "/v1/console/notification-policy"],
+  ["consoleNotificationPolicy", ["shop-7"], "GET", "/v1/console/notification-policy?tenant=shop-7"],
   ["consoleNotificationAudit", [{ source: "platform", entity: "device", to: "2026-12-02T00:00:00Z" }], "GET", "/v1/console/notification-audit?source=platform&entity=device&to=2026-12-02T00%3A00%3A00Z"],
   ["staffLogin", ["shop", "operator", "example"], "POST", "/v1/staff/login", { tenant: "shop", login: "operator", password: "example" }],
   ["acceptInvitation", ["invite", "example"], "POST", "/v1/staff/invitations/accept", { token: "invite", password: "example" }],

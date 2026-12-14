@@ -530,6 +530,11 @@ p.notice:empty { display: none; }
 .filter-chip .icon-button:hover { background: transparent; color: var(--ink); }
 .usage-table .num { font-variant-numeric: tabular-nums; }
 .usage-table code { white-space: nowrap; }
+/* Sending policy: each setting with a short explanation, its effective value and where it comes from. */
+.policy-setting { display: grid; gap: 2px; }
+.policy-setting .hint { font-weight: 400; }
+.policy-table td code { overflow-wrap: anywhere; }
+.policy-note a { color: var(--link); font-weight: 600; white-space: nowrap; }
 @media (max-width: 767px) {
   .records-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-filters .field.grow, .records-actions { grid-column: 1 / -1; }

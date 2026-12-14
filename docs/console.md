@@ -175,7 +175,7 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 
 ## Notification records
 
-`/console/notifications` shows the records of the notification module ([notifications.md](notifications.md)) read only, in four tabs: business notifications, deliveries, audit and usage. Administrators see their own organization; operators pick any organization or "All organizations" with the same picker as the live dashboard. Parent administrators do not see their children's records, because records name people.
+`/console/notifications` shows the records of the notification module ([notifications.md](notifications.md)) read only, in five tabs: business notifications, deliveries, audit, usage and policy (below). Administrators see their own organization; operators pick any organization or "All organizations" with the same picker as the live dashboard. Parent administrators do not see their children's records, because records name people.
 
 | Dimension | Decision |
 |---|---|
@@ -208,6 +208,42 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 | Acceptance traceability | No Figma designs; screenshots at 1440, 900 and 390 px in light and dark. |
 | Responsive delivery | Desktop: tables. Tablet: wrapping filters, tables in labeled scroll containers. Phone: two-column filters, rows as cards (usage totals and days too), the drawer as a full-screen sheet. The endpoint shows only its last four characters, or the email domain. |
 | Precision | Lists are newest first, 50 per page, and are not polled; reopening the tab or changing a filter reloads. Usage is one request of up to 2000 rows, newest day first; at 2000 rows the page says the list is cut and suggests a narrower range or a channel. |
+
+### Sending policy
+
+`/console/notifications/policy` shows the organization's sending policy read only ([notifications.md](notifications.md#policies)): quiet hours, the time zone for people whose device gave none, marketing notifications per person per UTC day for push, SMS, email and WhatsApp, SMS per organization per UTC day, and platform sends per minute. The business server sets the policy with `notify.policy` assertions (`POST /v1/platform/notification-policies`); the page says so and links to the Help center's notifications article.
+
+| Dimension | Decision |
+|---|---|
+| Evidence | `GET /v1/console/notification-policy` (`getNotificationPolicy`, `internal/support/notify_channels.go`; `PolicyView` `{own, effective}` of `notify.Policy`, `internal/notify/policy.go`). |
+| Scope | One row per setting with its effective value and its source: "This organization" when `own` sets the field (per channel for marketing caps), else "Platform default". Excluded: editing, the platform default on its own, history (the audit tab's `policy` entity has it). |
+| Rollout | None. |
+| Workflow | Read only; the organization picker reloads it. No days or filters: the address keeps only `tenant`. |
+| Exceptions | Loading; load failure with Try again; no own policy (`own` absent): a notice that every value comes from the platform default, and the table; 404 (an organization that does not exist or is not the caller's): a notice instead of the table. "All organizations" has no single policy and the server refuses `*`, so the page asks the operator to choose an organization and sends nothing. |
+| Audit | Reading is not recorded. Policy changes are audited by the module (`policy` entity). |
+| Deletion and retention | None. |
+| Access control | As the other tabs: own organization for administrators, any slug for operators; `tenant` is sent only by operators. |
+| Calculations | Quiet hours are minutes after local midnight shown as `HH:MM–HH:MM`, with "(next day)" when the end is before the start; a field absent from `effective` shows "No limit" (quiet hours "None", time zone "Not set (UTC)"). |
+| Modes | View only. |
+| Field dependencies | Effective values come from the server's merge of own over default; the page only compares `own` to mark the source. |
+| State actions | None. |
+| Validation | None (no input). |
+| Data model | None. |
+| Time audit | None. |
+| Indexes | None. |
+| DDL | None. |
+| Localization | zh-CN, en-US and ms-MY with the same keys; the time zone shows its IANA name. |
+| Configuration | The policy itself, set by the business server; no console configuration. |
+| States | Inherited or own per field; no limit when absent from both. |
+| Core workflow impact | None. |
+| Existing data impact | None. |
+| Provider dependencies | None. |
+| Compatibility | Needs a server with `getNotificationPolicy`; an older server answers 404 and the page shows the not-found notice. |
+| Conflicts | None. |
+| Testability | `test/routes.mjs` (address and dropped filters), `test/sdk.mjs` (endpoint), and a browser run against mocked responses for own, inherited-only, 404, failure and "All organizations". |
+| Acceptance traceability | No Figma designs; screenshots at 1440, 900 and 390 px in light and dark, and in zh-CN and ms-MY. |
+| Responsive delivery | Desktop and tablet: a three-column table. Phone: one card per setting. |
+| Precision | One request per visit or organization change; not polled. |
 
 ## Review dimensions
 

@@ -68,6 +68,7 @@
 | `/console/notifications/deliveries/{id}` | 同上 | 管理员 | 单条投递及其服务商尝试的抽屉 |
 | `/console/notifications/audit` | `tenant`、`from`、`to`、`source`、`entity` | 管理员 | 通知审计记录 |
 | `/console/notifications/usage` | `tenant`、`from`、`to`（UTC 日期）、`channel` | 管理员 | 按渠道和服务商统计的每日通知用量 |
+| `/console/notifications/policy` | `tenant`（slug；为 `*` 时提示选择组织） | 管理员 | 只读展示生效的通知发送策略及其继承来源 |
 | `/console/overview` | `q` | 运营 | 平台总览 |
 | `/console/settings` | — | 运营 | 运行时设置 |
 | `/console/settings/{name}` | — | 运营 | 单个运行时设置的编辑器 |

@@ -68,6 +68,7 @@ Excluded:
 | `/console/notifications/deliveries/{id}` | as above | Admins | Drawer for one delivery with its provider attempts |
 | `/console/notifications/audit` | `tenant`, `from`, `to`, `source`, `entity` | Admins | Notification audit trail |
 | `/console/notifications/usage` | `tenant`, `from`, `to` (UTC days), `channel` | Admins | Daily notification usage by channel and provider |
+| `/console/notifications/policy` | `tenant` (a slug; `*` shows a hint to choose one) | Admins | Effective notification sending policy and what it inherits, read only |
 | `/console/overview` | `q` | Operators | Platform overview |
 | `/console/settings` | — | Operators | Runtime settings |
 | `/console/settings/{name}` | — | Operators | Editor for one runtime setting |

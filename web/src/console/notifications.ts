@@ -1,9 +1,11 @@
 import {
   APIError, type NotificationAuditRecord, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationDetail, type NotificationPage,
-  type NotificationRecord, type NotificationRecordQuery, type NotificationState, type NotificationUsage, type NotificationUsageQuery, type SupportClient,
+  type NotificationPolicyView, type NotificationRecord, type NotificationRecordQuery, type NotificationState, type NotificationUsage, type NotificationUsageQuery,
+  type SupportClient,
 } from "../sdk";
 import {
-  type ConsoleRoute, type NotificationFilters, type NotificationTab, auditEntities, auditSources, deliverySources, formatConsole, notificationChannels, notificationStates,
+  type ConsoleRoute, type NotificationFilters, type NotificationTab, auditEntities, auditSources, deliverySources, formatConsole, formatHelp, notificationChannels,
+  notificationStates,
 } from "../routes";
 import { tenantPicker } from "./live";
 import {
@@ -17,19 +19,23 @@ import {
  * Administrators see their own organization; operators pick any organization or
  * all of them. Records are loaded a page at a time; a notification or a
  * delivery opens in a drawer (a full-screen sheet on phones). Usage is one
- * request of up to 2000 rows for at most 400 UTC days.
+ * request of up to 2000 rows for at most 400 UTC days. The policy tab shows the
+ * organization's effective sending policy and which values it inherits; the
+ * business server sets it, so there is nothing to edit here.
  */
 
 type Route = Extract<ConsoleRoute, { page: "notifications" }>;
 type Row = NotificationRecord | NotificationDelivery | NotificationAuditRecord;
 
 const pageSize = 50;
-const tabs: [NotificationTab, Key][] = [["business", "tabBusiness"], ["deliveries", "tabDeliveries"], ["audit", "tabAudit"], ["usage", "tabUsage"]];
+const tabs: [NotificationTab, Key][] = [["business", "tabBusiness"], ["deliveries", "tabDeliveries"], ["audit", "tabAudit"], ["usage", "tabUsage"], ["policy", "tabPolicy"]];
 /** The filters each tab sends; the address keeps only these. */
 const tabFilters: Record<NotificationTab, (keyof NotificationFilters)[]> = {
-  business: ["category"], deliveries: ["state", "channel", "source", "notification", "actor"], audit: ["source", "entity"], usage: ["channel"],
+  business: ["category"], deliveries: ["state", "channel", "source", "notification", "actor"], audit: ["source", "entity"], usage: ["channel"], policy: [],
 };
-const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit", usage: "noUsage" };
+const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit", usage: "noUsage", policy: "policyNoOwn" };
+/** The channels a marketing cap can name, in display order. */
+const marketingChannels = ["push", "sms", "email", "whatsapp"];
 /** The server's limits for usage: days between the first and last day, rows per answer, and the default span. */
 const usageMaxDays = 400;
 const usageMaxRows = 2000;
@@ -97,6 +103,15 @@ function usageTotals(items: NotificationUsage[]) {
   return [...totals.values()].sort((a, b) => order(a.channel) - order(b.channel) || a.channel.localeCompare(b.channel) || (a.provider ?? "").localeCompare(b.provider ?? ""));
 }
 
+/** Minutes after local midnight as HH:MM. */
+const clockTime = (minutes: number) => String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+/** Quiet hours as HH:MM–HH:MM, marked when they end on the next day. */
+function quietHours(start?: number, end?: number) {
+  if (start === undefined || end === undefined) return t("policyNoQuiet");
+  return clockTime(start) + "\u2013" + clockTime(end) + (end < start ? " " + t("nextDay") : "");
+}
+const limit = (value?: number) => value === undefined ? h("span", { class: "inherited" }, t("noLimit")) : num(value);
+
 /** A day (YYYY-MM-DD) at midnight in the viewer's time zone, as RFC 3339 UTC; `after` gives the next midnight. */
 function dayBound(day: string | undefined, after = false) {
   if (!day) return undefined;
@@ -127,6 +142,9 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
   let filters: NotificationFilters = {};
   let rows: Row[] = [];
   let usage: NotificationUsage[] = [];
+  let policy: NotificationPolicyView | undefined;
+  /** The organization the policy was asked for does not exist or is not the caller's to read. */
+  let policyMissing = false;
   let next = "";
   let phase: "loading" | "ready" | "failed" | "more" | "invalid" = "loading";
   let listError = "";
@@ -394,15 +412,48 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     ].filter((node): node is HTMLElement => !!node);
   }
 
+  interface PolicyRow { label: string; hint?: string; value: Node | string; inherited: boolean }
+  function policyView(): Node[] {
+    const note = h("p", { class: "notice info policy-note", role: "note" }, t("policyNote"), " ",
+      h("a", { href: formatHelp(locale(), "notifications") }, t("policyHelp")));
+    if (all()) return [notice(t("policyChooseOrg")), note];
+    if (policyMissing || !policy) return [notice(t("policyMissing"), "warn"), note];
+    const own = policy.own;
+    const effective = policy.effective ?? {};
+    const daily = effective.marketing_daily ?? {};
+    const channels = [...marketingChannels, ...Object.keys(daily).filter(channel => !marketingChannels.includes(channel)).sort()];
+    const items: PolicyRow[] = [
+      { label: t("policyQuiet"), hint: t("policyQuietHint"), value: quietHours(effective.quiet_start, effective.quiet_end), inherited: own?.quiet_start === undefined },
+      { label: t("policyZone"), hint: t("policyZoneHint"), value: effective.time_zone ? h("code", {}, effective.time_zone) : t("policyNoZone"), inherited: !own?.time_zone },
+      ...channels.map(channel => ({ label: t("policyMarketing", { channel: tOr("channel_" + channel, channel) }), value: limit(daily[channel]),
+        inherited: own?.marketing_daily?.[channel] === undefined })),
+      { label: t("policySMS"), value: limit(effective.sms_daily), inherited: own?.sms_daily === undefined },
+      { label: t("policyRate"), value: limit(effective.sends_per_minute), inherited: own?.sends_per_minute === undefined },
+    ];
+    const list = table(t("policyTitle"), [
+      { label: t("colSetting"), value: row => h("span", { class: "policy-setting" }, h("span", {}, row.label), row.hint ? h("span", { class: "hint" }, row.hint) : null), primary: true },
+      { label: t("colEffective"), value: row => row.value },
+      { label: t("colPolicySource"), value: row => row.inherited ? badge(t("policyDefaultSource"), "state-muted") : badge(t("policyOwnSource"), "state-ok") },
+    ], items);
+    list.classList.add("records-table", "policy-table");
+    return [
+      own ? null : notice(t("policyNoOwn")),
+      h("section", { class: "record-section", "aria-labelledby": "policy-title" }, h("h2", { id: "policy-title" }, t("policyTitle")), list),
+      note,
+    ].filter((node): node is HTMLElement => !!node);
+  }
+
   function drawList() {
     const nodes: Node[] = [];
-    const loaded = tab === "usage" ? usage.length : rows.length;
+    const loaded = tab === "usage" ? usage.length : tab === "policy" ? Number(!!policy || policyMissing || all()) : rows.length;
     if (phase === "invalid") nodes.push(notice(t(invalid), "bad"));
     else if (phase === "loading") nodes.push(h("p", { class: "updated", role: "status", "aria-busy": "true" }, t("loading")), h("div", { class: "queue-rows", "aria-hidden": "true" }, ...Array.from({ length: 6 }, () => h("div", { class: "queue-row skeleton" }))));
     else if (phase === "failed" && !loaded) {
       const retry = h("button", { type: "button", class: "outline" }, t("retry"));
       retry.addEventListener("click", () => void loadList());
       nodes.push(notice(t("loadFailed") + " " + listError, "bad"), h("div", { class: "actions" }, retry));
+    } else if (tab === "policy") {
+      nodes.push(...policyView());
     } else if (!loaded) {
       const filtered = !!(filters.from || filters.to || tabFilters[tab].some(name => filters[name]));
       // Usage always covers some days, so only its channel makes it a filtered result.
@@ -478,8 +529,30 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     drawList();
   }
 
+  /** The operator's "all organizations" has no single policy, so nothing is asked for. */
+  async function loadPolicy() {
+    const current = ++request;
+    policy = undefined;
+    policyMissing = false;
+    if (all()) { phase = "ready"; drawList(); return; }
+    phase = "loading";
+    drawList();
+    try {
+      const answer = await client.consoleNotificationPolicy(tenant());
+      if (current !== request) return;
+      policy = answer;
+      phase = "ready";
+    } catch (cause) {
+      if (deny(cause) || current !== request) return;
+      if (cause instanceof APIError && cause.status === 404) { policyMissing = true; phase = "ready"; }
+      else { listError = errorText(cause); phase = "failed"; }
+    }
+    drawList();
+  }
+
   async function loadList(more = false) {
     if (tab === "usage") return loadUsage();
+    if (tab === "policy") return loadPolicy();
     const current = ++request;
     if (!more) { rows = []; next = ""; }
     if (filters.from && filters.to && filters.from > filters.to) { phase = "invalid"; invalid = "rangeInvalid"; drawList(); return; }
@@ -522,7 +595,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     controls.replaceChildren(
       h("div", { class: "page-head" }, h("div", { class: "history-heading" }, h("h1", {}, t("navNotifications")), h("p", { class: "lead" }, t("notificationsLead"))),
         operator ? picker() : ""),
-      tabBar(), filterBar());
+      tabBar(), tab === "policy" ? "" : filterBar());
   }
 
   /** Rebuilds everything; used on start and after a language change. */
