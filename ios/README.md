@@ -71,6 +71,16 @@ _ = try await client.markNotificationsRead(ids: page.items.filter { $0.readAt ==
 - `notificationInbox(cursor:limit:unread:app:locale:)` returns one page, newest first, with `title`, `body`, `link`, `image`, `data`, and `readAt` for each item, `unread` for the whole app, and `nextCursor` for the next page. `limit` is 1–100; `app` and `locale` default as above.
 - `markNotificationsRead(ids:app:)` marks up to 100 items and `markAllNotificationsRead(app:)` everything; both return how many were unread. `deleteInboxNotification(id:)` removes one item; an unknown item fails with `SupportError.http(status: 404, ...)`.
 
+### Notification topics
+
+~~~swift
+let topics = try await client.notificationTopics()
+try await client.leaveNotificationTopic(topic: topics[0].topic)
+~~~
+
+- `notificationTopics(app:)` lists the topics the person is in, in key order, with `subscribedAt`. Only the business server adds people to a topic; `app` defaults as above.
+- `leaveNotificationTopic(topic:app:)` leaves one topic; `app` defaults to the client's `appId`, else `default`. A topic the person is not in fails with `SupportError.http(status: 404, ...)`.
+
 `IncomingCall` maps each PushKit call ID to a stable CallKit UUID. Use `ringingCall` to verify the conversation, recipient, and expiry before presenting actions.
 
 ## Build and run

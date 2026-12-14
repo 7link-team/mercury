@@ -66,6 +66,16 @@ client.markNotificationsRead(page.items.filter { it.readAt == null }.map { it.id
 - `notificationInbox(cursor, limit, unread, app, locale)` returns one page, newest first, with `title`, `body`, `link`, `image`, `data`, and `readAt` for each item, `unread` for the whole app, and `nextCursor` for the next page. `limit` is 1–100; `app` and `locale` default as above.
 - `markNotificationsRead(ids)` marks up to 100 items and `markAllNotificationsRead()` everything; both return how many were unread. `deleteInboxNotification(id)` removes one item; an unknown item fails with `ApiException` status 404.
 
+### Notification topics
+
+~~~kotlin
+val topics = client.notificationTopics()
+client.leaveNotificationTopic(topics.first().topic)
+~~~
+
+- `notificationTopics(app)` lists the topics the person is in, in key order, with `subscribedAt`. Only the business server adds people to a topic; `app` defaults as above.
+- `leaveNotificationTopic(topic, app)` leaves one topic; `app` defaults to the client's `appId`, else `default`. A topic the person is not in fails with `ApiException` status 404.
+
 With Agora enabled, choose **Join audio** in an accepted call and grant microphone access. The demo supports muting and releases audio on hangup or backgrounding.
 
 ## Test and verify notifications

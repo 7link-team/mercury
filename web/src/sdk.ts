@@ -497,6 +497,9 @@ export interface NotificationInbox { items: InboxNotification[]; next?: string; 
  */
 export interface NotificationInboxQuery { app?: string; locale?: string; cursor?: string; limit?: number; unread?: boolean }
 
+/** One topic the signed-in person is in; the business server adds members and the person may leave. */
+export interface NotificationTopic { topic: string; subscribed_at: string }
+
 export class APIError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
@@ -708,6 +711,18 @@ export class SupportClient {
   /** Removes one item from the inbox; an unknown item fails with 404. */
   deleteInboxNotification(id: string) {
     return this.request<{ completed: boolean }>("DELETE", "/v1/notification-inbox/" + encodeURIComponent(id));
+  }
+
+  /** The topics the signed-in person is in for `app` (default: the configured app ID), in key order. */
+  async notificationTopics(app = this.options.appID) {
+    const list = await this.request<{ topics: NotificationTopic[] | null }>("GET", "/v1/notification-topics" + search({ app }));
+    return list.topics ?? [];
+  }
+
+  /** Leaves one topic of `app` (default: the configured app ID, else `default`); a topic the person is not in fails with 404. */
+  leaveNotificationTopic(topic: string, app = this.options.appID ?? "default") {
+    return this.request<{ completed: boolean }>("DELETE", "/v1/notification-topics/" + encodeURIComponent(app) + "/" +
+      encodeURIComponent(topic));
   }
 
   staffSchedule(actorID: string) {

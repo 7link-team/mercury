@@ -71,6 +71,16 @@ _ = try await client.markNotificationsRead(ids: page.items.filter { $0.readAt ==
 - `notificationInbox(cursor:limit:unread:app:locale:)` 按时间倒序返回一页，每项包含 `title`、`body`、`link`、`image`、`data` 和 `readAt`，另有整个应用的未读数 `unread` 和下一页游标 `nextCursor`。`limit` 为 1–100；`app` 和 `locale` 的默认值同上。
 - `markNotificationsRead(ids:app:)` 标记最多 100 项已读，`markAllNotificationsRead(app:)` 标记全部已读，二者都返回原本未读的数量。`deleteInboxNotification(id:)` 删除一项；不存在的项返回 `SupportError.http(status: 404, ...)`。
 
+### 通知主题
+
+```swift
+let topics = try await client.notificationTopics()
+try await client.leaveNotificationTopic(topic: topics[0].topic)
+```
+
+- `notificationTopics(app:)` 按键名顺序返回当前用户所在的主题，包含加入时间 `subscribedAt`。只有业务服务端可以把用户加入主题；`app` 的默认值同上。
+- `leaveNotificationTopic(topic:app:)` 退出一个主题；`app` 默认为客户端的 `appId`，为 nil 时为 `default`。用户不在该主题时返回 `SupportError.http(status: 404, ...)`。
+
 `IncomingCall` 可读取 PushKit 事件，使用服务端呼叫 ID 生成稳定的 CallKit UUID。`ringingCall` 查询服务端状态，校验会话、接听者及有效期。
 
 在 macOS 运行测试与 iOS Simulator 构建。

@@ -60,6 +60,8 @@ data class InboxNotification(
 )
 /** A page of the inbox, newest first; pass [nextCursor] back as `cursor`. [unread] counts every unread item of the app. */
 data class NotificationInbox(val items: List<InboxNotification>, val nextCursor: String?, val unread: Long)
+/** One topic the signed-in person is in; the business server adds members and the person may leave. */
+data class NotificationTopic(val topic: String, val subscribedAt: String)
 class ApiException(val status: Int, detail: String) : IOException(detail)
 
 /**
@@ -252,6 +254,24 @@ class SupportClient(baseUrl: String, private val token: String? = null, private 
     /** Removes one inbox item; an unknown item fails with [ApiException] status 404. */
     fun deleteInboxNotification(id: String) {
         objectRequest("DELETE", "/v1/notification-inbox/${encode(id)}")
+    }
+
+    /** Lists the topics the signed-in person is in for [app] (default: the configured app ID), in key order. */
+    fun notificationTopics(app: String? = appId): List<NotificationTopic> {
+        val topics = objectRequest("GET", "/v1/notification-topics" + (app?.let { "?app=${encode(it)}" } ?: ""))
+            .optJSONArray("topics") ?: JSONArray()
+        return List(topics.length()) { index ->
+            val item = topics.getJSONObject(index)
+            NotificationTopic(item.getString("topic"), item.getString("subscribed_at"))
+        }
+    }
+
+    /**
+     * Leaves one topic of [app] (default: the configured app ID, else `default`);
+     * a topic the person is not in fails with [ApiException] status 404.
+     */
+    fun leaveNotificationTopic(topic: String, app: String = appId ?: "default") {
+        objectRequest("DELETE", "/v1/notification-topics/${encode(app)}/${encode(topic)}")
     }
 
     fun activeCalls(): List<Call> = arrayRequest("/v1/calls").map(::callInfo)

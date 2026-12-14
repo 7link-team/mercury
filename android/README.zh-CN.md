@@ -66,6 +66,16 @@ client.markNotificationsRead(page.items.filter { it.readAt == null }.map { it.id
 - `notificationInbox(cursor, limit, unread, app, locale)` 按时间倒序返回一页，每项包含 `title`、`body`、`link`、`image`、`data` 和 `readAt`，另有整个应用的未读数 `unread` 和下一页游标 `nextCursor`。`limit` 为 1–100；`app` 和 `locale` 的默认值同上。
 - `markNotificationsRead(ids)` 标记最多 100 项已读，`markAllNotificationsRead()` 标记全部已读，二者都返回原本未读的数量。`deleteInboxNotification(id)` 删除一项；不存在的项返回状态 404 的 `ApiException`。
 
+### 通知主题
+
+```kotlin
+val topics = client.notificationTopics()
+client.leaveNotificationTopic(topics.first().topic)
+```
+
+- `notificationTopics(app)` 按键名顺序返回当前用户所在的主题，包含加入时间 `subscribedAt`。只有业务服务端可以把用户加入主题；`app` 的默认值同上。
+- `leaveNotificationTopic(topic, app)` 退出一个主题；`app` 默认为客户端的 `appId`，为空时为 `default`。用户不在该主题时返回状态 404 的 `ApiException`。
+
 启用服务端 Agora 提供方后，通话接通时可在示例点击 **Join audio** 并授权麦克风。加入后可以静音，挂断或退到后台时释放音频。Agora 依赖在示例应用内。Android 与 Web 的双向音频仍待集成验收。
 
 ## SDK 测试

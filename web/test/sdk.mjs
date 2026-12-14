@@ -118,6 +118,8 @@ const cases = [
   ["markNotificationsRead", [["11"], "shop.app"], "POST", "/v1/notification-inbox/read", { app: "shop.app", ids: ["11"] }],
   ["markAllNotificationsRead", [], "POST", "/v1/notification-inbox/read", { all: true }],
   ["deleteInboxNotification", ["11/2"], "DELETE", "/v1/notification-inbox/11%2F2"],
+  ["leaveNotificationTopic", ["store-12.news"], "DELETE", "/v1/notification-topics/default/store-12.news"],
+  ["leaveNotificationTopic", ["news/1", "shop.app"], "DELETE", "/v1/notification-topics/shop.app/news%2F1"],
   ["unregisterPushDevice", ["device/1", "apns"], "DELETE", "/v1/devices/device%2F1/apns"],
   ["staffSchedule", ["agent/1"], "GET", "/v1/staff/agent%2F1/schedule"],
   ["setStaffSchedule", ["agent/1", schedule], "PUT", "/v1/staff/agent%2F1/schedule", schedule],
@@ -256,6 +258,30 @@ test("the notification inbox pages with the configured app and marks items read"
   assert.deepEqual(await shop.markAllNotificationsRead(), { updated: 3 });
   fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "not found" }, { status: 404 }));
   await assert.rejects(shop.deleteInboxNotification("99"), { constructor: APIError, status: 404 });
+});
+
+test("notification topics list with the configured app and leave one", async (t) => {
+  const topic = { topic: "store-12-news", subscribed_at: "2027-01-02T03:04:05Z" };
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/notification-topics?app=shop.app");
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.get("authorization"), "Bearer guest-session");
+    return Response.json({ topics: [topic] });
+  });
+  const shop = new SupportClient("guest-session", origin, { appID: "shop.app" });
+  assert.deepEqual(await shop.notificationTopics(), [topic]);
+  fetch.mock.mockImplementationOnce(async (url) => {
+    assert.equal(url.href, origin + "/v1/notification-topics");
+    return Response.json({ topics: null });
+  });
+  assert.deepEqual(await client.notificationTopics(), []);
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/notification-topics/shop.app/store-12-news");
+    assert.equal(init.method, "DELETE");
+    return Response.json({ detail: "not found" }, { status: 404 });
+  });
+  await assert.rejects(shop.leaveNotificationTopic("store-12-news"), { constructor: APIError, status: 404, message: "not found" });
 });
 
 test("reports catalog failures with their stable codes", async (t) => {

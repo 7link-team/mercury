@@ -240,6 +240,24 @@ final class SupportClientTests: XCTestCase {
         }
     }
 
+    func testNotificationTopics() async throws {
+        let shop = try client(token: "push-token", appId: "shop.app")
+        let topics = try await shop.notificationTopics()
+        XCTAssertEqual(topics.map(\.topic), ["store-12-news"])
+        XCTAssertEqual(topics.first?.subscribedAt, "2027-01-02T03:04:05Z")
+
+        let plain = try client(token: "push-token")
+        let empty = try await plain.notificationTopics()
+        XCTAssertEqual(empty, [])
+        try await plain.leaveNotificationTopic(topic: "store-12-news")
+        do {
+            try await shop.leaveNotificationTopic(topic: "store-12-news")
+            XCTFail("Expected a topic the person is not in to be refused")
+        } catch SupportError.http(status: 404, detail: let detail) {
+            XCTAssertEqual(detail, "not found")
+        }
+    }
+
     private func client(token: String? = nil, appId: String? = nil) throws -> SupportClient {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ContractFixture.self]
@@ -384,6 +402,18 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
             status = 200
             json = #"{"completed":true}"#
         case ("DELETE", "/v1/notification-inbox/99", "Bearer push-token"):
+            status = 404
+            json = #"{"detail":"not found"}"#
+        case ("GET", "/v1/notification-topics", "Bearer push-token") where query == "app=shop.app":
+            status = 200
+            json = #"{"topics":[{"topic":"store-12-news","subscribed_at":"2027-01-02T03:04:05Z"}]}"#
+        case ("GET", "/v1/notification-topics", "Bearer push-token") where query == nil:
+            status = 200
+            json = #"{"topics":null}"#
+        case ("DELETE", "/v1/notification-topics/default/store-12-news", "Bearer push-token"):
+            status = 200
+            json = #"{"completed":true}"#
+        case ("DELETE", "/v1/notification-topics/shop.app/store-12-news", "Bearer push-token"):
             status = 404
             json = #"{"detail":"not found"}"#
         case ("PUT", "/v1/notification-preferences/default/im.call", "Bearer push-token"):

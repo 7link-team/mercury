@@ -354,6 +354,26 @@ class SupportClientTest {
     }
 
     @Test
+    fun notificationTopicsListAndLeave() = withServer {
+        val shop = SupportClient(origin, "test-token", appId = "shop.app")
+        replies.add(200 to """{"topics":[{"topic":"store-12-news","subscribed_at":"2027-01-02T03:04:05Z"}]}""")
+        assertEquals(listOf(NotificationTopic("store-12-news", "2027-01-02T03:04:05Z")), shop.notificationTopics())
+        request("GET", "/v1/notification-topics?app=shop.app")
+
+        val plain = SupportClient(origin, "test-token")
+        replies.add(200 to """{"topics":null}""")
+        assertEquals(emptyList<NotificationTopic>(), plain.notificationTopics())
+        request("GET", "/v1/notification-topics")
+
+        replies.add(200 to """{"completed":true}""")
+        plain.leaveNotificationTopic("news/1")
+        request("DELETE", "/v1/notification-topics/default/news%2F1")
+        replies.add(404 to """{"detail":"not found"}""")
+        assertEquals(404, assertThrows(ApiException::class.java) { shop.leaveNotificationTopic("store-12-news") }.status)
+        request("DELETE", "/v1/notification-topics/shop.app/store-12-news")
+    }
+
+    @Test
     fun transportReportsProblemsAndRejectsRedirects() = withServer {
         val signedIn = SupportClient(origin, "test-token")
         replies.add(409 to """{"detail":"revision conflict"}""")

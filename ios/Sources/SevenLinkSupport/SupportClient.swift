@@ -239,6 +239,12 @@ public struct NotificationInbox: Decodable, Equatable, Sendable {
     }
 }
 
+/// One topic the signed-in person is in; the business server adds members and the person may leave.
+public struct NotificationTopic: Decodable, Equatable, Sendable {
+    public let topic: String
+    public let subscribedAt: String
+}
+
 public enum CallAction: String, Sendable { case accept, decline, end }
 public enum PushPlatform: String, Sendable { case apns, pushkit }
 
@@ -456,6 +462,20 @@ public struct SupportClient: Sendable {
         _ = try await request("DELETE", ["v1", "notification-inbox", id])
     }
 
+    /// Lists the topics the signed-in person is in for `app` (default: the configured app ID), in key order.
+    public func notificationTopics(app: String? = nil) async throws -> [NotificationTopic] {
+        var query: [URLQueryItem] = []
+        if let app = app ?? appId { query.append(URLQueryItem(name: "app", value: app)) }
+        let list: TopicList = try await decode("GET", ["v1", "notification-topics"], query: query)
+        return list.topics ?? []
+    }
+
+    /// Leaves one topic of `app` (default: the configured app ID, else `default`);
+    /// a topic the person is not in fails with `SupportError.http(status: 404, ...)`.
+    public func leaveNotificationTopic(topic: String, app: String? = nil) async throws {
+        _ = try await request("DELETE", ["v1", "notification-topics", app ?? appId ?? "default", topic])
+    }
+
     public func activeCalls() async throws -> [SupportCall] { try await decode("GET", ["v1", "calls"]) }
 
     public func startCall(conversationId: String, requestKey: String) async throws -> SupportCall {
@@ -485,6 +505,7 @@ public struct SupportClient: Sendable {
     private func room(_ id: String) -> [String] { ["v1", "conversations", id] }
 
     private struct InboxReadResult: Decodable { let updated: Int64 }
+    private struct TopicList: Decodable { let topics: [NotificationTopic]? }
 
     private func decode<T: Decodable>(_ method: String, _ path: [String], body: [String: any Sendable]? = nil,
                                      query: [URLQueryItem] = [], authenticated: Bool = true,
