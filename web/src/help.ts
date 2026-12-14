@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import "./theme.css";
 import "./help.css";
 import { isDark, onThemeChange, themeSwitch } from "./theme";
@@ -6,7 +8,7 @@ import ms from "./help/ms-MY";
 import zh from "./help/zh-CN";
 import { architecture } from "./help/architecture";
 import type { Block, Chapter, Group, HelpContent, HelpLocale, Rich, Sample } from "./help/types";
-import { type HelpRoute, formatHelp, lastLocation, parseHelp, startHistory } from "./routes";
+import { type HelpRoute, formatHelp as formatHelpPath, lastLocation, parseHelp, startHistory } from "./routes";
 
 /**
  * Public help center. The page is rendered from structured content with DOM
@@ -29,6 +31,12 @@ const contents: Record<HelpLocale, HelpContent> = { "zh-CN": withArchitecture(zh
 const languages: [HelpLocale, string][] = [["zh-CN", "简体中文"], ["en-US", "English"], ["ms-MY", "Bahasa Melayu"]];
 const storageKey = "im.help.lang";
 const wide = window.matchMedia("(min-width: 1200px)");
+const staticPages = import.meta.env.MODE === "help-pages";
+const base = staticPages ? import.meta.env.BASE_URL.replace(/\/$/, "") : "";
+
+function formatHelp(...args: Parameters<typeof formatHelpPath>) {
+  return base + formatHelpPath(...args);
+}
 
 function supported(value: string | null | undefined): HelpLocale | undefined {
   if (!value) return undefined;
@@ -73,7 +81,10 @@ function rich(text: Rich): Node[] {
   return segments.map(segment => {
     if (typeof segment === "string") return document.createTextNode(segment);
     if ("code" in segment) return el("code", {}, segment.code);
-    if ("href" in segment) return el("a", { href: segment.href.startsWith("#") ? addressOf(contents[state.locale], segment.href.slice(1)) : segment.href }, segment.text);
+    if ("href" in segment) {
+      if (staticPages && segment.href.startsWith("/")) return document.createTextNode(segment.text);
+      return el("a", { href: segment.href.startsWith("#") ? addressOf(contents[state.locale], segment.href.slice(1)) : segment.href }, segment.text);
+    }
     return el("strong", {}, segment.strong);
   });
 }
@@ -284,10 +295,10 @@ function render(place: Located | undefined) {
 
   const header = el("header", { class: "help-mast" },
     el("a", { class: "help-brand", href: formatHelp(state.locale, help.groups[0].articles[0].id) }, ui.brand, el("span", { class: "help-brand-sub" }, ui.title)),
-    el("nav", { class: "help-links", "aria-label": ui.brand },
+    !staticPages ? el("nav", { class: "help-links", "aria-label": ui.brand },
       el("a", { href: "/" }, ui.openApp),
       el("a", { href: "/console" }, ui.console),
-      el("a", { href: "/docs" }, ui.apiReference)),
+      el("a", { href: "/docs" }, ui.apiReference)) : null,
     el("div", { class: "help-language" }, el("label", { for: "help-language" }, ui.language), select, themeSwitch(state.locale)));
 
   // The header stays at the top; the sticky contents and anchors follow its height.
@@ -339,11 +350,12 @@ function apply(route: HelpRoute) {
     const linked = supported(route.lang);
     const old = sectionID();
     const remembered = linked || old ? undefined : lastLocation.read(lastHelp);
+    const previous = remembered?.startsWith(base + "/help/") ? remembered : undefined;
     const locale = linked ?? state.locale;
     const help = contents[locale];
     const place = old ? locate(help, old) : undefined;
     redirect(place ? formatHelp(locale, place.article.id, place.section) : old ? formatHelp(locale, old)
-      : remembered ?? formatHelp(locale, help.groups[0].articles[0].id));
+      : previous ?? formatHelp(locale, help.groups[0].articles[0].id));
     return;
   }
   if (route.page === "article") state.locale = route.locale;
@@ -378,8 +390,11 @@ function switchLocale(locale: HelpLocale) {
 
 // Menu entries and pager links change the path; section links on the page only the fragment.
 const nav = startHistory({
-  parse: parseHelp,
-  owns: path => /^\/help(\/|$)/.test(path),
+  parse: (path, search) => {
+    if (staticPages && (path === base || path === base + "/")) return parseHelp("/help", search);
+    return parseHelp(path.startsWith(base + "/") ? path.slice(base.length) : "", search);
+  },
+  owns: path => path.startsWith(base + "/help/") || path === base + "/help",
   apply,
   scrollers: [{ selector: "html" }],
 });

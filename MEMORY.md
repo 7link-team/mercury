@@ -1,5 +1,11 @@
 # Mercury delivery and acceptance
 
+## GitHub Pages Help
+
+- The Help-only Vite build generates static entries for all three locales and a 404 page. The Help Pages workflow deploys from main to https://7link-team.github.io/mercury/.
+- Scope: existing Help content and responsive layout. Standalone Pages omits links that require the application server. The gateway still serves the usual Help build.
+- Verification: Help-only build with the /mercury/ base, regular Web build, and five routing tests passed. Local static-server browser checks passed for entry, direct article links, localized navigation, diagrams, section links, reload, and 404 recovery at 1440, 900, and 390 px. GitHub Actions records each deployment.
+
 | ID | Status | Item and evidence |
 |---|---|---|
 | 1 | Verified locally | Go service with MySQL and Redis. Local integration tests cover support workflows, tenant isolation, double-replica delivery, Redis failover, backup and restore, and private-CA MySQL TLS. |
