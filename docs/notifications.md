@@ -152,7 +152,7 @@ Migration `00005_notifications.sql`:
 - `client_ref` is the idempotency key. Repeating it within the retention period returns the first notification and sends nothing.
 - Content is `title` and `body` maps per locale, or `loc_key` with `loc_args`, plus optional `link`, `data` (string map), `badge`, `sound`, `image`. The device's locale picks the text: exact match, then language, then en-US, then the first entry.
 - `ttl_seconds` is 0 to 604800 (default 86400). `priority` `high` maps to APNs priority 10 and FCM HIGH.
-- Up to 100 subjects per call. Unknown subjects are returned in the response and not stored.
+- Up to 100 subjects per call. Unknown subjects are returned in the response and get no delivery records.
 - Retry: 3, 6, 12, 24 and 48 seconds, at most six attempts, never past `expires_at`. Each attempt is recorded.
 
 ### Records and audit
@@ -174,7 +174,7 @@ Audit events record before and after values with tokens and addresses masked, th
 | `POST /v1/platform/notification-queries` | Platform, `act: notify.read` | Status by notification ID or `client_ref`, with counts per state and per-recipient results |
 | `POST /v1/platform/notification-categories` | Platform, `act: notify.category` | Create, update or disable a category |
 | `POST /v1/platform/notification-preferences` | Platform, `act: notify.preference` | Change a user's preference on their behalf |
-| `GET /v1/notification-preferences?app_id=` | Signed-in user | Categories with localized names, state and lock |
+| `GET /v1/notification-preferences?app=` | Signed-in user | Categories with localized names, state and lock |
 | `PUT /v1/notification-preferences/{app}/{category}` | Signed-in user | Switch one category (`*` for every marketing category); body `{enabled, channel}` with `channel` `push` or `*` (default) |
 | `GET /v1/console/notifications` | Organization admin; the operator may choose any organization or `*` | Platform sends with counts per state, filtered by time and category; paged by `cursor` |
 | `GET /v1/console/notifications/{id}` | Same | One notification with its content and per-person deliveries |
@@ -196,7 +196,7 @@ Example claims for a send:
     "category": "order.shipped",
     "priority": "normal",
     "ttl_seconds": 86400,
-    "targets": [ { "kind": "customer", "sub": "account-77" } ],
+    "targets": [ { "sub": "account-77" } ],
     "content": {
       "title": { "zh-CN": "订单已发货", "en-US": "Order shipped", "ms-MY": "Pesanan dihantar" },
       "body":  { "zh-CN": "订单 1029 已发出", "en-US": "Order 1029 is on its way", "ms-MY": "Pesanan 1029 dalam perjalanan" },
@@ -231,7 +231,7 @@ Example claims for a send:
 | Configuration | `IM_PUSH_CONFIG` (apps); runtime settings `notify.record_days` (`IM_NOTIFY_RECORD_DAYS`, 30), `notify.im_record_days` (`IM_NOTIFY_IM_RECORD_DAYS`, 7), `notify.audit_days` (`IM_NOTIFY_AUDIT_DAYS`, 180), 0–3650, editable in the console |
 | States | A delivery without a device is `skipped`, never left queued |
 | Core workflow impact | IM message and call push move into the module with unchanged behavior |
-| Existing data impact | Devices and queued jobs copied; old tables kept for one release |
+| Existing data impact | Devices copied, queued jobs left to the previous release; old tables kept for one release |
 | Provider dependencies | APNs, FCM; P2 adds SMS and email providers |
 | Compatibility | Compatible upgrade |
 | Conflicts | None known |

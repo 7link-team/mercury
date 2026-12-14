@@ -476,19 +476,126 @@ export const mailConfig: Sample = { lang: "json", code: `[
 ]` };
 
 export const pushConfig: Sample = { lang: "json", code: `{
-  "apns": {
-    "key_file": "/run/secrets/apns.p8",
-    "key_id": "<key ID>",
-    "team_id": "<team ID>",
-    "topic": "com.example.app",
-    "sandbox": false,
-    "pushkit": true
-  },
-  "fcm": {
-    "credentials_file": "/run/secrets/fcm.json",
-    "project_id": "<Firebase project ID>"
+  "apps": {
+    "default": {
+      "apns": {
+        "key_file": "/run/secrets/apns.p8",
+        "key_id": "<key ID>",
+        "team_id": "<team ID>",
+        "topic": "com.example.app",
+        "sandbox": false,
+        "pushkit": true
+      },
+      "fcm": {
+        "credentials_file": "/run/secrets/fcm.json",
+        "project_id": "<Firebase project ID>"
+      }
+    },
+    "merchant": {
+      "fcm": {
+        "credentials_file": "/run/secrets/fcm-merchant.json",
+        "project_id": "<Firebase project ID of the merchant app>"
+      }
+    }
   }
 }` };
+
+export const deviceRegistration: Sample = { lang: "http", code: `PUT /v1/devices/7f3c2a9e-installation/fcm
+Authorization: Bearer <the person's session token>
+Content-Type: application/json
+
+{
+  "token": "<FCM registration token>",
+  "app_id": "merchant",
+  "locale": "ms-MY",
+  "time_zone": "Asia/Kuala_Lumpur"
+}` };
+
+export const notifyClient: Sample = { lang: "java", code: `// Add to SupportClient. post() signs a fresh assertion per attempt; client_ref keeps a retry from sending twice.
+
+/** Sends one notification to 1–100 people of tenant. People IM has never seen come back in "unknown". */
+public Map<?, ?> notify(Org tenant, String clientRef, String category, java.util.List<String> customerIds,
+    Map<String, String> title, Map<String, String> body, String link) {
+  Map<String, Object> notification = new HashMap<>();
+  notification.put("client_ref", clientRef);                       // 1–64 printable ASCII, unique in the organization
+  notification.put("category", category);                          // registered and enabled
+  notification.put("targets", customerIds.stream().map(id -> Map.of("sub", id)).toList());
+  notification.put("content", Map.of("title", title, "body", body, "link", link));
+  return post("/v1/platform/notifications", Map.of("act", "notify", "tenant", tenant, "notification", notification), Map.class);
+}
+
+/** Counts per state and every delivery of each target. */
+public Map<?, ?> notificationStatus(Org tenant, String clientRef) {
+  return post("/v1/platform/notification-queries",
+      Map.of("act", "notify.read", "tenant", tenant, "query", Map.of("client_ref", clientRef)), Map.class);
+}
+
+/** Registers or changes a category; people see its names in their notification settings. */
+public void notificationCategory(Org tenant, String key, String kind, Map<String, String> names) {
+  post("/v1/platform/notification-categories",
+      Map.of("act", "notify.category", "tenant", tenant, "category", Map.of("key", key, "kind", kind, "names", names)), Map.class);
+}
+
+/** Switches a category on or off for one customer, from your own app's settings page. */
+public void notificationPreference(Org tenant, String customerId, String category, boolean enabled) {
+  post("/v1/platform/notification-preferences", Map.of("act", "notify.preference", "tenant", tenant,
+      "preference", Map.of("target", Map.of("sub", customerId), "category", category, "enabled", enabled)), Map.class);
+}
+
+// Once, at deployment: the category the shipping notice uses.
+support.notificationCategory(shop, "order.shipped", "transactional",
+    Map.of("zh-CN", "物流通知", "en-US", "Shipping updates", "ms-MY", "Kemas kini penghantaran"));
+
+// When order 1029 ships.
+support.notify(shop, "order-1029-shipped", "order.shipped", java.util.List.of("account-77"),
+    Map.of("zh-CN", "订单已发货", "en-US", "Order shipped", "ms-MY", "Pesanan dihantar"),
+    Map.of("zh-CN", "订单 1029 已发出", "en-US", "Order 1029 is on its way", "ms-MY", "Pesanan 1029 dalam perjalanan"),
+    "app://orders/1029");` };
+
+export const notifyCurl: Sample = { lang: "sh", code: `# Send. Claims: {"act":"notify","tenant":{"id":"1789"},"notification":{"client_ref":"order-1029-shipped",
+#   "category":"order.shipped","targets":[{"sub":"account-77"}],"content":{"title":{"en-US":"Order shipped"},
+#   "body":{"en-US":"Order 1029 is on its way"},"link":"app://orders/1029"}}}
+curl --fail-with-body -X POST "https://support.example.com/v1/platform/notifications" \\
+  -H "Content-Type: application/json" \\
+  -d "{\\"assertion\\":\\"$ASSERTION\\"}"
+
+# Status. Claims: {"act":"notify.read","tenant":{"id":"1789"},"query":{"client_ref":"order-1029-shipped"}}
+curl --fail-with-body -X POST "https://support.example.com/v1/platform/notification-queries" \\
+  -H "Content-Type: application/json" \\
+  -d "{\\"assertion\\":\\"$QUERY_ASSERTION\\"}"` };
+
+export const notifySent: Sample = { lang: "json", code: `{
+  "id": "1880000000000004321",
+  "client_ref": "order-1029-shipped",
+  "duplicate": false,
+  "queued": 2,
+  "skipped": 1,
+  "unknown": [{ "sub": "account-90" }]
+}` };
+
+export const notificationPreferences: Sample = { lang: "http", code: `GET /v1/notification-preferences?app=default&locale=ms-MY
+Authorization: Bearer <the person's session token>
+
+{ "app": "default", "marketing": true, "categories": [
+  { "key": "im.call", "kind": "transactional", "name": "Panggilan suara", "enabled": true, "locked": true, "default_enabled": true },
+  { "key": "im.message", "kind": "transactional", "name": "Mesej sokongan", "enabled": true, "locked": false, "default_enabled": true },
+  { "key": "promo.flash", "kind": "marketing", "name": "Jualan kilat", "enabled": false, "locked": false, "default_enabled": true }
+] }
+
+PUT /v1/notification-preferences/default/promo.flash
+Authorization: Bearer <the person's session token>
+Content-Type: application/json
+
+{ "enabled": false, "channel": "push" }` };
+
+export const notificationRecords: Sample = { lang: "http", code: `GET /v1/console/notifications?category=order.shipped&from=2026-12-14T00:00:00Z&limit=50
+GET /v1/console/notifications/1880000000000004321
+GET /v1/console/notification-deliveries?source=im_call&state=rejected&cursor=<next>
+GET /v1/console/notification-deliveries/88
+GET /v1/console/notification-audit?entity=preference&source=platform
+Authorization: Bearer <administrator session token>
+
+# Operators add tenant=<organization ID> for another organization, or tenant=* for all of them.` };
 
 export const rtcConfig: Sample = { lang: "json", code: `{
   "agora": [
