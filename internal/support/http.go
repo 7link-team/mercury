@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"sevenlink.im/internal/notify"
+	"sevenlink.im/internal/providers"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/settings"
 )
@@ -294,11 +295,11 @@ func httpError(err error) huma.StatusError {
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, ErrInvalid), errors.Is(err, notify.ErrInvalid):
 		return huma.Error400BadRequest(err.Error())
-	case errors.Is(err, settings.ErrInvalid), errors.Is(err, settings.ErrReason):
+	case errors.Is(err, settings.ErrInvalid), errors.Is(err, settings.ErrReason), errors.Is(err, providers.ErrInvalid):
 		return huma.Error422UnprocessableEntity(err.Error())
-	case errors.Is(err, settings.ErrUnknown):
+	case errors.Is(err, settings.ErrUnknown), errors.Is(err, providers.ErrUnknownKind), errors.Is(err, providers.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, settings.ErrStale), errors.Is(err, settings.ErrNoKey):
+	case errors.Is(err, settings.ErrStale), errors.Is(err, settings.ErrNoKey), errors.Is(err, providers.ErrLocked):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrUnauthorized):
 		return huma.Error401Unauthorized(err.Error())

@@ -87,7 +87,7 @@ Everything has a default except the database. Settings marked *runtime* can also
 | `IM_S3_ENDPOINT`, `IM_S3_BUCKET`, `IM_S3_ACCESS_KEY`, `IM_S3_SECRET_KEY` | Attachments and archive (`IM_S3_REGION`, `IM_S3_SESSION_TOKEN` optional) |
 | `IM_AGORA_APP_ID`, `IM_AGORA_APP_CERTIFICATE` | Voice calls for every tenant |
 | `IM_TRUSTED_PROXY_CIDRS` | Proxies allowed to send `X-Forwarded-For` |
-| `IM_SETTINGS_KEY` | Encrypts secret runtime settings (32 bytes, base64) |
+| `IM_SETTINGS_KEY` | Encrypts secret runtime settings and provider secrets saved in the console (32 bytes, base64) |
 
 **Optional**
 
@@ -108,7 +108,8 @@ Everything has a default except the database. Settings marked *runtime* can also
 | `IM_REALTIME_*` | see [realtime-controls](docs/realtime-controls.md) | Connection limits, *runtime* |
 | `IM_METRICS_ADDR` | off | Prometheus listener |
 | `IM_API_DOCS` | `on` | `/docs` and `/openapi.json` |
-| `IM_MAIL_CONFIG`, `IM_PUSH_CONFIG`, `IM_RTC_CONFIG` | none | Email mailboxes; notification channels: push credentials per app plus optional `sms`, `email` and `whatsapp` sections ([notifications](docs/notifications.md)); per-tenant RTC |
+| `IM_MAIL_CONFIG`, `IM_PUSH_CONFIG`, `IM_RTC_CONFIG` | none | Email mailboxes; notification channels: push credentials per app plus optional `sms`, `email` and `whatsapp` sections ([notifications](docs/notifications.md)), the starting value of each provider, which operators may replace in the console; per-tenant RTC |
+| `IM_CONSOLE_LOCK` | none | Comma-separated provider kinds kept in the environment and read-only in the console: `push`, `sms` (with its routes), `sms_routes`, `email`, `whatsapp` ([provider configuration](docs/provider-config.md)) |
 
 ## Deployment
 

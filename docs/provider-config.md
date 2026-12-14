@@ -79,6 +79,18 @@ A new operator page **Integrations** (`/console/integrations`), one tab per kind
 | `GET /v1/console/integrations/changes` | Operator admin | Audit, paged |
 | `PUT /v1/console/notification-policy` | Operator admin | Platform default policy |
 
+### C1 implementation notes
+
+Where the implementation of C1 settled what the design left open or departed from it:
+
+- `provider_configs.kind` also has `secret`, for values the server creates for itself: the unsubscribe key is the row `secret`/`notify.unsubscribe_key`, created on first start with `IM_SETTINGS_KEY` and never listed. Without `IM_SETTINGS_KEY` links stay signed with the key derived from the gateway token. Links signed with the derived key are accepted until 90 days after the row's `updated_at`.
+- `provider_config_changes` has `tenant_id`, `action` (`save`, `disable`, `reset`, `test`) and `result` (a test's outcome and the end of the address). `revision` is the ID of the item's latest change other than a test, as for runtime settings; `provider_configs.revision` keeps the ID of the change that wrote the row.
+- SMS is two kinds: `sms` per provider and `sms_routes` (`default`) with the routes and the SMS `callback_key`. Providers saved before routes exist do not send.
+- Disable and enable are the `disabled` flag of `PUT`; a disabled item is left out even when the environment has it.
+- `IM_CONSOLE_LOCK` takes `push`, `sms` (with its routes), `sms_routes`, `email`, `whatsapp`, and already `mailbox`, `storage`, `rtc`. A locked kind answers 409 to saves and resets, and stored console values of it are ignored until the lock is lifted. Tests stay allowed.
+- Console documents carry key content (`apns.key`, `fcm.credentials`) and refuse file paths, so the console cannot make the server read its own files.
+- Replaced providers stop their background work (FCM token refresh, idle connections) one minute after the swap, longer than any provider call.
+
 ## Phases
 
 | Phase | Scope |

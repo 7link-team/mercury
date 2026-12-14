@@ -183,26 +183,28 @@ func (s *Service) suppressDelivery(ctx context.Context, tx *sql.Tx, id int64, re
 
 // CallbackKey checks the secret in a provider report URL.
 func (s *Service) CallbackKey(channel, key string) bool {
-	want := map[string]string{"sms": s.keys.sms, "email": s.keys.email}[channel]
+	keys := s.current().keys
+	want := map[string]string{"sms": keys.sms, "email": keys.email}[channel]
 	return want != "" && subtle.ConstantTimeCompare([]byte(want), []byte(key)) == 1
 }
 
 // WhatsAppVerify answers Meta's webhook subscription check.
 func (s *Service) WhatsAppVerify(mode, token string) bool {
-	return s.keys.whatsAppVerify != "" && mode == "subscribe" &&
-		subtle.ConstantTimeCompare([]byte(s.keys.whatsAppVerify), []byte(token)) == 1
+	verify := s.current().keys.whatsAppVerify
+	return verify != "" && mode == "subscribe" && subtle.ConstantTimeCompare([]byte(verify), []byte(token)) == 1
 }
 
 // WhatsAppSigned checks X-Hub-Signature-256 over a webhook body.
 func (s *Service) WhatsAppSigned(body []byte, signature string) bool {
-	if s.keys.whatsAppSecret == "" || !strings.HasPrefix(signature, "sha256=") {
+	secret := s.current().keys.whatsAppSecret
+	if secret == "" || !strings.HasPrefix(signature, "sha256=") {
 		return false
 	}
 	given, err := hex.DecodeString(signature[len("sha256="):])
 	if err != nil {
 		return false
 	}
-	mac := hmac.New(sha256.New, []byte(s.keys.whatsAppSecret))
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	return hmac.Equal(given, mac.Sum(nil))
 }
@@ -299,29 +301,37 @@ func (r EmailReport) Report() Report {
 // unsubscribeURL is a one-click link that switches a marketing category off
 // for email: tenant, actor, app and category, signed.
 func (s *Service) unsubscribeURL(tenant, actor guid.ID, app, category string) string {
-	if s.keys.publicURL == "" {
+	publicURL := s.current().keys.publicURL
+	if publicURL == "" {
 		return ""
 	}
 	var ids [16]byte
 	binary.BigEndian.PutUint64(ids[:8], uint64(tenant))
 	binary.BigEndian.PutUint64(ids[8:], uint64(actor))
 	body := base64.RawURLEncoding.EncodeToString(append(ids[:], []byte(app+"\x00"+category)...))
-	mac := hmac.New(sha256.New, s.keys.unsubscribe)
+	mac := hmac.New(sha256.New, s.unsubscribeSigner())
 	mac.Write([]byte(body))
-	return s.keys.publicURL + "/v1/notification-unsubscribe?token=" + body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
+	return publicURL + "/v1/notification-unsubscribe?token=" + body + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
 }
 
 // Unsubscribe applies a link from unsubscribeURL. With apply false it only
 // checks the token, for the confirmation page.
 func (s *Service) Unsubscribe(ctx context.Context, token string, apply bool) error {
 	body, signature, ok := strings.Cut(token, ".")
-	if !ok || len(s.keys.unsubscribe) == 0 || len(token) > 400 {
+	if !ok || len(token) > 400 {
 		return ErrInvalid
 	}
-	mac := hmac.New(sha256.New, s.keys.unsubscribe)
-	mac.Write([]byte(body))
 	given, err := base64.RawURLEncoding.DecodeString(signature)
-	if err != nil || !hmac.Equal(given, mac.Sum(nil)[:16]) {
+	if err != nil {
+		return ErrInvalid
+	}
+	signed := false
+	for _, key := range s.unsubscribeVerifiers(time.Now()) {
+		mac := hmac.New(sha256.New, key)
+		mac.Write([]byte(body))
+		signed = signed || hmac.Equal(given, mac.Sum(nil)[:16])
+	}
+	if !signed {
 		return ErrInvalid
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(body)

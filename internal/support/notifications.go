@@ -11,7 +11,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -29,11 +28,6 @@ func (s *Service) Notifier() *notify.Service { return s.notifier }
 // ConfigurePush gives the app "default" these providers; either may be nil.
 func (s *Service) ConfigurePush(apns, fcm notify.Provider) {
 	s.notifier.Configure(map[string]notify.App{"default": {APNs: apns, FCM: fcm}})
-}
-
-// LoadPushConfig reads IM_PUSH_CONFIG; see notify.Service.LoadConfig.
-func (s *Service) LoadPushConfig(ctx context.Context, source io.Reader) error {
-	return s.notifier.LoadConfig(ctx, source)
 }
 
 // DeliverPush runs the notification delivery loop until ctx ends.

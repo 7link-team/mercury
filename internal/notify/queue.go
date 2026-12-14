@@ -263,17 +263,19 @@ func (r *Request) validate() bool {
 
 // configured reports whether a channel has a provider.
 func (s *Service) configured(channel, app string) bool {
+	p := s.current()
 	switch channel {
 	case "push":
-		return s.HasApp(app) && s.Enabled()
+		_, found := p.apps[app]
+		return found && p.enabled()
 	case "inbox":
 		return true
 	case "sms":
-		return len(s.sms) > 0
+		return len(p.sms) > 0
 	case "email":
-		return s.email != nil
+		return p.email != nil
 	case "whatsapp":
-		return s.whatsapp != nil
+		return p.whatsapp != nil
 	}
 	return false
 }

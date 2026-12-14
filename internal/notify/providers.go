@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -20,7 +19,6 @@ import (
 	"os"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -269,103 +267,52 @@ func classifyPush(status int, err error, reason string) Result {
 	return result
 }
 
+// apnsConfig names the .p8 key by path (key_file) or carries its content
+// (key: PEM text or base64), as console documents do.
 type apnsConfig struct {
-	KeyFile string `json:"key_file"`
+	KeyFile string `json:"key_file,omitempty"`
+	Key     string `json:"key,omitempty"`
 	KeyID   string `json:"key_id"`
 	TeamID  string `json:"team_id"`
 	Topic   string `json:"topic"`
-	Sandbox bool   `json:"sandbox"`
-	PushKit bool   `json:"pushkit"`
+	Sandbox bool   `json:"sandbox,omitempty"`
+	PushKit bool   `json:"pushkit,omitempty"`
 }
 
+// fcmConfig names the service account JSON by path (credentials_file) or
+// carries it (credentials: JSON text or base64).
 type fcmConfig struct {
-	CredentialsFile string `json:"credentials_file"`
+	CredentialsFile string `json:"credentials_file,omitempty"`
+	Credentials     string `json:"credentials,omitempty"`
 	ProjectID       string `json:"project_id"`
 }
 
 type appConfig struct {
-	APNS *apnsConfig `json:"apns"`
-	FCM  *fcmConfig  `json:"fcm"`
+	APNS *apnsConfig `json:"apns,omitempty"`
+	FCM  *fcmConfig  `json:"fcm,omitempty"`
+}
+
+// keyMaterial reads a key from its file or from the document, exactly one of them.
+func keyMaterial(file, content string) ([]byte, error) {
+	switch {
+	case (file == "") == (content == ""):
+		return nil, errors.New("set either the key file or the key content")
+	case content != "":
+		return keyContent(content), nil
+	}
+	return os.ReadFile(file)
 }
 
 var projectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-// LoadConfig reads IM_PUSH_CONFIG: {"apps": {"<id>": {"apns": …, "fcm": …}}},
-// or the earlier single-app document {"apns": …, "fcm": …}, which becomes the
-// app "default".
-func (s *Service) LoadConfig(ctx context.Context, source io.Reader) error {
-	var document struct {
-		Apps     map[string]appConfig `json:"apps"`
-		SMS      *smsConfig           `json:"sms"`
-		Email    *emailConfig         `json:"email"`
-		WhatsApp *whatsAppConfig      `json:"whatsapp"`
-		appConfig
-	}
-	decoder := json.NewDecoder(io.LimitReader(source, 65536))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&document); err != nil {
-		return err
-	}
-	var extra any
-	if decoder.Decode(&extra) != io.EOF {
-		return errors.New("expected one push configuration document")
-	}
-	configs := document.Apps
-	switch {
-	case configs != nil && (document.APNS != nil || document.FCM != nil):
-		return errors.New("push configuration mixes apps with a top-level apns or fcm")
-	case configs == nil:
-		configs = map[string]appConfig{"default": document.appConfig}
-	case len(configs) == 0 || len(configs) > 32:
-		return errors.New("push configuration needs 1 to 32 apps")
-	}
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	apps := make(map[string]App, len(configs))
-	for id, config := range configs {
-		if !appPattern.MatchString(id) {
-			return fmt.Errorf("invalid push app id %q", id)
-		}
-		app, err := loadApp(ctx, client, config)
-		if err != nil {
-			return fmt.Errorf("push app %s: %w", id, err)
-		}
-		apps[id] = app
-	}
-	messaging := httpClient()
-	if document.SMS != nil {
-		providers, routes, err := loadSMS(document.SMS, messaging)
-		if err != nil {
-			return err
-		}
-		s.sms, s.smsRoutes, s.keys.sms = providers, routes, document.SMS.CallbackKey
-	}
-	if document.Email != nil {
-		gateway, err := loadEmail(document.Email, messaging)
-		if err != nil {
-			return err
-		}
-		s.email, s.keys.email, s.keys.publicURL = gateway, document.Email.CallbackKey, strings.TrimSuffix(document.Email.PublicURL, "/")
-		mac := hmac.New(sha256.New, []byte(document.Email.Token))
-		mac.Write([]byte("notify unsubscribe"))
-		s.keys.unsubscribe = mac.Sum(nil)
-	}
-	if document.WhatsApp != nil {
-		sender, err := loadWhatsApp(document.WhatsApp, messaging)
-		if err != nil {
-			return err
-		}
-		s.whatsapp, s.keys.whatsAppSecret, s.keys.whatsAppVerify = sender, document.WhatsApp.AppSecret, document.WhatsApp.VerifyToken
-	}
-	s.Configure(apps)
-	return nil
-}
-
-func loadApp(ctx context.Context, client *http.Client, config appConfig) (App, error) {
+// loadApp builds an app's providers. background lives as long as they do:
+// the FCM token source refreshes with it.
+func loadApp(background context.Context, client *http.Client, config appConfig) (App, error) {
 	var app App
 	if options := config.APNS; options != nil {
-		raw, err := os.ReadFile(options.KeyFile)
+		raw, err := keyMaterial(options.KeyFile, options.Key)
 		if err != nil {
-			return App{}, err
+			return App{}, fmt.Errorf("apns: %w", err)
 		}
 		block, _ := pem.Decode(raw)
 		if block == nil {
@@ -390,16 +337,16 @@ func loadApp(ctx context.Context, client *http.Client, config appConfig) (App, e
 		if !projectPattern.MatchString(options.ProjectID) {
 			return App{}, errors.New("invalid FCM project id")
 		}
-		raw, err := os.ReadFile(options.CredentialsFile)
+		raw, err := keyMaterial(options.CredentialsFile, options.Credentials)
 		if err != nil {
-			return App{}, err
+			return App{}, fmt.Errorf("fcm: %w", err)
 		}
 		credentials, err := google.JWTConfigFromJSON(raw, "https://www.googleapis.com/auth/firebase.messaging")
 		if err != nil {
 			return App{}, errors.New("invalid FCM service account credentials")
 		}
 		credentials.TokenURL = "https://oauth2.googleapis.com/token"
-		app.FCM = &fcmPush{client: client, tokens: credentials.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, client)),
+		app.FCM = &fcmPush{client: client, tokens: credentials.TokenSource(context.WithValue(background, oauth2.HTTPClient, client)),
 			endpoint: "https://fcm.googleapis.com/v1/projects/" + options.ProjectID + "/messages:send"}
 	}
 	return app, nil

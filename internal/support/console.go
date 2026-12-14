@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"sevenlink.im/internal/providers"
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/settings"
 	"sevenlink.im/pkg/guid"
@@ -46,6 +47,8 @@ type ConsoleConfig struct {
 	Probes map[string]func(context.Context) error
 	// GeoIP reports the download feeds.
 	GeoIP func() []GeoFeed
+	// Integrations keeps the provider configuration edited in the console.
+	Integrations *providers.Store
 }
 
 type consoleState struct {

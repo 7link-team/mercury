@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"sevenlink.im/internal/httpserver"
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/platformauth"
+	"sevenlink.im/internal/providers"
 	"sevenlink.im/internal/realtime"
 	"sevenlink.im/internal/rtc"
 	runtimesettings "sevenlink.im/internal/settings"
@@ -275,16 +277,26 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			go func() { defer close(mailDone); chat.DeliverEmail(mailCtx, logger) }()
 			defer func() { stopMail(); <-mailDone }()
 		}
+		// IM_PUSH_CONFIG is the starting value of each provider; console
+		// values replace items of it once the watcher below has read them.
+		var pushItems notify.Items
 		if pushConfig != "" {
 			file, err := os.Open(pushConfig)
 			if err != nil {
 				return fmt.Errorf("open push configuration: %w", err)
 			}
-			err = chat.LoadPushConfig(ctx, file)
+			pushItems, err = notify.DecodeConfig(file)
 			file.Close()
+			if err == nil {
+				err = chat.Notifier().ApplyConfig(pushItems)
+			}
 			if err != nil {
 				return fmt.Errorf("load push configuration: %w", err)
 			}
+		}
+		consoleLock, err := providers.ParseLock(os.Getenv("IM_CONSOLE_LOCK"))
+		if err != nil {
+			return err
 		}
 		// The loop also runs without providers: the inbox, scheduled sends,
 		// topic and broadcast fan-out and expiry need no configuration.
@@ -400,7 +412,8 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 				return err
 			}
 		}
-		consoleConfig := support.ConsoleConfig{OperatorTenant: operator, Settings: store, Probes: probes}
+		integrations := providers.New(db, store, base.IDs.Next, pushItems, consoleLock)
+		consoleConfig := support.ConsoleConfig{OperatorTenant: operator, Settings: store, Probes: probes, Integrations: integrations}
 		if messageCounts != nil {
 			consoleConfig.Messages = messageCounts
 			consoleConfig.Trends = messageCounts
@@ -447,7 +460,7 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 				}
 				slices.Sort(names)
 				logger.Info("runtime settings applied", "console_values", names)
-			})
+			}, integrations.Watcher(chat.Notifier(), logger))
 		}()
 		defer func() {
 			stopWatch()

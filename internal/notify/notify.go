@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -102,20 +103,18 @@ type IMCheck func(ctx context.Context, tenant, actor, conversation guid.ID, sequ
 // IDSource issues business IDs.
 type IDSource interface{ Next() (int64, error) }
 
-// Service is safe for concurrent use once configured.
+// Service is safe for concurrent use once configured. Its providers can be
+// replaced while it runs (ApplyConfig).
 type Service struct {
 	db      *sql.DB
 	ids     IDSource
-	apps    map[string]App
 	imCheck IMCheck
 	replica string
 
-	sms       map[string]smsProvider
-	smsRoutes map[string]string
-	email     Sender
-	whatsapp  Sender
-	keys      callbackKeys
-	limit     atomic.Pointer[Limits]
+	active      atomic.Pointer[providers]
+	swapMu      sync.Mutex
+	unsubscribe atomic.Pointer[unsubscribeKey]
+	limit       atomic.Pointer[Limits]
 }
 
 // callbackKeys authenticate provider reports and sign unsubscribe links.
@@ -141,13 +140,15 @@ type Channels struct {
 }
 
 func (s *Service) ConfigureChannels(c Channels) {
-	s.sms = map[string]smsProvider{}
+	sms := map[string]smsProvider{}
 	for name, sender := range c.SMS {
-		s.sms[name] = smsProvider{kind: "custom", sender: sender}
+		sms[name] = smsProvider{kind: "custom", sender: sender}
 	}
-	s.smsRoutes, s.email, s.whatsapp = c.Routes, c.Email, c.WhatsApp
-	s.keys = callbackKeys{sms: c.SMSKey, email: c.EmailKey, whatsAppSecret: c.WhatsAppSecret, whatsAppVerify: c.WhatsAppVerify,
-		publicURL: strings.TrimSuffix(c.PublicURL, "/"), unsubscribe: c.UnsubscribeKey}
+	s.edit(func(p *providers) {
+		p.sms, p.smsRoutes, p.email, p.whatsapp = sms, c.Routes, c.Email, c.WhatsApp
+		p.keys = callbackKeys{sms: c.SMSKey, email: c.EmailKey, whatsAppSecret: c.WhatsAppSecret, whatsAppVerify: c.WhatsAppVerify,
+			publicURL: strings.TrimSuffix(c.PublicURL, "/"), unsubscribe: c.UnsubscribeKey}
+	})
 }
 
 // Limits caps sends to one address.
@@ -177,17 +178,22 @@ func New(db *sql.DB) *Service {
 	if len(host) > 64 {
 		host = host[:64]
 	}
-	return &Service{db: db, apps: map[string]App{}, replica: host}
+	return &Service{db: db, replica: host}
 }
 
-// SetIDSource and the Configure methods are called before serving requests.
-func (s *Service) SetIDSource(ids IDSource)      { s.ids = ids }
-func (s *Service) SetIMCheck(check IMCheck)      { s.imCheck = check }
-func (s *Service) Configure(apps map[string]App) { s.apps = apps }
+// SetIDSource and SetIMCheck are called before serving requests; Configure
+// may also replace the apps later.
+func (s *Service) SetIDSource(ids IDSource) { s.ids = ids }
+func (s *Service) SetIMCheck(check IMCheck) { s.imCheck = check }
+func (s *Service) Configure(apps map[string]App) {
+	s.edit(func(p *providers) { p.apps = apps })
+}
 
 // Enabled reports whether any app has a provider.
-func (s *Service) Enabled() bool {
-	for _, app := range s.apps {
+func (s *Service) Enabled() bool { return s.current().enabled() }
+
+func (p *providers) enabled() bool {
+	for _, app := range p.apps {
 		if app.APNs != nil || app.PushKit != nil || app.FCM != nil {
 			return true
 		}
@@ -197,7 +203,7 @@ func (s *Service) Enabled() bool {
 
 // HasApp reports whether an app is configured.
 func (s *Service) HasApp(id string) bool {
-	_, ok := s.apps[id]
+	_, ok := s.current().apps[id]
 	return ok
 }
 
@@ -212,7 +218,7 @@ func (s *Service) nextID() (guid.ID, error) {
 // channels lists the configured (app, channel) pairs a delivery may use.
 func (s *Service) channels(allowed ...string) [][2]string {
 	var pairs [][2]string
-	for id, app := range s.apps {
+	for id, app := range s.current().apps {
 		for _, channel := range allowed {
 			if app.provider(channel) != nil {
 				pairs = append(pairs, [2]string{id, channel})

@@ -51,7 +51,7 @@ func TestLoadConfigApps(t *testing.T) {
 				t.Fatalf("error = %v, want failure %v", err, c.fail)
 			}
 			for _, app := range c.apps {
-				if !s.HasApp(app) || s.apps[app].APNs == nil || s.apps[app].PushKit == nil {
+				if !s.HasApp(app) || s.current().apps[app].APNs == nil || s.current().apps[app].PushKit == nil {
 					t.Fatalf("app %s not configured", app)
 				}
 			}

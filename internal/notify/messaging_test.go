@@ -40,14 +40,14 @@ func TestNormalizeAddresses(t *testing.T) {
 
 func TestRouteLongestPrefix(t *testing.T) {
 	s := New(nil)
-	s.smsRoutes = map[string]string{"6": "asia", "60": "oneway", "86": "aliyun", "*": "global"}
+	s.active.Store(&providers{smsRoutes: map[string]string{"6": "asia", "60": "oneway", "86": "aliyun", "*": "global"}})
 	for phone, want := range map[string][2]string{"+60123456789": {"oneway", "60"}, "+65812345678": {"asia", "6"},
 		"+8613800138000": {"aliyun", "86"}, "+14155550100": {"global", ""}} {
 		if provider, region := s.route(phone); provider != want[0] || region != want[1] {
 			t.Errorf("route(%s) = %s %s, want %v", phone, provider, region, want)
 		}
 	}
-	s.smsRoutes = map[string]string{"60": "oneway"}
+	s.active.Store(&providers{smsRoutes: map[string]string{"60": "oneway"}})
 	if provider, _ := s.route("+14155550100"); provider != "" {
 		t.Errorf("unrouted number got %q", provider)
 	}
@@ -242,7 +242,7 @@ func TestReports(t *testing.T) {
 		t.Errorf("whatsapp %+v %v", reports, err)
 	}
 	s := New(nil)
-	s.keys = callbackKeys{sms: "k", whatsAppSecret: "secret", whatsAppVerify: "verify-token-123"}
+	s.active.Store(&providers{keys: callbackKeys{sms: "k", whatsAppSecret: "secret", whatsAppVerify: "verify-token-123"}})
 	mac := hmac.New(sha256.New, []byte("secret"))
 	mac.Write([]byte("{}"))
 	if !s.WhatsAppSigned([]byte("{}"), "sha256="+hex.EncodeToString(mac.Sum(nil))) || s.WhatsAppSigned([]byte("{ }"), "sha256="+hex.EncodeToString(mac.Sum(nil))) {
@@ -255,7 +255,7 @@ func TestReports(t *testing.T) {
 
 func TestUnsubscribeToken(t *testing.T) {
 	s := New(nil)
-	s.keys = callbackKeys{publicURL: "https://im.example.com", unsubscribe: []byte("key")}
+	s.active.Store(&providers{keys: callbackKeys{publicURL: "https://im.example.com", unsubscribe: []byte("key")}})
 	link := s.unsubscribeURL(17, 99, "shop", "promo.flash")
 	token := strings.TrimPrefix(link, "https://im.example.com/v1/notification-unsubscribe?token=")
 	if token == link || s.Unsubscribe(context.Background(), token, false) != nil {
@@ -278,7 +278,7 @@ func TestLoadMessagingConfig(t *testing.T) {
 	if err := s.LoadConfig(context.Background(), strings.NewReader(config)); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.sms) != 2 || s.email == nil || s.whatsapp == nil || !s.configured("sms", "default") || s.configured("push", "default") {
+	if p := s.current(); len(p.sms) != 2 || p.email == nil || p.whatsapp == nil || !s.configured("sms", "default") || s.configured("push", "default") {
 		t.Errorf("configured %+v", s)
 	}
 	for name, bad := range map[string]string{

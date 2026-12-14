@@ -81,4 +81,5 @@ func registerConsole(api huma.API, s *Service) {
 		err = store.Reset(ctx, in.Name, in.Revision, in.Reason, s.editor(ctx, a))
 		return completedAction{Completed: err == nil}, err
 	})
+	registerIntegrations(api, s)
 }

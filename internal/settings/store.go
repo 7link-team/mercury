@@ -245,6 +245,9 @@ func validReason(reason string) bool {
 		!strings.ContainsFunc(reason, func(r rune) bool { return r < 0x20 || r == 0x7f || r == utf8.RuneError })
 }
 
+// ValidReason applies the rules of a change reason to other audited edits.
+func ValidReason(reason string) bool { return validReason(reason) }
+
 // Put stores a console value. revision is the one List returned.
 func (s *Store) Put(ctx context.Context, name string, raw json.RawMessage, revision, reason string, by Editor) error {
 	definition, found := Lookup(name)
@@ -400,10 +403,21 @@ func rawOrNull(value sql.NullString) json.RawMessage {
 	return json.RawMessage(value.String)
 }
 
+// Watcher is a further source the settings watcher polls, such as the
+// provider configuration. Version identifies its state; Apply runs when the
+// version changed and is retried on the next check when it fails.
+type Watcher struct {
+	Name    string
+	Version func(context.Context) (string, error)
+	Apply   func(context.Context) error
+}
+
 // Watch applies the console values now and again whenever a change is
-// recorded, checking every interval. apply runs on this goroutine.
-func (s *Store) Watch(ctx context.Context, interval time.Duration, logger *slog.Logger, apply func(Values)) {
+// recorded, checking every interval, and does the same for each of others.
+// apply runs on this goroutine.
+func (s *Store) Watch(ctx context.Context, interval time.Duration, logger *slog.Logger, apply func(Values), others ...Watcher) {
 	var seen string
+	applied := make([]string, len(others))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -426,6 +440,17 @@ func (s *Store) Watch(ctx context.Context, interval time.Duration, logger *slog.
 				}
 				apply(values)
 				seen = version
+			}
+		}
+		for i, other := range others {
+			version, err := other.Version(ctx)
+			if err == nil && version != applied[i] {
+				if err = other.Apply(ctx); err == nil {
+					applied[i] = version
+				}
+			}
+			if err != nil && ctx.Err() == nil {
+				logger.Error("apply "+other.Name, "error", err)
 			}
 		}
 		select {

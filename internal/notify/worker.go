@@ -123,7 +123,7 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 			return true, err
 		}
 	}
-	provider := s.apps[p.app].provider(p.channel)
+	provider := s.current().apps[p.app].provider(p.channel)
 	if provider == nil || job.attempts > maxAttempts {
 		reason := "channel_unconfigured"
 		if provider != nil {
@@ -276,21 +276,22 @@ func (s *Service) deliverText(ctx context.Context, job claimed, p pending, start
 	envelope := Envelope{Delivery: job.id, To: address, Locale: p.locale.String, Subject: r.Subject, Text: r.Text, HTML: r.HTML,
 		Params: r.Params, Order: r.Order}
 	var sender Sender
+	active := s.current()
 	switch p.channel {
 	case "sms":
-		if provider, ok := s.sms[p.provider.String]; ok {
+		if provider, ok := active.sms[p.provider.String]; ok {
 			sender, envelope.Template = provider.sender, r.Refs[p.provider.String]
 		}
 	case "whatsapp":
-		if s.whatsapp != nil {
-			sender, envelope.Template = s.whatsapp, r.Refs["whatsapp"]
+		if active.whatsapp != nil {
+			sender, envelope.Template = active.whatsapp, r.Refs["whatsapp"]
 		}
 		if r.Locale != "" && r.Locale != "*" {
 			envelope.Locale = r.Locale
 		}
 	case "email":
-		if s.email != nil {
-			sender = s.email
+		if active.email != nil {
+			sender = active.email
 		}
 		if envelope.Subject == "" {
 			envelope.Subject = pick(n.category.Names, p.locale.String)

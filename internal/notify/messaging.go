@@ -49,18 +49,20 @@ type smsProvider struct {
 
 // route picks the SMS provider for a number by its longest matching dialing
 // prefix, or "*", and returns the provider name and the matched prefix.
-func (s *Service) route(phone string) (string, string) {
+func (s *Service) route(phone string) (string, string) { return s.current().route(phone) }
+
+func (p *providers) route(phone string) (string, string) {
 	digits := strings.TrimPrefix(phone, "+")
 	best := ""
-	for prefix := range s.smsRoutes {
+	for prefix := range p.smsRoutes {
 		if prefix != "*" && strings.HasPrefix(digits, prefix) && len(prefix) > len(best) {
 			best = prefix
 		}
 	}
 	if best != "" {
-		return s.smsRoutes[best], best
+		return p.smsRoutes[best], best
 	}
-	return s.smsRoutes["*"], ""
+	return p.smsRoutes["*"], ""
 }
 
 func httpClient() *http.Client {
@@ -388,14 +390,14 @@ func whatsAppResult(status int, body []byte) Result {
 
 type smsProviderConfig struct {
 	Type            string `json:"type"`
-	Endpoint        string `json:"endpoint"`
-	AccessKeyID     string `json:"access_key_id"`
-	AccessKeySecret string `json:"access_key_secret"`
-	SignName        string `json:"sign_name"`
-	Username        string `json:"username"`
-	Password        string `json:"password"`
-	SenderID        string `json:"sender_id"`
-	Prefix          string `json:"prefix"`
+	Endpoint        string `json:"endpoint,omitempty"`
+	AccessKeyID     string `json:"access_key_id,omitempty"`
+	AccessKeySecret string `json:"access_key_secret,omitempty"`
+	SignName        string `json:"sign_name,omitempty"`
+	Username        string `json:"username,omitempty"`
+	Password        string `json:"password,omitempty"`
+	SenderID        string `json:"sender_id,omitempty"`
+	Prefix          string `json:"prefix,omitempty"`
 }
 
 type smsConfig struct {
@@ -418,8 +420,8 @@ type whatsAppConfig struct {
 	AccessToken   string `json:"access_token"`
 	AppSecret     string `json:"app_secret"`
 	VerifyToken   string `json:"verify_token"`
-	APIVersion    string `json:"api_version"`
-	Endpoint      string `json:"endpoint"`
+	APIVersion    string `json:"api_version,omitempty"`
+	Endpoint      string `json:"endpoint,omitempty"`
 }
 
 var (
@@ -452,31 +454,11 @@ func loadSMS(config *smsConfig, client *http.Client) (map[string]smsProvider, ma
 	}
 	providers := map[string]smsProvider{}
 	for name, p := range config.Providers {
-		if !appPattern.MatchString(name) {
-			return nil, nil, fmt.Errorf("invalid sms provider name %q", name)
+		provider, err := loadSMSProvider(name, p, client)
+		if err != nil {
+			return nil, nil, err
 		}
-		switch p.Type {
-		case "aliyun":
-			if p.Endpoint == "" {
-				p.Endpoint = "https://dysmsapi.aliyuncs.com"
-			}
-			if !secureURL(p.Endpoint) || p.AccessKeyID == "" || p.AccessKeySecret == "" || p.SignName == "" {
-				return nil, nil, fmt.Errorf("sms provider %s: aliyun needs access_key_id, access_key_secret and sign_name", name)
-			}
-			providers[name] = smsProvider{kind: p.Type, sender: &aliyunSMS{client: client, endpoint: p.Endpoint,
-				keyID: p.AccessKeyID, keySecret: p.AccessKeySecret, signName: p.SignName, now: time.Now}}
-		case "onewaysms":
-			if p.Endpoint == "" {
-				p.Endpoint = "https://gateway.onewaysms.com.my/api.aspx"
-			}
-			if !secureURL(p.Endpoint) || p.Username == "" || p.Password == "" || p.SenderID == "" || len(p.Prefix) > 40 {
-				return nil, nil, fmt.Errorf("sms provider %s: onewaysms needs username, password and sender_id", name)
-			}
-			providers[name] = smsProvider{kind: p.Type, sender: &onewaySMS{client: client, endpoint: p.Endpoint,
-				username: p.Username, password: p.Password, senderID: p.SenderID, prefix: p.Prefix}}
-		default:
-			return nil, nil, fmt.Errorf("sms provider %s: unknown type %q", name, p.Type)
-		}
+		providers[name] = provider
 	}
 	for prefix, name := range config.Routes {
 		if !prefixPattern.MatchString(prefix) {
@@ -487,6 +469,34 @@ func loadSMS(config *smsConfig, client *http.Client) (map[string]smsProvider, ma
 		}
 	}
 	return providers, config.Routes, nil
+}
+
+// loadSMSProvider checks and builds one SMS provider.
+func loadSMSProvider(name string, p smsProviderConfig, client *http.Client) (smsProvider, error) {
+	if !appPattern.MatchString(name) {
+		return smsProvider{}, fmt.Errorf("invalid sms provider name %q", name)
+	}
+	switch p.Type {
+	case "aliyun":
+		if p.Endpoint == "" {
+			p.Endpoint = "https://dysmsapi.aliyuncs.com"
+		}
+		if !secureURL(p.Endpoint) || p.AccessKeyID == "" || p.AccessKeySecret == "" || p.SignName == "" {
+			return smsProvider{}, fmt.Errorf("sms provider %s: aliyun needs access_key_id, access_key_secret and sign_name", name)
+		}
+		return smsProvider{kind: p.Type, sender: &aliyunSMS{client: client, endpoint: p.Endpoint,
+			keyID: p.AccessKeyID, keySecret: p.AccessKeySecret, signName: p.SignName, now: time.Now}}, nil
+	case "onewaysms":
+		if p.Endpoint == "" {
+			p.Endpoint = "https://gateway.onewaysms.com.my/api.aspx"
+		}
+		if !secureURL(p.Endpoint) || p.Username == "" || p.Password == "" || p.SenderID == "" || len(p.Prefix) > 40 {
+			return smsProvider{}, fmt.Errorf("sms provider %s: onewaysms needs username, password and sender_id", name)
+		}
+		return smsProvider{kind: p.Type, sender: &onewaySMS{client: client, endpoint: p.Endpoint,
+			username: p.Username, password: p.Password, senderID: p.SenderID, prefix: p.Prefix}}, nil
+	}
+	return smsProvider{}, fmt.Errorf("sms provider %s: unknown type %q", name, p.Type)
 }
 
 func loadEmail(config *emailConfig, client *http.Client) (*emailGateway, error) {
