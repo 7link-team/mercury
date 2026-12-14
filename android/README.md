@@ -53,8 +53,18 @@ client.setNotificationPreference(preferences.app, "promo.flash", enabled = false
 ~~~
 
 - `registerDevice` sends the token with the client's `appId` (the server uses `default` when it is null; another ID must be in the server's push configuration) and the device locale (BCP 47) and IANA time zone. Values the server would reject are left out. Register again on every launch.
-- `notificationPreferences(app, locale)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, and `defaultEnabled`. `app` defaults to the client's `appId` and `locale` to the device locale.
-- `setNotificationPreference(app, category, enabled, channel)` switches one category, or every marketing category with `*`. `channel` is `NotificationChannel.PUSH` or, when null, every channel. A locked category fails with `ApiException` status 409.
+- `notificationPreferences(app, locale)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, `defaultEnabled`, and `channels` (push, SMS, email and WhatsApp switches). `app` defaults to the client's `appId` and `locale` to the device locale.
+- `setNotificationPreference(app, category, enabled, channel)` switches one category, or every marketing category with `*`. `channel` is `PUSH`, `SMS`, `EMAIL` or `WHATSAPP` of `NotificationChannel`, or, when null, every channel. A locked category fails with `ApiException` status 409.
+
+### In-app inbox
+
+~~~kotlin
+val page = client.notificationInbox(cursor = "", limit = 30, unread = false)
+client.markNotificationsRead(page.items.filter { it.readAt == null }.map { it.id })
+~~~
+
+- `notificationInbox(cursor, limit, unread, app, locale)` returns one page, newest first, with `title`, `body`, `link`, `image`, `data`, and `readAt` for each item, `unread` for the whole app, and `nextCursor` for the next page. `limit` is 1–100; `app` and `locale` default as above.
+- `markNotificationsRead(ids)` marks up to 100 items and `markAllNotificationsRead()` everything; both return how many were unread. `deleteInboxNotification(id)` removes one item; an unknown item fails with `ApiException` status 404.
 
 With Agora enabled, choose **Join audio** in an accepted call and grant microphone access. The demo supports muting and releases audio on hangup or backgrounding.
 

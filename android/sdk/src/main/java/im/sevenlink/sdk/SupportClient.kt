@@ -42,15 +42,24 @@ data class CallCredentials(val provider: String, val room: String, val participa
 enum class CallAction(val wire: String) { ACCEPT("accept"), DECLINE("decline"), END("end") }
 enum class PushPlatform(val wire: String) { APNS("apns"), PUSHKIT("pushkit"), FCM("fcm") }
 enum class NotificationKind(val wire: String) { TRANSACTIONAL("transactional"), MARKETING("marketing") }
-/** A preference applies to every channel ([ALL], the server default) or to push only. */
-enum class NotificationChannel(val wire: String) { ALL("*"), PUSH("push") }
+/** A preference applies to every channel ([ALL], the server default) or to one channel. */
+enum class NotificationChannel(val wire: String) { ALL("*"), PUSH("push"), SMS("sms"), EMAIL("email"), WHATSAPP("whatsapp") }
+/** Whether each channel is on for a category; a channel without its own choice follows the category. */
+data class NotificationChannels(val push: Boolean, val sms: Boolean, val email: Boolean, val whatsapp: Boolean)
 /** One notification category and the signed-in person's choice. Changing a [locked] category fails with 409. */
 data class NotificationCategory(
     val key: String, val kind: NotificationKind, val name: String, val description: String?,
-    val enabled: Boolean, val locked: Boolean, val defaultEnabled: Boolean,
+    val enabled: Boolean, val locked: Boolean, val defaultEnabled: Boolean, val channels: NotificationChannels,
 )
 /** [marketing] tells whether marketing notifications are on as a whole. */
 data class NotificationPreferences(val app: String, val marketing: Boolean, val categories: List<NotificationCategory>)
+/** One notification in the in-app inbox, rendered in the requested locale. [readAt] is null while unread. */
+data class InboxNotification(
+    val id: String, val category: String, val title: String?, val body: String?, val locKey: String?, val locArgs: List<String>,
+    val link: String?, val image: String?, val data: Map<String, String>, val createdAt: String, val readAt: String?,
+)
+/** A page of the inbox, newest first; pass [nextCursor] back as `cursor`. [unread] counts every unread item of the app. */
+data class NotificationInbox(val items: List<InboxNotification>, val nextCursor: String?, val unread: Long)
 class ApiException(val status: Int, detail: String) : IOException(detail)
 
 /**
@@ -192,10 +201,15 @@ class SupportClient(baseUrl: String, private val token: String? = null, private 
         val items = value.optJSONArray("categories") ?: JSONArray()
         return NotificationPreferences(value.getString("app"), value.getBoolean("marketing"), List(items.length()) { index ->
             val item = items.getJSONObject(index)
+            val enabled = item.getBoolean("enabled")
+            // Channels this SDK does not know are ignored; one the server leaves out follows the category.
+            val channels = item.optJSONObject("channels") ?: JSONObject()
+            fun channel(name: String) = channels.optBoolean(name, enabled)
             NotificationCategory(item.getString("key"),
                 if (item.getString("kind") == NotificationKind.MARKETING.wire) NotificationKind.MARKETING else NotificationKind.TRANSACTIONAL,
-                item.getString("name"), item.text("description"), item.getBoolean("enabled"), item.getBoolean("locked"),
-                item.getBoolean("default_enabled"))
+                item.getString("name"), item.text("description"), enabled, item.getBoolean("locked"),
+                item.getBoolean("default_enabled"),
+                NotificationChannels(channel("push"), channel("sms"), channel("email"), channel("whatsapp")))
         })
     }
 
@@ -203,6 +217,41 @@ class SupportClient(baseUrl: String, private val token: String? = null, private 
     fun setNotificationPreference(app: String, category: String, enabled: Boolean, channel: NotificationChannel? = null) {
         objectRequest("PUT", "/v1/notification-preferences/${encode(app)}/${encode(category)}",
             body("enabled" to enabled).putOpt("channel", channel?.wire))
+    }
+
+    /**
+     * Lists one page of the in-app inbox, newest first, with text in [locale] (default: the device locale).
+     * [app] defaults to the configured app ID; [unread] lists unread items only.
+     */
+    fun notificationInbox(cursor: String = "", limit: Int = 30, unread: Boolean = false, app: String? = appId,
+                          locale: String? = localeTag(Locale.getDefault(), deviceLocalePattern)): NotificationInbox {
+        require(limit in 1..100)
+        val query = listOfNotNull(app?.let { "app=${encode(it)}" }, locale?.let { "locale=${encode(it)}" },
+            cursor.takeIf { it.isNotEmpty() }?.let { "cursor=${encode(it)}" }, "limit=$limit", "unread=true".takeIf { unread })
+        val page = objectRequest("GET", "/v1/notification-inbox" + query.joinToString("&", "?"))
+        val items = page.optJSONArray("items") ?: JSONArray()
+        return NotificationInbox(List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            val args = item.optJSONArray("loc_args") ?: JSONArray()
+            val data = item.optJSONObject("data") ?: JSONObject()
+            InboxNotification(item.getString("id"), item.getString("category"), item.text("title"), item.text("body"),
+                item.text("loc_key"), List(args.length()) { args.getString(it) }, item.text("link"), item.text("image"),
+                data.keys().asSequence().associateWith { data.getString(it) }, item.getString("created_at"), item.text("read_at"))
+        }, page.text("next"), page.optLong("unread"))
+    }
+
+    /** Marks up to 100 inbox items read and returns how many were unread. */
+    fun markNotificationsRead(ids: List<String>, app: String? = appId): Long =
+        objectRequest("POST", "/v1/notification-inbox/read", JSONObject().putOpt("app", app).put("ids", JSONArray(ids)))
+            .getLong("updated")
+
+    /** Marks every inbox item of [app] read and returns how many were unread. */
+    fun markAllNotificationsRead(app: String? = appId): Long =
+        objectRequest("POST", "/v1/notification-inbox/read", JSONObject().putOpt("app", app).put("all", true)).getLong("updated")
+
+    /** Removes one inbox item; an unknown item fails with [ApiException] status 404. */
+    fun deleteInboxNotification(id: String) {
+        objectRequest("DELETE", "/v1/notification-inbox/${encode(id)}")
     }
 
     fun activeCalls(): List<Call> = arrayRequest("/v1/calls").map(::callInfo)

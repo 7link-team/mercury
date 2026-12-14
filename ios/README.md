@@ -58,8 +58,18 @@ try await client.setNotificationPreference(app: preferences.app, category: "prom
 ~~~
 
 - `registerDevice(installationId:platform:token:)` sends the token with the client's `appId` (the server uses `default` when it is nil; another ID must be in the server's push configuration) and the device locale (BCP 47) and IANA time zone. Values the server would reject are left out. Register again on every launch.
-- `notificationPreferences(app:locale:)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, and `defaultEnabled`. `app` defaults to the client's `appId` and `locale` to the device locale.
-- `setNotificationPreference(app:category:enabled:channel:)` switches one category, or every marketing category with `*`. `channel` is `.push` or, when nil, every channel. A locked category fails with `SupportError.http(status: 409, ...)`.
+- `notificationPreferences(app:locale:)` lists categories with a localized `name`, `kind`, `enabled`, `locked`, `defaultEnabled`, and `channels` (push, SMS, email and WhatsApp switches). `app` defaults to the client's `appId` and `locale` to the device locale.
+- `setNotificationPreference(app:category:enabled:channel:)` switches one category, or every marketing category with `*`. `channel` is `.push`, `.sms`, `.email` or `.whatsapp`, or, when nil, every channel. A locked category fails with `SupportError.http(status: 409, ...)`.
+
+### In-app inbox
+
+~~~swift
+let page = try await client.notificationInbox(cursor: "", limit: 30, unread: false)
+_ = try await client.markNotificationsRead(ids: page.items.filter { $0.readAt == nil }.map(\.id))
+~~~
+
+- `notificationInbox(cursor:limit:unread:app:locale:)` returns one page, newest first, with `title`, `body`, `link`, `image`, `data`, and `readAt` for each item, `unread` for the whole app, and `nextCursor` for the next page. `limit` is 1–100; `app` and `locale` default as above.
+- `markNotificationsRead(ids:app:)` marks up to 100 items and `markAllNotificationsRead(app:)` everything; both return how many were unread. `deleteInboxNotification(id:)` removes one item; an unknown item fails with `SupportError.http(status: 404, ...)`.
 
 `IncomingCall` maps each PushKit call ID to a stable CallKit UUID. Use `ringingCall` to verify the conversation, recipient, and expiry before presenting actions.
 

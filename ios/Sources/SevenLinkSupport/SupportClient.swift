@@ -118,10 +118,25 @@ public struct CallCredentials: Decodable, Sendable {
 
 public enum NotificationKind: String, Decodable, Sendable { case transactional, marketing }
 
-/// A preference applies to every channel (`all`, the server default) or to push only.
+/// A preference applies to every channel (`all`, the server default) or to one channel.
 public enum NotificationChannel: String, Sendable {
     case all = "*"
-    case push
+    case push, sms, email, whatsapp
+}
+
+/// Whether each channel is on for a category; a channel without its own choice follows the category.
+public struct NotificationChannels: Equatable, Sendable {
+    public let push: Bool
+    public let sms: Bool
+    public let email: Bool
+    public let whatsapp: Bool
+
+    public init(push: Bool, sms: Bool, email: Bool, whatsapp: Bool) {
+        self.push = push
+        self.sms = sms
+        self.email = email
+        self.whatsapp = whatsapp
+    }
 }
 
 /// One notification category and the signed-in person's choice. Changing a `locked` category fails with 409.
@@ -134,8 +149,9 @@ public struct NotificationCategory: Decodable, Equatable, Sendable {
     public let enabled: Bool
     public let locked: Bool
     public let defaultEnabled: Bool
+    public let channels: NotificationChannels
 
-    private enum CodingKeys: String, CodingKey { case key, kind, name, description, enabled, locked, defaultEnabled }
+    private enum CodingKeys: String, CodingKey { case key, kind, name, description, enabled, locked, defaultEnabled, channels }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -144,9 +160,14 @@ public struct NotificationCategory: Decodable, Equatable, Sendable {
         kind = try NotificationKind(rawValue: container.decode(String.self, forKey: .kind)) ?? .transactional
         name = try container.decode(String.self, forKey: .name)
         description = try container.decodeIfPresent(String.self, forKey: .description)
-        enabled = try container.decode(Bool.self, forKey: .enabled)
+        let enabled = try container.decode(Bool.self, forKey: .enabled)
+        self.enabled = enabled
         locked = try container.decode(Bool.self, forKey: .locked)
         defaultEnabled = try container.decode(Bool.self, forKey: .defaultEnabled)
+        // Channels this SDK does not know are ignored; one the server leaves out follows the category.
+        let switches = try container.decodeIfPresent([String: Bool].self, forKey: .channels) ?? [:]
+        channels = NotificationChannels(push: switches["push"] ?? enabled, sms: switches["sms"] ?? enabled,
+                                        email: switches["email"] ?? enabled, whatsapp: switches["whatsapp"] ?? enabled)
     }
 }
 
@@ -163,6 +184,58 @@ public struct NotificationPreferences: Decodable, Equatable, Sendable {
         app = try container.decode(String.self, forKey: .app)
         marketing = try container.decode(Bool.self, forKey: .marketing)
         categories = try container.decodeIfPresent([NotificationCategory].self, forKey: .categories) ?? []
+    }
+}
+
+/// One notification in the in-app inbox, rendered in the requested locale. `readAt` is nil while unread.
+public struct InboxNotification: Decodable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let category: String
+    public let title: String?
+    public let body: String?
+    public let locKey: String?
+    public let locArgs: [String]
+    public let link: String?
+    public let image: String?
+    /// Business data, with keys exactly as sent.
+    public let data: [String: String]
+    public let createdAt: String
+    public let readAt: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, category, title, body, link, image, data
+        case locKey = "loc_key", locArgs = "loc_args", createdAt = "created_at", readAt = "read_at"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        category = try container.decode(String.self, forKey: .category)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        body = try container.decodeIfPresent(String.self, forKey: .body)
+        locKey = try container.decodeIfPresent(String.self, forKey: .locKey)
+        locArgs = try container.decodeIfPresent([String].self, forKey: .locArgs) ?? []
+        link = try container.decodeIfPresent(String.self, forKey: .link)
+        image = try container.decodeIfPresent(String.self, forKey: .image)
+        data = try container.decodeIfPresent([String: String].self, forKey: .data) ?? [:]
+        createdAt = try container.decode(String.self, forKey: .createdAt)
+        readAt = try container.decodeIfPresent(String.self, forKey: .readAt)
+    }
+}
+
+/// A page of the inbox, newest first; pass `nextCursor` back as `cursor`. `unread` counts every unread item of the app.
+public struct NotificationInbox: Decodable, Equatable, Sendable {
+    public let items: [InboxNotification]
+    public let nextCursor: String?
+    public let unread: Int64
+
+    private enum CodingKeys: String, CodingKey { case items, nextCursor = "next", unread }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = try container.decodeIfPresent([InboxNotification].self, forKey: .items) ?? []
+        nextCursor = try container.decodeIfPresent(String.self, forKey: .nextCursor)
+        unread = try container.decode(Int64.self, forKey: .unread)
     }
 }
 
@@ -345,6 +418,44 @@ public struct SupportClient: Sendable {
         _ = try await request("PUT", ["v1", "notification-preferences", app, category], body: body)
     }
 
+    /// Lists one page of the in-app inbox, newest first, with text in `locale` (default: the device locale).
+    /// `app` defaults to the configured app ID; `unread` lists unread items only.
+    public func notificationInbox(cursor: String = "", limit: Int = 30, unread: Bool = false,
+                                  app: String? = nil, locale: String? = nil) async throws -> NotificationInbox {
+        guard (1...100).contains(limit) else { throw SupportError.invalidPagination }
+        var query: [URLQueryItem] = []
+        if let app = app ?? appId { query.append(URLQueryItem(name: "app", value: app)) }
+        if let locale = locale ?? localeTag(Locale.current.identifier(.bcp47), pattern: deviceLocalePattern) {
+            query.append(URLQueryItem(name: "locale", value: locale))
+        }
+        if !cursor.isEmpty { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        query.append(URLQueryItem(name: "limit", value: String(limit)))
+        if unread { query.append(URLQueryItem(name: "unread", value: "true")) }
+        // Business data keeps its keys as sent, so the inbox is decoded without key conversion.
+        return try await decode("GET", ["v1", "notification-inbox"], query: query, snakeCase: false)
+    }
+
+    /// Marks up to 100 inbox items read and returns how many were unread.
+    public func markNotificationsRead(ids: [String], app: String? = nil) async throws -> Int64 {
+        var body: [String: any Sendable] = ["ids": ids]
+        body["app"] = app ?? appId
+        let result: InboxReadResult = try await decode("POST", ["v1", "notification-inbox", "read"], body: body)
+        return result.updated
+    }
+
+    /// Marks every inbox item of `app` read and returns how many were unread.
+    public func markAllNotificationsRead(app: String? = nil) async throws -> Int64 {
+        var body: [String: any Sendable] = ["all": true]
+        body["app"] = app ?? appId
+        let result: InboxReadResult = try await decode("POST", ["v1", "notification-inbox", "read"], body: body)
+        return result.updated
+    }
+
+    /// Removes one inbox item; an unknown item fails with `SupportError.http(status: 404, ...)`.
+    public func deleteInboxNotification(id: String) async throws {
+        _ = try await request("DELETE", ["v1", "notification-inbox", id])
+    }
+
     public func activeCalls() async throws -> [SupportCall] { try await decode("GET", ["v1", "calls"]) }
 
     public func startCall(conversationId: String, requestKey: String) async throws -> SupportCall {
@@ -372,6 +483,8 @@ public struct SupportClient: Sendable {
     }
 
     private func room(_ id: String) -> [String] { ["v1", "conversations", id] }
+
+    private struct InboxReadResult: Decodable { let updated: Int64 }
 
     private func decode<T: Decodable>(_ method: String, _ path: [String], body: [String: any Sendable]? = nil,
                                      query: [URLQueryItem] = [], authenticated: Bool = true,

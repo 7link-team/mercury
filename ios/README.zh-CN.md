@@ -58,8 +58,18 @@ try await client.setNotificationPreference(app: preferences.app, category: "prom
 ```
 
 - `registerDevice(installationId:platform:token:)` 上报令牌、客户端的 `appId`（为 nil 时服务端使用 `default`；其他值须在服务端推送配置中存在），以及设备语言（BCP 47）和 IANA 时区。服务端会拒绝的值不会上报。应用每次启动都应重新注册。
-- `notificationPreferences(app:locale:)` 返回通知类别，包含本地化 `name`、`kind`、`enabled`、`locked` 和 `defaultEnabled`。`app` 默认为客户端的 `appId`，`locale` 默认为设备语言。
-- `setNotificationPreference(app:category:enabled:channel:)` 开关单个类别，`*` 表示全部营销类别。`channel` 为 `.push`，为 nil 时作用于全部渠道。锁定的类别返回 `SupportError.http(status: 409, ...)`。
+- `notificationPreferences(app:locale:)` 返回通知类别，包含本地化 `name`、`kind`、`enabled`、`locked`、`defaultEnabled` 和 `channels`（推送、短信、邮件和 WhatsApp 的开关）。`app` 默认为客户端的 `appId`，`locale` 默认为设备语言。
+- `setNotificationPreference(app:category:enabled:channel:)` 开关单个类别，`*` 表示全部营销类别。`channel` 为 `.push`、`.sms`、`.email` 或 `.whatsapp`，为 nil 时作用于全部渠道。锁定的类别返回 `SupportError.http(status: 409, ...)`。
+
+### 应用内收件箱
+
+```swift
+let page = try await client.notificationInbox(cursor: "", limit: 30, unread: false)
+_ = try await client.markNotificationsRead(ids: page.items.filter { $0.readAt == nil }.map(\.id))
+```
+
+- `notificationInbox(cursor:limit:unread:app:locale:)` 按时间倒序返回一页，每项包含 `title`、`body`、`link`、`image`、`data` 和 `readAt`，另有整个应用的未读数 `unread` 和下一页游标 `nextCursor`。`limit` 为 1–100；`app` 和 `locale` 的默认值同上。
+- `markNotificationsRead(ids:app:)` 标记最多 100 项已读，`markAllNotificationsRead(app:)` 标记全部已读，二者都返回原本未读的数量。`deleteInboxNotification(id:)` 删除一项；不存在的项返回 `SupportError.http(status: 404, ...)`。
 
 `IncomingCall` 可读取 PushKit 事件，使用服务端呼叫 ID 生成稳定的 CallKit UUID。`ringingCall` 查询服务端状态，校验会话、接听者及有效期。
 

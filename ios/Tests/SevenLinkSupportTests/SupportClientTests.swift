@@ -183,17 +183,60 @@ final class SupportClientTests: XCTestCase {
         XCTAssertEqual(preferences.categories.last?.kind, .marketing)
         XCTAssertEqual(preferences.categories.last?.description, "Sales")
         XCTAssertEqual(preferences.categories.last?.defaultEnabled, true)
+        // Without its own choice a channel follows the category; an unknown channel is ignored.
+        XCTAssertEqual(preferences.categories.first?.channels, NotificationChannels(push: true, sms: true, email: true, whatsapp: true))
+        XCTAssertEqual(preferences.categories.last?.channels, NotificationChannels(push: false, sms: true, email: false, whatsapp: false))
         let empty = try await plain.notificationPreferences(app: "default", locale: "en-US")
         XCTAssertTrue(empty.marketing)
         XCTAssertEqual(empty.categories, [])
 
         try await plain.setNotificationPreference(app: "default", category: "*", enabled: false, channel: .push)
         try await plain.setNotificationPreference(app: "shop.app", category: "promo", enabled: true)
+        try await plain.setNotificationPreference(app: "shop.app", category: "promo", enabled: false, channel: .whatsapp)
         do {
             try await plain.setNotificationPreference(app: "default", category: "im.call", enabled: false)
             XCTFail("Expected a locked category to be refused")
         } catch SupportError.http(status: 409, detail: let detail) {
             XCTAssertEqual(detail, "category is locked")
+        }
+    }
+
+    func testNotificationInbox() async throws {
+        let shop = try client(token: "push-token", appId: "shop.app")
+        let page = try await shop.notificationInbox(cursor: "c1", limit: 20, unread: true, locale: "ms-MY")
+        XCTAssertEqual(page.unread, 3)
+        XCTAssertEqual(page.nextCursor, "c2")
+        XCTAssertEqual(page.items.map(\.id), ["11", "10"])
+        let item = try XCTUnwrap(page.items.first)
+        XCTAssertEqual(item.title, "Dihantar")
+        XCTAssertEqual(item.locKey, "order_shipped")
+        XCTAssertEqual(item.locArgs, ["A-1"])
+        XCTAssertEqual(item.data, ["order_id": "A-1"])
+        XCTAssertEqual(item.createdAt, "2027-01-02T03:04:05Z")
+        XCTAssertEqual(item.readAt, "2027-01-02T04:00:00Z")
+        XCTAssertNil(page.items.last?.title)
+        XCTAssertEqual(page.items.last?.data, [:])
+        XCTAssertNil(page.items.last?.readAt)
+
+        let plain = try client(token: "push-token")
+        let empty = try await plain.notificationInbox(app: "default", locale: "en-US")
+        XCTAssertEqual(empty.items, [])
+        XCTAssertNil(empty.nextCursor)
+        do {
+            _ = try await plain.notificationInbox(limit: 0)
+            XCTFail("Expected an invalid page size to be refused")
+        } catch SupportError.invalidPagination {}
+
+        let marked = try await shop.markNotificationsRead(ids: ["11", "12"])
+        XCTAssertEqual(marked, 2)
+        let all = try await plain.markAllNotificationsRead()
+        XCTAssertEqual(all, 5)
+        try await plain.deleteInboxNotification(id: "11")
+        do {
+            try await plain.deleteInboxNotification(id: "99")
+            XCTFail("Expected an unknown item to be refused")
+        } catch SupportError.http(status: 404, detail: let detail) {
+            XCTAssertEqual(detail, "not found")
         }
     }
 
@@ -304,7 +347,8 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
             json = #"""
             {"app":"shop.app","marketing":false,"categories":[
               {"key":"order.shipped","kind":"transactional","name":"订单发货","enabled":true,"locked":true,"default_enabled":true},
-              {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true}]}
+              {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true,
+               "channels":{"push":false,"sms":true,"whatsapp":false,"line":true}}]}
             """#
         case ("GET", "/v1/notification-preferences", "Bearer push-token") where query == "app=default&locale=en-US":
             status = 200
@@ -316,6 +360,32 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
         case ("PUT", "/v1/notification-preferences/shop.app/promo", "Bearer push-token") where Self.switches(body, enabled: true, channel: nil):
             status = 200
             json = #"{"completed":true}"#
+        case ("PUT", "/v1/notification-preferences/shop.app/promo", "Bearer push-token") where Self.switches(body, enabled: false, channel: "whatsapp"):
+            status = 200
+            json = #"{"completed":true}"#
+        case ("GET", "/v1/notification-inbox", "Bearer push-token") where query == "app=shop.app&locale=ms-MY&cursor=c1&limit=20&unread=true":
+            status = 200
+            json = #"""
+            {"items":[
+              {"id":"11","category":"order.shipped","title":"Dihantar","body":"Pesanan A-1","loc_key":"order_shipped","loc_args":["A-1"],
+               "link":"https://shop.example/orders/A-1","data":{"order_id":"A-1"},"created_at":"2027-01-02T03:04:05Z","read_at":"2027-01-02T04:00:00Z"},
+              {"id":"10","category":"promo","created_at":"2027-01-01T00:00:00Z"}],"next":"c2","unread":3}
+            """#
+        case ("GET", "/v1/notification-inbox", "Bearer push-token") where query == "app=default&locale=en-US&limit=30":
+            status = 200
+            json = #"{"items":null,"unread":0}"#
+        case ("POST", "/v1/notification-inbox/read", "Bearer push-token") where Self.marksRead(body, app: "shop.app", ids: ["11", "12"]):
+            status = 200
+            json = #"{"updated":2}"#
+        case ("POST", "/v1/notification-inbox/read", "Bearer push-token") where Self.marksRead(body, app: nil, ids: nil):
+            status = 200
+            json = #"{"updated":5}"#
+        case ("DELETE", "/v1/notification-inbox/11", "Bearer push-token"):
+            status = 200
+            json = #"{"completed":true}"#
+        case ("DELETE", "/v1/notification-inbox/99", "Bearer push-token"):
+            status = 404
+            json = #"{"detail":"not found"}"#
         case ("PUT", "/v1/notification-preferences/default/im.call", "Bearer push-token"):
             status = 409
             json = #"{"detail":"category is locked"}"#
@@ -353,6 +423,13 @@ private final class ContractFixture: URLProtocol, @unchecked Sendable {
         guard let request = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return false }
         return request["enabled"] as? Bool == enabled && request["channel"] as? String == channel
             && request.count == (channel == nil ? 1 : 2)
+    }
+
+    /// With `ids` nil the body must mark everything read instead.
+    private static func marksRead(_ body: Data, app: String?, ids: [String]?) -> Bool {
+        guard let request = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return false }
+        let selection = ids.map { request["ids"] as? [String] == $0 } ?? (request["all"] as? Bool == true)
+        return selection && request["app"] as? String == app && request.count == (app == nil ? 1 : 2)
     }
 
     private static func sendsCard(_ body: Data) -> Bool {

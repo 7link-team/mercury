@@ -113,6 +113,11 @@ const cases = [
   ["registerPushDevice", ["device/1", "fcm", "token"], "PUT", "/v1/devices/device%2F1/fcm", { token: "token", ...device }],
   ["setNotificationPreference", ["shop.app", "promo/1", false], "PUT", "/v1/notification-preferences/shop.app/promo%2F1", { enabled: false }],
   ["setNotificationPreference", ["default", "*", true, "push"], "PUT", "/v1/notification-preferences/default/*", { enabled: true, channel: "push" }],
+  ["setNotificationPreference", ["default", "promo", false, "whatsapp"], "PUT", "/v1/notification-preferences/default/promo", { enabled: false, channel: "whatsapp" }],
+  ["markNotificationsRead", [["11", "12"]], "POST", "/v1/notification-inbox/read", { ids: ["11", "12"] }],
+  ["markNotificationsRead", [["11"], "shop.app"], "POST", "/v1/notification-inbox/read", { app: "shop.app", ids: ["11"] }],
+  ["markAllNotificationsRead", [], "POST", "/v1/notification-inbox/read", { all: true }],
+  ["deleteInboxNotification", ["11/2"], "DELETE", "/v1/notification-inbox/11%2F2"],
   ["unregisterPushDevice", ["device/1", "apns"], "DELETE", "/v1/devices/device%2F1/apns"],
   ["staffSchedule", ["agent/1"], "GET", "/v1/staff/agent%2F1/schedule"],
   ["setStaffSchedule", ["agent/1", schedule], "PUT", "/v1/staff/agent%2F1/schedule", schedule],
@@ -211,6 +216,46 @@ test("notification preferences default to the configured app and parse categorie
   await assert.rejects(shop.notificationPreferences("other"), { constructor: APIError, status: 400, message: "unknown app" });
   fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "category is locked" }, { status: 409 }));
   await assert.rejects(client.setNotificationPreference("default", "order.shipped", false), { constructor: APIError, status: 409 });
+});
+
+test("notification preferences keep channel switches, including channels this SDK does not know", async (t) => {
+  const channels = { push: true, sms: false, email: true, whatsapp: false, line: true };
+  const category = { key: "promo", kind: "marketing", name: "Promotions", enabled: true, locked: false, default_enabled: true, channels };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ app: "default", marketing: true, categories: [category] }));
+  const preferences = await client.notificationPreferences();
+  assert.deepEqual(preferences.categories[0].channels, channels);
+});
+
+test("the notification inbox pages with the configured app and marks items read", async (t) => {
+  const item = { id: "11", category: "order.shipped", title: "Shipped", body: "Order A-1", loc_key: "order_shipped", loc_args: ["A-1"],
+    link: "https://shop.example/orders/A-1", image: "https://shop.example/a.png", data: { order_id: "A-1" }, created_at: "2027-01-02T03:04:05Z" };
+  const fetch = t.mock.method(globalThis, "fetch");
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.equal(url.href, origin + "/v1/notification-inbox?app=shop.app&locale=ms-MY&cursor=c1&limit=20&unread=true");
+    assert.equal(init.method, "GET");
+    assert.equal(init.headers.get("authorization"), "Bearer guest-session");
+    return Response.json({ items: [item], next: "c2", unread: 3 });
+  });
+  const shop = new SupportClient("guest-session", origin, { appID: "shop.app" });
+  assert.deepEqual(await shop.notificationInbox({ locale: "ms-MY", cursor: "c1", limit: 20, unread: true }),
+    { items: [item], next: "c2", unread: 3 });
+  fetch.mock.mockImplementationOnce(async (url) => {
+    assert.equal(url.href, origin + "/v1/notification-inbox?app=other");
+    return Response.json({ items: null, unread: 0 });
+  });
+  assert.deepEqual(await shop.notificationInbox({ app: "other", unread: false }), { items: [], unread: 0 });
+  fetch.mock.mockImplementationOnce(async (url) => {
+    assert.equal(url.href, origin + "/v1/notification-inbox");
+    return Response.json({ detail: "invalid cursor" }, { status: 400 });
+  });
+  await assert.rejects(client.notificationInbox(), { constructor: APIError, status: 400, message: "invalid cursor" });
+  fetch.mock.mockImplementationOnce(async (url, init) => {
+    assert.deepEqual(JSON.parse(init.body), { app: "shop.app", all: true });
+    return Response.json({ updated: 3 });
+  });
+  assert.deepEqual(await shop.markAllNotificationsRead(), { updated: 3 });
+  fetch.mock.mockImplementationOnce(async () => Response.json({ detail: "not found" }, { status: 404 }));
+  await assert.rejects(shop.deleteInboxNotification("99"), { constructor: APIError, status: 404 });
 });
 
 test("reports catalog failures with their stable codes", async (t) => {

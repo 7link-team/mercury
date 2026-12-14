@@ -276,13 +276,18 @@ class SupportClientTest {
     fun notificationPreferencesReadAndSwitchCategories() = withServer {
         val shop = SupportClient(origin, "test-token", appId = "shop.app")
         replies.add(200 to """{"app":"shop.app","marketing":false,"categories":[
-            {"key":"order.shipped","kind":"transactional","name":"订单发货","enabled":true,"locked":true,"default_enabled":true},
-            {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true}]}""")
+            {"key":"order.shipped","kind":"transactional","name":"订单发货","enabled":true,"locked":true,"default_enabled":true,
+             "channels":{"push":true,"sms":true,"email":true,"whatsapp":true}},
+            {"key":"promo","kind":"marketing","name":"Promotions","description":"Sales","enabled":false,"locked":false,"default_enabled":true,
+             "channels":{"push":false,"sms":true,"whatsapp":false,"line":true}}]}""")
         val preferences = shop.notificationPreferences(locale = "zh-CN")
         request("GET", "/v1/notification-preferences?app=shop.app&locale=zh-CN")
+        // An unknown channel is ignored and a missing one follows the category.
         assertEquals(NotificationPreferences("shop.app", false, listOf(
-            NotificationCategory("order.shipped", NotificationKind.TRANSACTIONAL, "订单发货", null, true, true, true),
-            NotificationCategory("promo", NotificationKind.MARKETING, "Promotions", "Sales", false, false, true))), preferences)
+            NotificationCategory("order.shipped", NotificationKind.TRANSACTIONAL, "订单发货", null, true, true, true,
+                NotificationChannels(push = true, sms = true, email = true, whatsapp = true)),
+            NotificationCategory("promo", NotificationKind.MARKETING, "Promotions", "Sales", false, false, true,
+                NotificationChannels(push = false, sms = true, email = false, whatsapp = false)))), preferences)
 
         val plain = SupportClient(origin, "test-token")
         replies.add(200 to """{"app":"default","marketing":true,"categories":null}""")
@@ -293,12 +298,59 @@ class SupportClientTest {
         plain.setNotificationPreference("default", "*", false, NotificationChannel.PUSH)
         assertEquals(mapOf("enabled" to false, "channel" to "push"), request("PUT", "/v1/notification-preferences/default/*").fields())
         replies.add(200 to """{"completed":true}""")
+        plain.setNotificationPreference("default", "promo", false, NotificationChannel.WHATSAPP)
+        assertEquals(mapOf("enabled" to false, "channel" to "whatsapp"), request("PUT", "/v1/notification-preferences/default/promo").fields())
+        replies.add(200 to """{"completed":true}""")
         plain.setNotificationPreference("shop.app", "promo/1", true)
         assertEquals(mapOf("enabled" to true), request("PUT", "/v1/notification-preferences/shop.app/promo%2F1").fields())
         replies.add(409 to """{"detail":"category is locked"}""")
         val locked = assertThrows(ApiException::class.java) { plain.setNotificationPreference("default", "order.shipped", false) }
         assertEquals(409, locked.status)
         request("PUT", "/v1/notification-preferences/default/order.shipped")
+    }
+
+    @Test
+    fun notificationInboxPagesMarksReadAndDeletes() = withServer {
+        val shop = SupportClient(origin, "test-token", appId = "shop.app")
+        replies.add(200 to """{"items":[
+            {"id":"11","category":"order.shipped","title":"Dihantar","body":"Pesanan A-1","loc_key":"order_shipped","loc_args":["A-1"],
+             "link":"https://shop.example/orders/A-1","image":"https://shop.example/a.png","data":{"order_id":"A-1"},
+             "created_at":"2027-01-02T03:04:05Z","read_at":"2027-01-02T04:00:00Z"},
+            {"id":"10","category":"promo","created_at":"2027-01-01T00:00:00Z"}],"next":"c2","unread":3}""")
+        val page = shop.notificationInbox(cursor = "c/1", limit = 20, unread = true, locale = "ms-MY")
+        request("GET", "/v1/notification-inbox?app=shop.app&locale=ms-MY&cursor=c%2F1&limit=20&unread=true")
+        assertEquals(NotificationInbox(listOf(
+            InboxNotification("11", "order.shipped", "Dihantar", "Pesanan A-1", "order_shipped", listOf("A-1"),
+                "https://shop.example/orders/A-1", "https://shop.example/a.png", mapOf("order_id" to "A-1"),
+                "2027-01-02T03:04:05Z", "2027-01-02T04:00:00Z"),
+            InboxNotification("10", "promo", null, null, null, emptyList(), null, null, emptyMap(), "2027-01-01T00:00:00Z", null)),
+            "c2", 3), page)
+
+        val plain = SupportClient(origin, "test-token")
+        replies.add(200 to """{"items":null,"unread":0}""")
+        assertEquals(NotificationInbox(emptyList(), null, 0), plain.notificationInbox(locale = null))
+        request("GET", "/v1/notification-inbox?limit=30")
+        assertThrows(IllegalArgumentException::class.java) { plain.notificationInbox(limit = 0) }
+
+        replies.add(200 to """{"updated":2}""")
+        assertEquals(2L, shop.markNotificationsRead(listOf("11", "12")))
+        val marked = request("POST", "/v1/notification-inbox/read")
+        assertEquals(setOf("app", "ids"), marked.keys().asSequence().toSet())
+        assertEquals("shop.app", marked.getString("app"))
+        assertEquals("""["11","12"]""", marked.getJSONArray("ids").toString())
+        replies.add(200 to """{"updated":5}""")
+        assertEquals(5L, plain.markAllNotificationsRead())
+        assertEquals(mapOf("all" to true), request("POST", "/v1/notification-inbox/read").fields())
+        replies.add(400 to """{"detail":"invalid request"}""")
+        assertEquals(400, assertThrows(ApiException::class.java) { plain.markNotificationsRead(emptyList()) }.status)
+        request("POST", "/v1/notification-inbox/read")
+
+        replies.add(200 to """{"completed":true}""")
+        plain.deleteInboxNotification("11/2")
+        request("DELETE", "/v1/notification-inbox/11%2F2")
+        replies.add(404 to """{"detail":"not found"}""")
+        assertEquals(404, assertThrows(ApiException::class.java) { plain.deleteInboxNotification("99") }.status)
+        request("DELETE", "/v1/notification-inbox/99")
     }
 
     @Test

@@ -447,6 +447,8 @@ export interface SupportClientOptions {
 }
 
 export type NotificationKind = "transactional" | "marketing";
+/** A channel a person can switch separately for each category. */
+export type NotificationChannel = "push" | "sms" | "email" | "whatsapp";
 
 /** One notification category and the signed-in person's choice for it. */
 export interface NotificationCategory {
@@ -459,6 +461,8 @@ export interface NotificationCategory {
   /** Locked categories cannot be switched; changing one fails with 409. */
   locked: boolean;
   default_enabled: boolean;
+  /** Whether each channel is on; a channel without its own choice follows the category. Newer servers may add channels. */
+  channels: Record<NotificationChannel, boolean> & Record<string, boolean>;
 }
 
 export interface NotificationPreferences {
@@ -467,6 +471,31 @@ export interface NotificationPreferences {
   marketing: boolean;
   categories: NotificationCategory[];
 }
+
+/** One notification in the signed-in person's in-app inbox, rendered for the requested locale. */
+export interface InboxNotification {
+  id: string;
+  category: string;
+  title?: string;
+  body?: string;
+  /** Client-side localization key and arguments, when the notification carries them. */
+  loc_key?: string;
+  loc_args?: string[];
+  link?: string;
+  image?: string;
+  data?: Record<string, string>;
+  created_at: string;
+  /** Absent while unread. */
+  read_at?: string;
+}
+
+/** A page of the inbox, newest first; pass `next` back as `cursor`. `unread` counts every unread item of the app. */
+export interface NotificationInbox { items: InboxNotification[]; next?: string; unread: number }
+/**
+ * Pages the inbox of `app` (default: the configured app ID) with text in
+ * `locale`; `limit` is 1–100, 30 by default; `unread` lists unread items only.
+ */
+export interface NotificationInboxQuery { app?: string; locale?: string; cursor?: string; limit?: number; unread?: boolean }
 
 export class APIError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -654,9 +683,31 @@ export class SupportClient {
    * Switches one category, or every marketing category with `"*"`, for one
    * channel or every channel (`"*"`, the server default).
    */
-  setNotificationPreference(app: string, category: string, enabled: boolean, channel?: "push" | "*") {
+  setNotificationPreference(app: string, category: string, enabled: boolean, channel?: NotificationChannel | "*") {
     return this.request<{ completed: boolean }>("PUT", "/v1/notification-preferences/" + encodeURIComponent(app) + "/" +
       encodeURIComponent(category), { enabled, channel });
+  }
+
+  /** One page of the signed-in person's in-app inbox with the unread count. */
+  async notificationInbox({ app = this.options.appID, locale, cursor, limit, unread }: NotificationInboxQuery = {}) {
+    const inbox = await this.request<NotificationInbox>("GET", "/v1/notification-inbox" +
+      search({ app, locale, cursor, limit, unread }));
+    return { ...inbox, items: inbox.items ?? [] };
+  }
+
+  /** Marks inbox items read (up to 100). Returns how many were unread. */
+  markNotificationsRead(ids: string[], app = this.options.appID) {
+    return this.request<{ updated: number }>("POST", "/v1/notification-inbox/read", { app, ids });
+  }
+
+  /** Marks every inbox item of the app read. Returns how many were unread. */
+  markAllNotificationsRead(app = this.options.appID) {
+    return this.request<{ updated: number }>("POST", "/v1/notification-inbox/read", { app, all: true });
+  }
+
+  /** Removes one item from the inbox; an unknown item fails with 404. */
+  deleteInboxNotification(id: string) {
+    return this.request<{ completed: boolean }>("DELETE", "/v1/notification-inbox/" + encodeURIComponent(id));
   }
 
   staffSchedule(actorID: string) {
