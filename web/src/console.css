@@ -416,7 +416,8 @@ p.notice:empty { display: none; }
   .queue-toolbar .history-count { margin: 0; }
   .queue-row { gap: 10px; }
   .default-head { grid-template-columns: minmax(0, 1fr); }
-  .drawer-actions button { flex: 1 1 0; }
+  .drawer-actions { flex-wrap: wrap; }
+  .drawer-actions button { flex: 1 1 auto; white-space: nowrap; }
 }
 
 /* Monitoring trends: a 2×2 grid of time-series cards with a shared range switch. */
