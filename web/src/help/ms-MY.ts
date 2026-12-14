@@ -160,11 +160,8 @@ const content: HelpContent = {
               id: "start-images",
               title: "Imej siap bina",
               blocks: [
-                { type: "p", text: "Setiap keluaran menerbitkan imej awam untuk Linux amd64 dan arm64. Jalankan dua atau lebih replika pelayan di belakang gerbang." },
-                { type: "table", head: ["Imej", "Peranan"], rows: [
-                  [[c("ghcr.io/7link-team/mercury-api")], "Pelayan: API, WebSocket, migrasi dan tugas latar belakang"],
-                  [[c("ghcr.io/7link-team/mercury-gateway")], ["Nginx dengan halaman Web; memajukan ", c("/v1"), " dan ", c("/connection"), " kepada replika"]],
-                ] },
+                { type: "p", text: [c("ghcr.io/7link-team/mercury-server"), " mengandungi API, titik akhir WebSocket, migrasi, tugas latar belakang dan halaman Web terbina dalam. Imej awam ini menyokong Linux amd64 dan arm64. Gunakan tag versi khusus daripada ", a("GitHub Releases", "https://github.com/7link-team/mercury/releases"), "."] },
+                { type: "p", text: ["Ekstrak ", c("mercury-compose.tar.gz"), " daripada keluaran yang sama dan cipta ", c("deploy/im.env"), " dengan tetapan MySQL dan Redis luaran. Compose menjalankan ", c("im-a"), " dan ", c("im-b"), " di belakang ", c("nginx:1.28-alpine"), ". Kedua-dua replika berkongsi MySQL dan Redis. Satu pelayan memadai untuk permulaan pantas secara setempat."] },
                 { type: "code", sample: s.composeStart },
               ],
             },
@@ -173,7 +170,7 @@ const content: HelpContent = {
               title: "Daripada kod sumber",
               blocks: [
                 { type: "code", sample: s.runLocally },
-                { type: "p", text: ["Tanpa gerbang, bina halaman dengan ", c("npm run build"), " dalam ", c("web"), " dan sajikan ", c("web/dist"), " pada asal yang sama dengan ", c("/v1"), " dan ", c("/connection"), "."] },
+                { type: "p", text: ["Untuk pembangunan setempat, jalankan ", c("npm run dev"), " dalam ", c("web"), " bersama perkhidmatan Go. Tetapkan ", c("IM_WEB=off"), " untuk menyahaktifkan halaman terbina dalam pada pelayan."] },
               ],
             },
             {

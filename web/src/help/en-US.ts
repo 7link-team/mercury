@@ -160,11 +160,8 @@ const content: HelpContent = {
               id: "start-images",
               title: "Prebuilt images",
               blocks: [
-                { type: "p", text: "Each release publishes public images for Linux amd64 and arm64. Run two or more server replicas behind the gateway." },
-                { type: "table", head: ["Image", "Role"], rows: [
-                  [[c("ghcr.io/7link-team/mercury-api")], "The server: API, WebSocket, migrations and background jobs"],
-                  [[c("ghcr.io/7link-team/mercury-gateway")], ["Nginx with the web pages; forwards ", c("/v1"), " and ", c("/connection"), " to the replicas"]],
-                ] },
+                { type: "p", text: [c("ghcr.io/7link-team/mercury-server"), " contains the API, WebSocket endpoint, migrations, background jobs and built-in Web pages. The public image supports Linux amd64 and arm64. Use the exact version tag listed in ", a("GitHub Releases", "https://github.com/7link-team/mercury/releases"), "."] },
+                { type: "p", text: ["Extract ", c("mercury-compose.tar.gz"), " from the same release and create ", c("deploy/im.env"), " with external MySQL and Redis settings. Compose starts ", c("im-a"), " and ", c("im-b"), " behind ", c("nginx:1.28-alpine"), ". Both replicas share MySQL and Redis. A single server is sufficient for the local quick start."] },
                 { type: "code", sample: s.composeStart },
               ],
             },
@@ -173,7 +170,7 @@ const content: HelpContent = {
               title: "From source",
               blocks: [
                 { type: "code", sample: s.runLocally },
-                { type: "p", text: ["Without a gateway, build the pages with ", c("npm run build"), " in ", c("web"), " and serve ", c("web/dist"), " on the same origin as ", c("/v1"), " and ", c("/connection"), "."] },
+                { type: "p", text: ["For local development, run ", c("npm run dev"), " in ", c("web"), " alongside the Go service. Set ", c("IM_WEB=off"), " to disable the server’s built-in pages."] },
               ],
             },
             {

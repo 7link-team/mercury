@@ -109,16 +109,15 @@ Everything has a default except the database. Settings marked *runtime* can also
 
 ## Deployment
 
-Each release publishes two public images for Linux amd64 and arm64:
+The public image `ghcr.io/7link-team/mercury-server` supports Linux amd64 and arm64 and includes the API, WebSocket endpoint and built-in pages. Compose uses stock Nginx to proxy traffic to two server replicas.
 
-| Image | Role |
-|---|---|
-| `ghcr.io/7link-team/mercury-api` | The server. Run two or more replicas. |
-| `ghcr.io/7link-team/mercury-gateway` | Nginx with the web pages; forwards `/v1` and `/connection` to the replicas. |
+Extract `mercury-compose.tar.gz` from [GitHub Releases](https://github.com/7link-team/mercury/releases), configure `deploy/im.env` as shown in the deployment guide, and enter that release tag when prompted.
 
 ~~~sh
-export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
-export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
+printf "%s " "Release tag:"
+read -r IM_RELEASE
+export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:${IM_RELEASE:?}"
+docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz
 ~~~

@@ -1,5 +1,13 @@
 # Mercury delivery and acceptance
 
+## Single server image rollout
+
+- Phase: RELEASE. User requested completing item 25 and removing both old registry packages after the replacement works.
+- Evidence: v1.0.0 publishes only mercury-api and mercury-gateway. Anonymous manifests for both include linux/amd64 and linux/arm64. Neither has latest. mercury-server does not yet exist.
+- Scope: embed the existing Vite build in the server, preserve API/WS and browser paths, switch Compose to the server image and stock Nginx, update three Help locales and deployment docs, then verify a public release before deleting the two legacy packages. No schema or historical data changes.
+- Local verification: Go tests and vet, Web and Pages builds, routing tests, and a browser against a Go binary with the built assets embedded passed. Browser coverage includes three locales at 1440, 900 and 390 px. Windows has no Docker, so the release workflow verifies both architectures and runs the Compose test against the published image.
+- Next: tag v2.0.0 for the breaking image/configuration changes. Verify Actions and anonymous manifests, promote the tested commit to main, then verify Pages before removing mercury-api and mercury-gateway.
+
 ## GitHub Pages Help
 
 - The Help-only Vite build generates static entries for all three locales and a 404 page. The Help Pages workflow deploys from main to https://7link-team.github.io/mercury/.

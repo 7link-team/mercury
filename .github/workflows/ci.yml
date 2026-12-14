@@ -435,9 +435,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    strategy:
-      matrix:
-        target: [api, gateway]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
@@ -450,23 +447,27 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
-          target: ${{ matrix.target }}
+          target: server
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.ref_name }}
+          tags: ghcr.io/${{ github.repository }}-server:${{ github.ref_name }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
             org.opencontainers.image.version=${{ github.ref_name }}
       - name: Verify published image
         env:
-          IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.target }}:${{ github.ref_name }}
+          IMAGE: ghcr.io/${{ github.repository }}-server:${{ github.ref_name }}
         shell: bash
         run: |
           docker buildx imagetools inspect "$IMAGE" --raw | jq -e '
             [.manifests[].platform | select(.os == "linux") | .architecture]
             | unique == ["amd64", "arm64"]
           '
+      - name: Test the published image in Compose
+        env:
+          IM_SERVER_IMAGE: ghcr.io/${{ github.repository }}-server:${{ github.ref_name }}
+        run: bash deploy/test-compose.sh
 
   github-release:
     if: github.ref_type == 'tag'
@@ -503,10 +504,13 @@ jobs:
         shell: bash
         run: |
           cat > release-notes.md <<EOF
-          ## Container images
+          ## Container image
 
-          - \`ghcr.io/$GITHUB_REPOSITORY-api:$GITHUB_REF_NAME\`
-          - \`ghcr.io/$GITHUB_REPOSITORY-gateway:$GITHUB_REF_NAME\`
+          - \`ghcr.io/$GITHUB_REPOSITORY-server:$GITHUB_REF_NAME\`
+
+          The server image includes the Web pages. When upgrading a two-image
+          deployment, use the Compose and Nginx configuration from this release
+          and set \`IM_SERVER_IMAGE\` to the tagged server image above.
 
           ## Downloads
 

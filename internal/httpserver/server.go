@@ -3,6 +3,7 @@ package httpserver
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"sync/atomic"
@@ -16,6 +17,8 @@ type ServerOptions struct {
 	Ready   func(context.Context) error
 	// DisableDocs removes the landing page, /docs and /openapi.* (IM_API_DOCS=off).
 	DisableDocs bool
+	// Web contains the embedded pages. A nil filesystem disables Web serving.
+	Web fs.FS
 }
 
 func Serve(ctx context.Context, listener net.Listener, chat *support.Service, websocket http.Handler, options ...ServerOptions) error {

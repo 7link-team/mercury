@@ -107,6 +107,9 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 	var chat *support.Service
 	var websocket http.Handler
 	var settings httpserver.ServerOptions
+	if os.Getenv("IM_WEB") != "off" {
+		settings.Web = embeddedWeb()
+	}
 	var database, outbox *sql.DB
 	var connections func() int
 	var realtimeBroker *realtime.Broker

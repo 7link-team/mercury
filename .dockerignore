@@ -6,6 +6,9 @@ bin
 coverage.out
 web/node_modules
 web/dist
+cmd/7link-im/webdist
+.tmp
+.demo
 web/sdk/dist
 .env
 deploy/im.env

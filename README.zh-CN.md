@@ -109,16 +109,15 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 
 ## 部署
 
-每个版本发布两个公开镜像，支持 Linux amd64 和 arm64：
+公开镜像 `ghcr.io/7link-team/mercury-server` 支持 Linux amd64 和 arm64，包含 API、WebSocket 和内嵌网页。Compose 使用官方 Nginx 向两个服务端副本转发流量。
 
-| 镜像 | 作用 |
-|---|---|
-| `ghcr.io/7link-team/mercury-api` | 服务端，部署两个或更多副本。 |
-| `ghcr.io/7link-team/mercury-gateway` | Nginx + 网页，把 `/v1` 和 `/connection` 转发到各副本。 |
+从 [GitHub Releases](https://github.com/7link-team/mercury/releases) 解压同版本的 `mercury-compose.tar.gz`，按部署文档配置 `deploy/im.env`，并在提示时输入发布标签。
 
 ~~~sh
-export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
-export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
+printf "%s " "Release tag:"
+read -r IM_RELEASE
+export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:${IM_RELEASE:?}"
+docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz
 ~~~

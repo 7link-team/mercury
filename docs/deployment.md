@@ -4,27 +4,19 @@
 
 ## Images
 
-Each release publishes two images to GHCR for Linux amd64 and arm64. They are public; no login is needed.
-
-| Image | Contents | Role |
-|---|---|---|
-| `ghcr.io/7link-team/mercury-api:<version>` | The Go service `7link-im` | The server: HTTP API, WebSocket, migrations, background jobs. Run two or more replicas. |
-| `ghcr.io/7link-team/mercury-gateway:<version>` | Nginx with the built web pages (`/` and the workbench paths, `/console/*`, `/help/*`; see [routing.md](routing.md)) | Serves the pages and forwards `/v1` and `/connection` to the API replicas. Optional if you have your own ingress and static hosting. |
+The public image `ghcr.io/7link-team/mercury-server:<version>` supports Linux amd64 and arm64. It includes the HTTP API, WebSocket endpoint, migrations, background jobs and built-in Web pages. Use the exact version tag listed in [GitHub Releases](https://github.com/7link-team/mercury/releases). Set `IM_WEB=off` on the server to disable the built-in pages.
 
 ## Production layout
 
 ```
-users ─HTTPS─▶ ingress ─▶ gateway (Nginx + pages) ─▶ api replica A ─┐
-                                                 └─▶ api replica B ─┼─▶ MySQL (RDS)
-                                                                    ├─▶ Redis Cluster
-                                                                    └─▶ S3 bucket (optional)
+Users → HTTPS ingress → Nginx → im-a and im-b (mercury-server) → shared MySQL, Redis and optional S3
 ```
 
 Production uses Alibaba Cloud ApsaraDB RDS for MySQL and a self-managed Redis Cluster.
 
 ## Deploy with Compose
 
-1. Extract `mercury-compose.tar.gz` from the release (or use `deploy/` in the repository).
+1. Extract `mercury-compose.tar.gz` from the selected release. Compose uses stock `nginx:1.28-alpine` with the included `deploy/nginx.conf` mounted.
 2. Write `deploy/im.env`:
 
    ~~~dotenv
@@ -33,11 +25,12 @@ Production uses Alibaba Cloud ApsaraDB RDS for MySQL and a self-managed Redis Cl
    IM_REDIS_PREFIX=mercury-production
    ~~~
 
-3. Start the prebuilt images (same version for both):
+3. Start the service. Enter the selected release tag when prompted.
 
    ~~~sh
-   export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
-   export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
+   printf "%s " "Release tag:"
+   read -r IM_RELEASE
+   export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:${IM_RELEASE:?}"
    docker compose -f deploy/compose.yml pull
    docker compose -f deploy/compose.yml up --no-build -d --wait
    curl --fail http://127.0.0.1:18080/readyz
@@ -45,7 +38,7 @@ Production uses Alibaba Cloud ApsaraDB RDS for MySQL and a self-managed Redis Cl
 
    The service migrates the database at start-up. To migrate in a separate step instead, set `IM_AUTO_MIGRATE=off` and run `docker compose -f deploy/compose.yml --profile tools run --rm --no-build migrate` first.
 
-To build from source, replace `--no-build` with `--build` and skip the image variables.
+To build from source, skip setting the image variable and running `pull`, then use `--build` in place of `--no-build`. To upgrade from a two-image deployment, use the new Compose and Nginx configuration and replace the old image variables with `IM_SERVER_IMAGE`.
 
 ### Checklist
 
@@ -122,5 +115,5 @@ In staging, also verify RDS point-in-time recovery, object storage restoration, 
 
 ## Releases
 
-- A tag `vMAJOR.MINOR.PATCH` publishes the tested build to [GitHub Releases](https://github.com/7link-team/mercury/releases) and pushes both images to GHCR. Verify downloads with `SHA256SUMS`.
+- A tag `vMAJOR.MINOR.PATCH` publishes the tested build to [GitHub Releases](https://github.com/7link-team/mercury/releases) and pushes the server image to GHCR. Verify downloads with `SHA256SUMS`.
 - Release assets: desktop demos (macOS arm64 and x64, Linux, Windows), Android demo and SDK, iOS simulator demo, Swift SDK, Web demo, npm SDK, Compose files, test reports.

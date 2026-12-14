@@ -5,6 +5,10 @@ repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
 export IM_COMPOSE_ENV_FILE="$work/im.env"
 stack=(docker compose --project-name "im-verify-$$" -f "$repo/deploy/compose.yml" -f "$work/dependencies.yml")
+build_flag=--build
+if [[ -n "${IM_SERVER_IMAGE:-}" ]]; then
+    build_flag=--no-build
+fi
 
 cat >"$IM_COMPOSE_ENV_FILE" <<'ENV'
 IM_MYSQL_DSN=im_test:im-test-password@tcp(mysql:3306)/im_test
@@ -51,16 +55,22 @@ cleanup() {
 trap cleanup EXIT
 
 "${stack[@]}" up -d --wait mysql redis
-"${stack[@]}" --profile tools run --rm --build migrate
-"${stack[@]}" up --build -d --wait
+if [[ "$build_flag" == --no-build ]]; then
+    "${stack[@]}" pull im-a gateway
+fi
+"${stack[@]}" --profile tools run --rm "$build_flag" migrate
+"${stack[@]}" up "$build_flag" -d --wait
 "${stack[@]}" exec -T im-a 7link-im provision compose-test "Compose verification" >/dev/null
 
 origin=http://127.0.0.1:18080
 request=(curl --fail --silent --show-error --max-time 10)
-page="$("${request[@]}" "$origin/")"
+page="$("${request[@]}" -H 'Accept: text/html' "$origin/")"
 asset="$(printf '%s' "$page" | sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p')"
 test -n "$asset"
 "${request[@]}" "$origin$asset" >/dev/null
+"${request[@]}" -H 'Accept: application/json' "$origin/" | jq -e '.resources[] | select(.href == "/help")' >/dev/null
+"${request[@]}" "$origin/help/en-US/server-start" | grep -F 'id="help"' >/dev/null
+"${request[@]}" "$origin/console" | grep -F '<html' >/dev/null
 
 guest="$("${request[@]}" -X POST "$origin/v1/tenants/compose-test/guest-sessions")"
 token="$(jq -er '.token | select(length > 0)' <<<"$guest")"

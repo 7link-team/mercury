@@ -160,11 +160,8 @@ const content: HelpContent = {
               id: "start-images",
               title: "预构建镜像",
               blocks: [
-                { type: "p", text: "每次发布都会提供 Linux amd64 和 arm64 的公开镜像。请在网关后运行两个或更多服务端副本。" },
-                { type: "table", head: ["镜像", "作用"], rows: [
-                  [[c("ghcr.io/7link-team/mercury-api")], "服务端：API、WebSocket、迁移和后台任务"],
-                  [[c("ghcr.io/7link-team/mercury-gateway")], ["带 Web 页面的 Nginx；把 ", c("/v1"), " 和 ", c("/connection"), " 转发到各副本"]],
-                ] },
+                { type: "p", text: [c("ghcr.io/7link-team/mercury-server"), " 包含 API、WebSocket、数据库迁移、后台任务和内嵌 Web 页面。该公开镜像支持 Linux amd64 和 arm64。请使用 ", a("GitHub Releases", "https://github.com/7link-team/mercury/releases"), " 列出的具体版本标签。"] },
+                { type: "p", text: ["从同一版本解压 ", c("mercury-compose.tar.gz"), "，创建 ", c("deploy/im.env"), " 并填入外部 MySQL 和 Redis 的连接配置。Compose 使用 ", c("nginx:1.28-alpine"), " 向 ", c("im-a"), " 和 ", c("im-b"), " 两个副本转发流量，副本共享 MySQL 和 Redis。本地快速体验用一个服务端即可。"] },
                 { type: "code", sample: s.composeStart },
               ],
             },
@@ -173,7 +170,7 @@ const content: HelpContent = {
               title: "从源码运行",
               blocks: [
                 { type: "code", sample: s.runLocally },
-                { type: "p", text: ["不使用网关时，在 ", c("web"), " 目录运行 ", c("npm run build"), " 构建页面，并在与 ", c("/v1"), " 和 ", c("/connection"), " 相同的源上提供 ", c("web/dist"), "。"] },
+                { type: "p", text: ["本地开发时，可在启动 Go 服务后进入 ", c("web"), " 运行 ", c("npm run dev"), "。服务端设置 ", c("IM_WEB=off"), " 可关闭内嵌页面。"] },
               ],
             },
             {

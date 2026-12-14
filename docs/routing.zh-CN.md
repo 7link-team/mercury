@@ -2,7 +2,7 @@
 
 [English](routing.md)
 
-三个 Web 页面中的每个视图、选中的条目、编辑器和抽屉都有自己的路径地址，由 History API 维护。前进和后退逐一经过这些地址，链接可以在新标签页打开，刷新后回到同一位置和同一滚动位置。产品尚未发布，旧的文件地址和哈希地址不做兼容代码。唯一的例外是网关把 `/console.html` 301 到 `/console`、把 `/help.html` 301 到 `/help`。
+三个 Web 页面中的每个视图、选中的条目、编辑器和抽屉都有自己的路径地址，由 History API 维护。前进和后退逐一经过这些地址，链接可以在新标签页打开，刷新后回到同一位置和同一滚动位置。产品尚未发布，旧的文件地址和哈希地址不做兼容代码。唯一的例外是服务端把 `/console.html` 301 到 `/console`、把 `/help.html` 301 到 `/help`。
 
 ## 范围
 
@@ -10,7 +10,7 @@
 
 - 客服页面与工作台（`index.html`）、运营控制台（`console.html`）和帮助中心（`help.html`）的路径地址，见下方地址表。
 - 进入与恢复规则、带滚动位置恢复的前进后退、文档标题和未找到状态。
-- 服务方式：Nginx、Vite 开发服务器和 `vite preview`、Electron 桌面应用。
+- 服务方式：Go 服务内嵌网页、Vite 开发服务器和 `vite preview`、Electron 桌面应用。
 - `GET /v1/conversations/{id}`，使指向单个会话的深链接无需先加载收件箱即可打开。
 
 不包含：
@@ -58,7 +58,7 @@
 
 | 路径 | 查询参数 | 谁 | 视图 |
 |---|---|---|---|
-| `/console`、`/console.html`（Nginx 301） | 片段 `#handoff=<code>` | 管理员 | 入口，然后进入上次的控制台地址或 `/console/live` |
+| `/console`、`/console.html`（Go 服务 301） | 片段 `#handoff=<code>` | 管理员 | 入口，然后进入上次的控制台地址或 `/console/live` |
 | `/console/live` | `tenant` = slug 或 `*`，`range` = `1h`、`6h` 或 `24h` | 管理员 | 实时看板 |
 | `/console/queues` | `q`、`customized=1` | 管理员 | 队列设置列表 |
 | `/console/queues/{queue}` | — | 管理员 | 单个队列的编辑抽屉；`default` 表示组织默认值 |
@@ -71,7 +71,7 @@
 
 | 路径 | 查询参数 | 谁 | 视图 |
 |---|---|---|---|
-| `/help`、`/help.html`（Nginx 301） | `lang`；旧的 `#id` 片段 | 任何人 | 上次的帮助地址，否则为 `lang` 或浏览器语言的第一篇文章；`#id` 打开包含该文章或章节 ID 的文章 |
+| `/help`、`/help.html`（Go 服务 301） | `lang`；旧的 `#id` 片段 | 任何人 | 上次的帮助地址，否则为 `lang` 或浏览器语言的第一篇文章；`#id` 打开包含该文章或章节 ID 的文章 |
 | `/help/{locale}` | — | 任何人 | 第一篇文章 |
 | `/help/{locale}/{article}` | 片段 `#section` | 任何人 | 单篇文章，滚动到该章节标题 |
 
@@ -120,7 +120,7 @@
 
 | 位置 | 规则 |
 |---|---|
-| Nginx（`deploy/nginx.conf`） | `location = /console` 和 `^~ /console/` 返回 `console.html`；`= /help` 和 `^~ /help/` 返回 `help.html`。`/console.html` 和 `/help.html` 以 301 跳转到 `/console` 和 `/help`，保留查询参数和片段。`/v1`、`/connection/websocket`、`/docs`、`/openapi.*`、`/readyz` 和 `/assets` 不变。其他不是文件的路径都回退到 `index.html`；带扩展名但不存在的顶层路径返回 404。 |
+| 内嵌 Web 服务（`internal/httpserver/web.go`） | `/console/*` 和 `/help/*` 返回对应页面。Go 服务负责旧地址的 301 跳转、静态资源和工作台路径。Compose 中的 Nginx 将请求转发给服务端。 |
 | Vite 开发服务器和 `vite preview`（`web/vite.config.js`） | 一个小插件实现同样的回退，开发时深链接同样可用。 |
 | Electron 桌面应用 | 加载配置的 http 或 https 源，深链接经由同一服务器。 |
 

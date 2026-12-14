@@ -78,6 +78,9 @@ func build(ready *atomic.Bool, chat *support.Service, options ...ServerOptions) 
 		support.Register(api, chat)
 	}
 	describeOpenAPI(api.OpenAPI())
+	if settings.Web != nil {
+		return serveWeb(mux, settings.Web), api
+	}
 	return mux, api
 }
 

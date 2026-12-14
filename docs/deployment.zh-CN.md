@@ -4,27 +4,19 @@
 
 ## 镜像
 
-每个版本向 GHCR 发布两个镜像，支持 Linux amd64 和 arm64，公开可拉取，无需登录。
-
-| 镜像 | 内容 | 作用 |
-|---|---|---|
-| `ghcr.io/7link-team/mercury-api:<版本>` | Go 服务 `7link-im` | 服务端：HTTP API、WebSocket、数据库迁移、后台任务。部署两个或更多副本。 |
-| `ghcr.io/7link-team/mercury-gateway:<版本>` | Nginx + 构建好的网页（`/` 及工作台路径、`/console/*`、`/help/*`；见 [routing.zh-CN.md](routing.zh-CN.md)） | 提供网页，并把 `/v1` 和 `/connection` 转发到各 API 副本。已有自己的入口和静态托管时可以不用。 |
+公开镜像 `ghcr.io/7link-team/mercury-server:<版本>` 支持 Linux amd64 和 arm64。它包含 HTTP API、WebSocket、迁移工具、后台任务和内嵌 Web 页面。请使用 [GitHub Releases](https://github.com/7link-team/mercury/releases) 列出的具体版本标签。服务端设置 `IM_WEB=off` 可关闭内嵌页面。
 
 ## 生产架构
 
 ```
-用户 ─HTTPS─▶ 入口 ─▶ gateway（Nginx + 网页）─▶ api 副本 A ─┐
-                                            └─▶ api 副本 B ─┼─▶ MySQL（RDS）
-                                                            ├─▶ Redis Cluster
-                                                            └─▶ S3 存储桶（可选）
+用户 → HTTPS 入口 → Nginx → im-a、im-b（mercury-server） → 共享 MySQL、Redis、可选 S3
 ```
 
 生产使用阿里云 RDS MySQL 和自建 Redis Cluster。
 
 ## 用 Compose 部署
 
-1. 解压发布附件 `mercury-compose.tar.gz`（或直接用仓库里的 `deploy/`）。
+1. 解压同版本的发布附件 `mercury-compose.tar.gz`。Compose 使用官方 `nginx:1.28-alpine` 并挂载包内的 `deploy/nginx.conf`。
 2. 编写 `deploy/im.env`：
 
    ~~~dotenv
@@ -33,11 +25,12 @@
    IM_REDIS_PREFIX=mercury-production
    ~~~
 
-3. 启动预构建镜像（两个镜像用同一版本）：
+3. 启动服务。出现提示时输入所选版本的标签。
 
    ~~~sh
-   export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
-   export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
+   printf "%s " "Release tag:"
+   read -r IM_RELEASE
+   export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:${IM_RELEASE:?}"
    docker compose -f deploy/compose.yml pull
    docker compose -f deploy/compose.yml up --no-build -d --wait
    curl --fail http://127.0.0.1:18080/readyz
@@ -45,7 +38,7 @@
 
    服务启动时自动迁移数据库。如需单独执行迁移，设置 `IM_AUTO_MIGRATE=off`，先运行 `docker compose -f deploy/compose.yml --profile tools run --rm --no-build migrate`。
 
-从源码构建时，把 `--no-build` 换成 `--build`，不设镜像变量。
+从源码构建时，跳过镜像变量配置和 `pull`，然后把 `--no-build` 换成 `--build`。从旧双镜像部署升级时，使用新版 Compose 和 Nginx 配置，将旧镜像变量替换为 `IM_SERVER_IMAGE`。
 
 ### 检查清单
 
@@ -122,5 +115,5 @@ Linux CI 还会执行 `-race` 和覆盖率门槛；本地跑 `-race` 需要支�
 
 ## 发布
 
-- 打 `vMAJOR.MINOR.PATCH` 格式的标签后，测试通过的构建会发布到 [GitHub Releases](https://github.com/7link-team/mercury/releases)，两个镜像推送到 GHCR。用 `SHA256SUMS` 校验下载文件。
+- 打 `vMAJOR.MINOR.PATCH` 格式的标签后，测试通过的构建会发布到 [GitHub Releases](https://github.com/7link-team/mercury/releases)，服务端镜像推送到 GHCR。用 `SHA256SUMS` 校验下载文件。
 - 发布附件：桌面 demo（macOS arm64 和 x64、Linux、Windows）、Android demo 和 SDK、iOS 模拟器 demo、Swift SDK、Web demo、npm SDK、Compose 文件、测试报告。

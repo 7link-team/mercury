@@ -2,7 +2,7 @@
 
 [简体中文](routing.zh-CN.md)
 
-Every view, selected item, editor and drawer of the three Web pages has its own path-based address, kept with the History API. Back and forward step through them, a link can be opened in a new tab, and a reload returns to the same place with the same scroll position. The product is not released yet, so the old file and hash addresses get no compatibility code. The one exception is the gateway's 301 from `/console.html` to `/console` and from `/help.html` to `/help`.
+Every view, selected item, editor and drawer of the three Web pages has its own path-based address, kept with the History API. Back and forward step through them, a link can be opened in a new tab, and a reload returns to the same place with the same scroll position. The product is not released yet, so the old file and hash addresses get no compatibility code. The one exception is the server's 301 from `/console.html` to `/console` and from `/help.html` to `/help`.
 
 ## Scope
 
@@ -10,7 +10,7 @@ Included:
 
 - Path addresses for the support page and workbench (`index.html`), the operations console (`console.html`) and the help center (`help.html`), with the URL map below.
 - Entry and restore rules, back and forward with scroll restoration, document titles and not-found states.
-- Serving: Nginx, the Vite dev server and `vite preview`, and the Electron desktop app.
+- Serving: the embedded Go Web server, the Vite dev server and `vite preview`, and the Electron desktop app.
 - `GET /v1/conversations/{id}`, so a deep link to one conversation opens without loading the inbox first.
 
 Excluded:
@@ -58,7 +58,7 @@ Excluded:
 
 | Path | Query | Who | View |
 |---|---|---|---|
-| `/console`, `/console.html` (301 in Nginx) | fragment `#handoff=<code>` | Admins | Entry, then the last console address or `/console/live` |
+| `/console`, `/console.html` (301 from the Go server) | fragment `#handoff=<code>` | Admins | Entry, then the last console address or `/console/live` |
 | `/console/live` | `tenant` = slug or `*`, `range` = `1h`, `6h` or `24h` | Admins | Live dashboard |
 | `/console/queues` | `q`, `customized=1` | Admins | Queue settings list |
 | `/console/queues/{queue}` | — | Admins | Edit drawer for one queue; `default` is the organization default |
@@ -71,7 +71,7 @@ Excluded:
 
 | Path | Query | Who | View |
 |---|---|---|---|
-| `/help`, `/help.html` (301 in Nginx) | `lang`; an old `#id` fragment | Anyone | The last help address, else the first article in `lang` or the browser language; `#id` opens the article that has that article or section ID |
+| `/help`, `/help.html` (301 from the Go server) | `lang`; an old `#id` fragment | Anyone | The last help address, else the first article in `lang` or the browser language; `#id` opens the article that has that article or section ID |
 | `/help/{locale}` | — | Anyone | First article |
 | `/help/{locale}/{article}` | fragment `#section` | Anyone | One article, scrolled to the section heading |
 
@@ -120,7 +120,7 @@ The launch parameters and target conversation stay in `sessionStorage` for the t
 
 | Where | Rule |
 |---|---|
-| Nginx (`deploy/nginx.conf`) | `location = /console` and `^~ /console/` serve `console.html`; `= /help` and `^~ /help/` serve `help.html`. `/console.html` and `/help.html` answer 301 to `/console` and `/help`, keeping the query and fragment. `/v1`, `/connection/websocket`, `/docs`, `/openapi.*`, `/readyz` and `/assets` are unchanged. Every other path that is not a file falls back to `index.html`; a top-level path with a file extension that does not exist answers 404. |
+| Embedded Web server (`internal/httpserver/web.go`) | Serves `/console/*`, `/help/*`, hashed assets and workbench routes, and issues the legacy 301 redirects. Nginx in Compose forwards requests to the server. |
 | Vite dev server and `vite preview` (`web/vite.config.js`) | A small plugin applies the same fallback, so deep links work during development. |
 | Electron desktop | Loads the configured http or https origin, so deep links go through the same server. |
 

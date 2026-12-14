@@ -3,6 +3,8 @@
 /.env
 /web/node_modules/
 /web/dist/
+/cmd/7link-im/webdist/*
+!/cmd/7link-im/webdist/.keep
 /web/sdk/dist/
 /desktop/node_modules/
 /desktop/dist/

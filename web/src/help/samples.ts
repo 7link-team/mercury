@@ -564,19 +564,20 @@ go run ./cmd/7link-im          # prints a one-time setup code in its log
 cd web && npm ci && npm run dev` };
 
 export const composeStart: Sample = { lang: "sh", code: `# deploy/im.env
-#   IM_MYSQL_DSN=im:password@tcp(rds.example:3306)/im
+#   IM_MYSQL_DSN=im:password@tcp(rds.example:3306)/im?tls=true
 #   IM_REDIS_URL=redis://redis.example:6379
 #   IM_REDIS_PREFIX=mercury-production
-export IM_API_IMAGE=ghcr.io/7link-team/mercury-api:v1.0.0
-export IM_GATEWAY_IMAGE=ghcr.io/7link-team/mercury-gateway:v1.0.0
+printf "%s " "Release tag:"
+read -r IM_RELEASE
+export IM_SERVER_IMAGE="ghcr.io/7link-team/mercury-server:\${IM_RELEASE:?}"
 docker compose -f deploy/compose.yml pull
 docker compose -f deploy/compose.yml up --no-build -d --wait
 curl --fail http://127.0.0.1:18080/readyz` };
 
 const layoutLabels: Record<HelpLocale, string[]> = {
-  "zh-CN": ["浏览器 / 应用", "负载均衡或入口（TLS）", "Nginx：网页、/v1、/connection", "2 个或更多", "TLS", "实时更新、在线状态", "S3 兼容存储（附件、归档）"],
-  "en-US": ["Browser / app", "Load balancer or ingress (TLS)", "Nginx: web pages, /v1, /connection", "2 or more", "TLS", "live updates, presence", "S3-compatible storage (attachments, archive)"],
-  "ms-MY": ["Pelayar / aplikasi", "Pengimbang beban atau ingress (TLS)", "Nginx: halaman web, /v1, /connection", "2 atau lebih", "TLS", "kemas kini langsung, kehadiran", "Storan serasi S3 (lampiran, arkib)"],
+  "zh-CN": ["浏览器 / 应用", "负载均衡或入口（TLS）", "流量转发", "2 个或更多", "TLS", "实时更新、在线状态", "S3 兼容存储（附件、归档）"],
+  "en-US": ["Browser / app", "Load balancer or ingress (TLS)", "reverse proxy", "2 or more", "TLS", "live updates, presence", "S3-compatible storage (attachments, archive)"],
+  "ms-MY": ["Pelayar / aplikasi", "Pengimbang beban atau ingress (TLS)", "proksi songsang", "2 atau lebih", "TLS", "kemas kini langsung, kehadiran", "Storan serasi S3 (lampiran, arkib)"],
 };
 
 /** The production layout is a drawing rather than code, so its labels follow the reader's language. */
@@ -587,9 +588,9 @@ export function productionLayout(locale: HelpLocale): Sample {
    │ HTTPS
 ${ingress}
    │
-mercury-gateway${wrap(gateway)}
+nginx:1.28-alpine${wrap(gateway)}
    │
-mercury-api × ${replicas}
+mercury-server × ${replicas}
    ├─ MySQL 8.4${wrap(tls)}
    ├─ Redis${wrap(live)}
    └─ ${storage}` };
