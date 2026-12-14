@@ -2,7 +2,7 @@
 
 [English](notifications.md)
 
-系统产生的所有通知都由一个内置模块发送：目前是 IM 消息和来电，今后还包括平台的业务事件，渠道为应用推送、短信和邮件。各渠道的凭据按整个部署配置一次。
+系统产生的所有通知都由一个内置模块发送：目前是 IM 消息和来电，今后还包括平台的业务事件，渠道为应用推送、应用内收件箱、短信、邮件和 WhatsApp。各渠道的凭据按整个部署配置一次。
 
 ## 需求与决定
 
@@ -33,22 +33,26 @@
 | P1 | 模块拆分、多应用、通知接口（单人或最多 100 人）、幂等、类别和偏好、发送记录、尝试记录、审计、记录查询接口、保留期 | 后端已实现并在本地测试 |
 | P1b | Android、iOS 和 Web SDK：注册时带上应用、语言和时区；读取和修改偏好 | P1 接口 |
 | P1c | 控制台的记录和审计页面 | P1 接口；页面评审见下文 |
-| P2 | 短信和邮件渠道、联系方式、直接地址、模板、降级、服务商回调、每日用量 | 待定事项 O1–O6 |
+| P2 | 短信（阿里云、OneWaySMS）、邮件、WhatsApp 和应用内收件箱渠道；联系方式、直接地址、模板、降级、服务商回执、屏蔽名单、一键退订、按地址限频、每日用量 | 后端已实现并在本地测试 |
 | P3 | 主题、租户广播、定时发送和取消 | P1 |
 | P4 | 频率限制、免打扰时段、按渠道的每日上限 | P1、P3 |
 
 每个阶段都带有自己的迁移、测试和验收。
 
-## 待定事项（只阻塞 P2）
+## P2 决定
 
-| # | 问题 | 建议 |
+用户在 2026-12-14 答复了 O1–O6：直接地址可以；最终覆盖所有国家并接入多家服务商，先接阿里云短信和 OneWaySMS（参考 v3 的短信代码）；其余事项，包括应用内收件箱和 WhatsApp，交由实现方决定。
+
+| # | 问题 | 决定 |
 |---|---|---|
-| O1 | 直接地址：向不是已知用户的手机号或邮箱发送 | 短信和邮件可以，仅限事务类，按地址限频。不支持直接推送令牌。 |
-| O2 | 短信服务商 | 取决于服务的国家（马来西亚、中国或两者）。先在同一个接口后接一到两家，按国家代码路由。 |
-| O3 | 邮件发送方式 | 先复用现有的 HTTP 邮件网关（`IM_MAIL_CONFIG`）。 |
-| O4 | 更多渠道（应用内收件箱、WhatsApp、webhook） | 逐个渠道决定；未经确认，P2 不包含任何一个。 |
-| O5 | 模板 | 同时支持内联内容和已登记的模板；短信必须用模板，因为服务商要求模板预先审核。 |
-| O6 | 降级触发条件 | 只在前一个渠道没有接收端或发送失败时降级。“N 分钟内未打开”需要每个 SDK 都上报打开回执。 |
+| O1 | 直接地址 | 短信、邮件和 WhatsApp 可以，仅限事务类，按地址限频。不支持直接推送令牌。 |
+| O2 | 短信服务商 | 阿里云短信和 OneWaySMS 位于同一个 `Sender` 接口之后。路由把国际区号映射到服务商，最长前缀优先，`*` 表示其余号码，因此新增国家或服务商只需改配置。 |
+| O3 | 邮件发送方式 | 使用 `IM_MAIL_CONFIG` 的 HTTP 邮件网关协议，在 `IM_PUSH_CONFIG` 中单独配置，有自己的发件地址。 |
+| O4 | 应用内收件箱 | **内置。**推送是尽力而为的，否则每个业务都要重做同样的列表；收件箱复用通知记录、偏好和保留期。丰富的业务页面仍由业务方通过 `link` 和 `data` 提供。 |
+| O4 | WhatsApp | **内置，仅限模板消息**（WhatsApp Cloud API）。它与短信形态相同（预先审核的模板、手机号、送达回执）。对话、回复和 24 小时会话窗口仍由业务方或 IM 自己的渠道处理。 |
+| O4 | Webhook 渠道 | 不做：平台本来就知道自己发了什么。 |
+| O5 | 模板 | 推送、收件箱和邮件可以用内联内容或模板；短信和 WhatsApp 只能用模板。`provider_refs` 把服务商映射到它自己已审核的模板（阿里云模板编号、WhatsApp 模板名称）；OneWaySMS 发送渲染后的正文。 |
+| O6 | 降级 | 当前步骤没有任何投递被接受时，按顺序对每个人尝试 `fallback` 渠道：没有接收端、已关闭、已屏蔽、超过限频、被服务商拒绝，或送达回执为失败。收件箱永远不算已触达。 |
 
 ## 架构
 
@@ -95,7 +99,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 |---|---|---|
 | `notify_devices` | 某人在一个安装实例、一个应用和一个平台上的令牌 | 主键 `(tenant_id, app_id, actor_id, installation_id, platform)`；唯一键 `(tenant_id, app_id, platform, device_token_hash)`；注册时会话的 `session_hash`；`locale`、`time_zone`；`expires_at` 为最后一次注册后 90 天 |
 | `notify_categories` | 一种通知 | 主键 `(tenant_id, app_id, category_key)`；`tenant_id` 为 0 表示共享，`app_id` 为 `*` 表示所有应用；`kind`、多语言的 `names` 和 `descriptions`、`default_enabled`、`locked`、`position`、`disabled_at` |
-| `notify_preferences` | 某人的一项明确选择 | 主键 `(tenant_id, actor_id, app_id, category_key, channel)`；`category_key` 为 `*` 表示所有营销类别；`channel` 为 `*` 或 `push`（以后增加 `sms`、`email`） |
+| `notify_preferences` | 某人的一项明确选择 | 主键 `(tenant_id, actor_id, app_id, category_key, channel)`；`category_key` 为 `*` 表示所有营销类别；`channel` 为 `*`、`push`、`sms`、`email` 或 `whatsapp` |
 | `notify_notifications` | 平台的一次发送 | 主键 `(tenant_id, id)`；唯一键 `(tenant_id, client_ref)`；按原样保存的 `targets`（附解析出的用户）、`payload`（最多 8 KB）、`kind`、`priority`、`collapse_key`、`expires_at`；P3 使用的列 `topic`、`send_at`、`fanout_*`、`canceled_*` |
 | `notify_deliveries` | 发往一台设备的一次投递，或一个被跳过的人 | `notification_id`，或者 `conversation_id` 加 `message_seq` 或 `call_id`；`channel`、`app_id`、`installation_id`、`endpoint_hash`、`endpoint_hint`；`state`、`reason`、`attempts`、`lease_id`、`available_at`、`expires_at`、`finished_at` |
 | `notify_delivery_attempts` | 一次服务商调用，或一次不调用的决定 | 主键 `(delivery_id, attempt)`；`outcome`、`http_status`、`reason`、`duration_ms`、`replica` |
@@ -108,17 +112,26 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 - **平台发送中被跳过的接收人也会记录。**没有设备或关闭了该类别的接收人会得到一行 `state = 'skipped'`，`reason` 为 `no_endpoint` 或 `opted_out`，这样记录可以回答“这个人为什么没收到”。IM 消息和来电不记录没有设备的人，否则每条消息都会产生一行。
 - **令牌和地址的完整值只存在设备表里。**记录中只有摘要和最后四个字符。
 
+### P2 表
+
+同样在 `00005_notifications.sql` 中；加入 P2 时它尚未发布。
+
+| 表 | 一行表示 | 关键列 |
+|---|---|---|
+| `notify_contacts` | 平台为某人设置的手机号或邮箱 | 主键 `(tenant_id, actor_id, kind)`；`address`、`address_hash`、`locale` |
+| `notify_templates` | 一个渠道、一种语言的文本 | 主键 `(tenant_id, template_key, channel, locale)`；租户 0 为共享，语言 `*` 表示任意；`subject`、`body`、`html`、`variables`、`provider_refs`、`disabled_at` |
+| `notify_suppressions` | 一个不得发送的地址 | 主键 `(tenant_id, channel, address_hash)`；`reason` 为 `unsubscribed`（只针对营销类）、`bounced`、`complained`、`manual` |
+| `notify_inbox` | 某人收件箱中的一条通知 | 主键 `(tenant_id, actor_id, notification_id)`；自带一份载荷副本、`read_at` |
+| `notify_usage_daily` | 按 UTC 日、组织、渠道、服务商和号码地区的计数 | `accepted`、`delivered`、`failed`、`segments` |
+
+`notify_deliveries` 增加 `target_index` 和 `step`（降级）、`endpoint`（地址，投递结束时清空，由 CHECK 约束保证）、`locale`、`provider`、`region` 和 `segments`。
+
 ### 后续的表
 
 | 阶段 | 表 | 用途 |
 |---|---|---|
-| P2 | `notify_contacts` | 每个用户的手机号和邮箱，带验证时间和来源 |
-| P2 | `notify_templates` | 模板键、渠道、多语言内容、服务商模板编号 |
-| P2 | `notify_usage_daily` | 按组织、渠道和日期计数，用于短信计费 |
 | P3 | `notify_topic_members` | 主题订阅 |
 | P4 | `notify_policies` | 带时区的免打扰时段、每日上限、发送速率；第 0 行为平台默认值 |
-
-它们的 DDL 在使用它们的阶段编写。P2 为降级增加 `notify_deliveries.step`；P3 和 P4 使用 P1 已有的列。
 
 ### 从现有表迁移
 
@@ -166,6 +179,39 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 
 审计事件记录变更前后的值（令牌和地址已脱敏）、来源、操作人，以及断言摘要或客户端 IP。它们与变更写在同一个事务里。
 
+### 消息渠道
+
+- **配置**（`IM_PUSH_CONFIG`，与 `apps` 并列）：
+
+  ```json
+  {
+    "apps": { "default": { "fcm": { "project_id": "shop-app", "credentials_file": "/run/secrets/fcm.json" } } },
+    "sms": {
+      "providers": {
+        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 " },
+        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联" }
+      },
+      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
+      "callback_key": "32+ random characters"
+    },
+    "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
+               "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
+    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "…", "verify_token": "16+ characters" }
+  }
+  ```
+
+  OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
+- **谁收到什么。**已知用户的短信和 WhatsApp 发到其联系手机号，邮件发到其联系邮箱，使用联系方式中的语言（否则使用请求的 `locale`）。单独的 `{phone}` 或 `{email}` 接收人使用请求的 `locale`。偏好按渠道生效；屏蔽名单和按地址限频（`notify.address_hourly`，默认每小时 10 条，跨组织计算）对每个地址都生效。
+- **发送。**每次短信、邮件或 WhatsApp 投递都在发送时渲染，所以期间修正过的模板会生效。重试规则与推送相同。无效的号码或地址以 `invalid_endpoint` 结束。
+- **送达回执**把 `accepted` 变为 `delivered` 或 `rejected`，失败时开始下一个降级步骤：
+  - OneWaySMS：`GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`。状态 0 和 1 为已送达，100 为中间状态并忽略，其余为失败。v3 只把 1 当作成功；这一点须在正式账号上与 OneWaySMS 确认。
+  - 阿里云：`POST /v1/notification-callbacks/aliyun/{callback_key}`，请求体为 SmsReport 数组；按 `out_id`（我们的投递 ID）匹配。
+  - WhatsApp：`GET` 和 `POST /v1/notification-callbacks/whatsapp`，用 `verify_token` 和 `X-Hub-Signature-256` HMAC 校验。
+  - 邮件网关：`POST /v1/notification-callbacks/email/{callback_key}`，请求体为 `{events: [{message_id, event}]}`；`bounced` 和 `complained` 还会屏蔽该地址。
+- **退订。**发给已知用户的营销邮件带有签名的一键退订链接（`List-Unsubscribe`，RFC 8058），指向 `/v1/notification-unsubscribe`。GET 显示确认页面，POST 关闭该类别的邮件。签名密钥由邮件网关令牌派生，因此不需要新增配置。
+- **收件箱。**`channels` 中的 `inbox` 为每个没有关闭该类别的已知用户保存这条通知；应用用 `GET /v1/notification-inbox` 列出，标记为已读并删除。文本在列出时按读者的语言渲染。条目保留 `notify.inbox_days`（默认 90）天。
+- **用量。**每个最终状态都会计入 `notify_usage_daily`；短信条数按文本计算（GSM 160/153，UCS-2 70/67）。保留 `notify.usage_days`（默认 400）天。
+
 ## 接口
 
 | 方法和路径 | 调用方 | 用途 |
@@ -175,7 +221,15 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | `POST /v1/platform/notification-categories` | 平台，`act: notify.category` | 创建、修改或停用一个类别 |
 | `POST /v1/platform/notification-preferences` | 平台，`act: notify.preference` | 代用户修改偏好 |
 | `GET /v1/notification-preferences?app=` | 已登录用户 | 类别列表，含本地化名称、状态和是否锁定 |
-| `PUT /v1/notification-preferences/{app}/{category}` | 已登录用户 | 开关一个类别（`*` 表示所有营销类别）；请求体 `{enabled, channel}`，`channel` 为 `push` 或 `*`（默认） |
+| `PUT /v1/notification-preferences/{app}/{category}` | 已登录用户 | 开关一个类别（`*` 表示所有营销类别）；请求体 `{enabled, channel}`，`channel` 为 `push`、`sms`、`email`、`whatsapp` 或 `*`（默认） |
+| `GET /v1/notification-inbox` | 已登录用户 | 一个应用的收件箱，最新的在前，附未读数；`unread=true` 只列未读 |
+| `POST /v1/notification-inbox/read` | 已登录用户 | 把指定条目（`ids`）或全部（`all`）标记为已读 |
+| `DELETE /v1/notification-inbox/{id}` | 已登录用户 | 删除一条 |
+| `POST /v1/platform/notification-contacts` | 平台，`act: notify.contact` | 设置或清除用户的手机号、邮箱和语言 |
+| `POST /v1/platform/notification-templates` | 平台，`act: notify.template` | 创建、修改或停用模板；`shared` 只接受运营方提交 |
+| `POST /v1/platform/notification-suppressions` | 平台，`act: notify.suppression` | 屏蔽或解除屏蔽一个地址 |
+| `GET /v1/console/notification-usage` | 组织管理员；运营方可选任一组织或 `*` | 按渠道、服务商和地区的每日用量 |
+| `/v1/notification-callbacks/…`、`/v1/notification-unsubscribe` | 服务商；邮件收件人 | 送达回执和退订，见上文 |
 | `GET /v1/console/notifications` | 组织管理员；运营方可以选择任一组织或 `*` | 平台发送的通知及各状态数量，可按时间和类别筛选；用 `cursor` 分页 |
 | `GET /v1/console/notifications/{id}` | 同上 | 一条通知及其内容和每个人的投递 |
 | `GET /v1/console/notification-deliveries` | 同上 | 所有来源（`im_message`、`im_call`、`business`）的投递，可按状态、渠道和时间筛选；分页 |
@@ -228,14 +282,14 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | 索引 | 见上文，每个查询一个：队列、按通知、按用户、按消息和来电、保留清理、审计列表 |
 | DDL | `internal/storage/00005_notifications.sql` |
 | 本地化 | 类别名称和控制台文案提供 zh-CN、en-US 和 ms-MY；缺少的翻译回退到 en-US，并在控制台中标出 |
-| 配置 | `IM_PUSH_CONFIG`（应用）；运行时设置 `notify.record_days`（`IM_NOTIFY_RECORD_DAYS`，30）、`notify.im_record_days`（`IM_NOTIFY_IM_RECORD_DAYS`，7）、`notify.audit_days`（`IM_NOTIFY_AUDIT_DAYS`，180），范围 0–3650，可在控制台修改 |
+| 配置 | `IM_PUSH_CONFIG`（应用）；运行时设置 `notify.record_days`（`IM_NOTIFY_RECORD_DAYS`，30）、`notify.im_record_days`（`IM_NOTIFY_IM_RECORD_DAYS`，7）、`notify.audit_days`（`IM_NOTIFY_AUDIT_DAYS`，180）、`notify.inbox_days`（`IM_NOTIFY_INBOX_DAYS`，90）、`notify.usage_days`（`IM_NOTIFY_USAGE_DAYS`，400），范围 0–3650；`notify.address_hourly`（`IM_NOTIFY_ADDRESS_HOURLY`，10，范围 1–1000）；可在控制台修改 |
 | 状态 | 没有设备的投递记为 `skipped`，不会一直停在排队状态 |
 | 核心流程影响 | IM 消息和来电推送移入本模块，行为不变 |
 | 现有数据影响 | 复制设备，排队任务留给上一版本处理；旧表保留一个版本 |
-| 外部服务依赖 | APNs、FCM；P2 增加短信和邮件服务商 |
+| 外部服务依赖 | APNs、FCM；阿里云短信、OneWaySMS、HTTP 邮件网关、WhatsApp Cloud API |
 | 兼容性 | 兼容升级 |
 | 冲突 | 目前没有已知冲突 |
-| 可测试性 | `internal/notify` 单元测试（配置、APNs 和 FCM 载荷、语言选择、内容校验）；`TestBusinessNotificationsMySQL`（类别、发送、幂等、投递、状态、偏好、记录、隔离、退出登录、撤销、审计、保留）；`TestPushDevicesMySQL` 和 `TestCallMySQL`（IM 提醒、重试、无效和更换的令牌、两个发送任务） |
+| 可测试性 | `internal/notify` 单元测试（配置、APNs 和 FCM 载荷、语言选择、内容校验；地址、路由、模板、OneWaySMS、阿里云签名、WhatsApp、邮件网关、回执解析、退订令牌）；`TestNotificationChannelsMySQL`（短信、邮件、WhatsApp、收件箱、降级、回执、屏蔽名单、退订、按地址限频、用量、撤销）；`TestBusinessNotificationsMySQL`（类别、发送、幂等、投递、状态、偏好、记录、隔离、退出登录、撤销、审计、保留）；`TestPushDevicesMySQL` 和 `TestCallMySQL`（IM 提醒、重试、无效和更换的令牌、两个发送任务） |
 | 验收追溯 | P1c 控制台页面在该步骤之前设计 |
 | 响应式交付 | P1c 控制台页面：桌面为表格，平板为可折叠筛选，手机为卡片；用 1440、900 和 390 px 截图评审 |
 | 精度 | 上文的限制和默认值均以数字给出 |

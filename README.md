@@ -101,12 +101,14 @@ Everything has a default except the database. Settings marked *runtime* can also
 | `IM_ARCHIVE_HOT_DAYS` / `IM_ARCHIVE_RETENTION_MONTHS` | 90 / 24 | Archive and deletion of closed conversations, *runtime* |
 | `IM_ARCHIVE_CLIENT_IP_DAYS` | 90 | Clears visitor IP addresses after this many days (0 keeps them), *runtime* |
 | `IM_NOTIFY_RECORD_DAYS` / `IM_NOTIFY_IM_RECORD_DAYS` / `IM_NOTIFY_AUDIT_DAYS` | 30 / 7 / 180 | Days before platform notification records, message and call push records, and the notification audit trail are deleted (0 keeps them), *runtime* |
+| `IM_NOTIFY_INBOX_DAYS` / `IM_NOTIFY_USAGE_DAYS` | 90 / 400 | Days before in-app inbox items and daily notification usage counts are deleted (0 keeps them), *runtime* |
+| `IM_NOTIFY_ADDRESS_HOURLY` | 10 | SMS, email or WhatsApp messages one address may get per hour on each channel (1–1000), *runtime* |
 | `IM_GEOIP_DIR`, `IM_GEOIP_SOURCES`, `IM_GEOIP_DB` | none | Visitor location, *runtime* |
 | `IM_VISITOR_IP` | `on` | `off` stops recording IP addresses, *runtime* |
 | `IM_REALTIME_*` | see [realtime-controls](docs/realtime-controls.md) | Connection limits, *runtime* |
 | `IM_METRICS_ADDR` | off | Prometheus listener |
 | `IM_API_DOCS` | `on` | `/docs` and `/openapi.json` |
-| `IM_MAIL_CONFIG`, `IM_PUSH_CONFIG`, `IM_RTC_CONFIG` | none | Email mailboxes, mobile push credentials per app ([notifications](docs/notifications.md)), per-tenant RTC |
+| `IM_MAIL_CONFIG`, `IM_PUSH_CONFIG`, `IM_RTC_CONFIG` | none | Email mailboxes; notification channels: push credentials per app plus optional `sms`, `email` and `whatsapp` sections ([notifications](docs/notifications.md)); per-tenant RTC |
 
 ## Deployment
 

@@ -101,12 +101,14 @@ npm ci --prefix web && npm run dev --prefix web   # 网页在 Vite 输出的地�
 | `IM_ARCHIVE_HOT_DAYS` / `IM_ARCHIVE_RETENTION_MONTHS` | 90 / 24 | 归档和删除已关闭的会话，运行时 |
 | `IM_ARCHIVE_CLIENT_IP_DAYS` | 90 | 访客 IP 地址保留天数，到期清除（0 为保留），运行时 |
 | `IM_NOTIFY_RECORD_DAYS` / `IM_NOTIFY_IM_RECORD_DAYS` / `IM_NOTIFY_AUDIT_DAYS` | 30 / 7 / 180 | 平台通知记录、消息与来电推送记录、通知审计日志的保留天数，到期删除（0 为保留），运行时 |
+| `IM_NOTIFY_INBOX_DAYS` / `IM_NOTIFY_USAGE_DAYS` | 90 / 400 | 应用内收件箱条目和通知每日用量计数的保留天数，到期删除（0 为保留），运行时 |
+| `IM_NOTIFY_ADDRESS_HOURLY` | 10 | 同一地址在短信、邮件、WhatsApp 每个渠道每小时最多收到的条数（1–1000），运行时 |
 | `IM_GEOIP_DIR`、`IM_GEOIP_SOURCES`、`IM_GEOIP_DB` | 无 | 访客定位，运行时 |
 | `IM_VISITOR_IP` | `on` | 设为 `off` 不记录 IP，运行时 |
 | `IM_REALTIME_*` | 见[实时连接管控](docs/realtime-controls.zh-CN.md) | 连接限额，运行时 |
 | `IM_METRICS_ADDR` | 关闭 | Prometheus 采集端口 |
 | `IM_API_DOCS` | `on` | `/docs` 和 `/openapi.json` |
-| `IM_MAIL_CONFIG`、`IM_PUSH_CONFIG`、`IM_RTC_CONFIG` | 无 | 邮箱、按应用配置的移动推送凭据（[通知](docs/notifications.zh-CN.md)）、按租户的 RTC |
+| `IM_MAIL_CONFIG`、`IM_PUSH_CONFIG`、`IM_RTC_CONFIG` | 无 | 邮箱；通知渠道：按应用配置的推送凭据，以及可选的 `sms`、`email`、`whatsapp` 部分（[通知](docs/notifications.zh-CN.md)）；按租户的 RTC |
 
 ## 部署
 

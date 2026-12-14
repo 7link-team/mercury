@@ -258,7 +258,7 @@ The workbench shows pending, accepted by gateway, or failed. Connection failures
 
 ## Mobile notifications
 
-- `IM_PUSH_CONFIG` names the shared provider file. APNs: `key_file`, `key_id`, `team_id`, `topic`, `sandbox`, and `pushkit: true` for background calls (`.voip` topic). FCM: `credentials_file`, `project_id`.
+- `IM_PUSH_CONFIG` names the shared provider file. `apps` maps 1–32 app IDs to their own credentials (the earlier single-app file still works as the app `default`). APNs: `key_file`, `key_id`, `team_id`, `topic`, `sandbox`, and `pushkit: true` for background calls (`.voip` topic). FCM: `credentials_file`, `project_id`. Optional `sms`, `email` and `whatsapp` sections configure the other notification channels; see [notifications.md](notifications.md).
 - Apps register device tokens with a signed-in session and provide the localized text `IM_NEW_MESSAGE` (iOS) or `im_new_message` (Android).
 - Before sending, the session, conversation access, device binding and read state are rechecked. Up to six attempts; a notification lives at most 15 minutes. Apps fetch the body through the conversation API.
 - Incoming calls use the `incoming_call` event (conversation ID, call ID, expiry): PushKit on iOS, high-priority FCM data on Android.

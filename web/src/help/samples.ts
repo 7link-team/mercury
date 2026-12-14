@@ -597,6 +597,106 @@ Authorization: Bearer <administrator session token>
 
 # Operators add tenant=<organization ID> for another organization, or tenant=* for all of them.` };
 
+export const messagingConfig: Sample = { lang: "json", code: `{
+  "apps": { "default": { "fcm": { "credentials_file": "/run/secrets/fcm.json", "project_id": "<Firebase project ID>" } } },
+  "sms": {
+    "providers": {
+      "oneway": { "type": "onewaysms", "username": "<user>", "password": "<password>", "sender_id": "INFO", "prefix": "RM0.00 " },
+      "aliyun-cn": { "type": "aliyun", "access_key_id": "<AccessKey ID>", "access_key_secret": "<AccessKey secret>", "sign_name": "<approved signature>" }
+    },
+    "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
+    "callback_key": "<32+ random characters; part of the report URLs>"
+  },
+  "email": {
+    "url": "https://mail-gateway.example.com/send",
+    "token": "<32+ characters, shared with the mail gateway>",
+    "from": "notify@example.com",
+    "message_id_domain": "example.com",
+    "public_url": "https://support.example.com",
+    "callback_key": "<32+ random characters; part of the report URL>"
+  },
+  "whatsapp": {
+    "phone_number_id": "<WhatsApp phone number ID>",
+    "access_token": "<system user access token>",
+    "app_secret": "<Meta app secret>",
+    "verify_token": "<16+ characters you also enter at Meta>"
+  }
+}` };
+
+export const notifyChannels: Sample = { lang: "json", code: `{
+  "act": "notify",
+  "tenant": { "id": "1789" },
+  "notification": {
+    "client_ref": "order-1029-otp",
+    "category": "account.security",
+    "channels": ["push", "inbox"],
+    "fallback": ["whatsapp", "sms", "email"],
+    "template": { "key": "login.code", "vars": { "code": "482913" } },
+    "locale": "ms-MY",
+    "targets": [ { "sub": "account-77" }, { "phone": "+60 12-345 6789" }, { "email": "guest@example.com" } ]
+  }
+}` };
+
+export const notifyTemplates: Sample = { lang: "json", code: `// act notify.template, one template per channel and locale. Variables are written {{name}}.
+{ "act": "notify.template", "tenant": { "id": "1789" }, "template": {
+  "key": "login.code", "channel": "push", "locale": "en-US",
+  "subject": "Sign-in code",
+  "body": "Your code is {{code}}.",
+  "variables": ["code"] } }
+
+{ "act": "notify.template", "tenant": { "id": "1789" }, "template": {
+  "key": "login.code", "channel": "sms", "locale": "*",
+  "body": "Your code is {{code}}. It expires in 5 minutes.",
+  "variables": ["code"],
+  "provider_refs": { "aliyun-cn": "SMS_123456789" } } }
+
+{ "act": "notify.template", "tenant": { "id": "1789" }, "template": {
+  "key": "login.code", "channel": "whatsapp", "locale": "ms-MY",
+  "body": "Kod anda ialah {{code}}.",
+  "variables": ["code"],
+  "provider_refs": { "whatsapp": "login_code" } } }
+
+{ "act": "notify.template", "tenant": { "id": "1789" }, "template": {
+  "key": "login.code", "channel": "email", "locale": "en-US",
+  "subject": "Your sign-in code",
+  "body": "Your code is {{code}}.",
+  "html": "<p>Your code is <b>{{code}}</b>.</p>",
+  "variables": ["code"] } }` };
+
+export const notifyContacts: Sample = { lang: "json", code: `// act notify.contact: up to 100 people. A missing field stays as it is; "" removes it.
+{ "act": "notify.contact", "tenant": { "id": "1789" }, "contacts": [
+  { "target": { "sub": "account-77" }, "phone": "+60123456789", "email": "amir@example.com", "locale": "ms-MY" },
+  { "target": { "sub": "account-78" }, "email": "" }
+] }
+
+// Response
+{ "updated": 2, "unknown": [] }
+
+// act notify.suppression: block an address on one channel, or unblock it with "remove": true.
+{ "act": "notify.suppression", "tenant": { "id": "1789" },
+  "suppression": { "channel": "email", "address": "old@example.com", "reason": "manual" } }` };
+
+export const notificationInbox: Sample = { lang: "http", code: `GET /v1/notification-inbox?app=default&locale=en-US&limit=20
+Authorization: Bearer <the person's session token>
+
+{ "unread": 1, "next": "<cursor>", "items": [
+  { "id": "1880000000000004321", "category": "order.shipped", "title": "Order shipped",
+    "body": "Order 1029 is on its way", "link": "app://orders/1029", "created_at": "2026-12-14T09:30:00Z" }
+] }
+
+POST /v1/notification-inbox/read
+{ "app": "default", "ids": ["1880000000000004321"] }      # or { "all": true }
+
+DELETE /v1/notification-inbox/1880000000000004321` };
+
+export const notificationUsage: Sample = { lang: "http", code: `GET /v1/console/notification-usage?from=2026-12-01&to=2026-12-14&channel=sms
+Authorization: Bearer <administrator session token>
+
+{ "items": [
+  { "day": "2026-12-14", "tenant": "1789", "channel": "sms", "provider": "oneway", "region": "60",
+    "accepted": 120, "delivered": 117, "failed": 3, "segments": 131 }
+] }` };
+
 export const rtcConfig: Sample = { lang: "json", code: `{
   "agora": [
     { "version": "v1", "app_id": "<32-character hex App ID>", "certificate": "<32-character hex certificate>" }
