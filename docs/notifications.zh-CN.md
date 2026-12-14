@@ -253,7 +253,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | `DELETE /v1/notification-topics/{app}/{topic}` | 已登录用户 | 退出一个主题 |
 | `POST /v1/platform/notification-cancellations` | 平台，`act: notify.cancel` | 按 ID 或 `client_ref` 取消一条通知 |
 | `POST /v1/platform/notification-policies` | 平台，`act: notify.policy` | 设置组织的策略；`shared`（默认值）只接受运营方提交 |
-| `GET /v1/console/notification-policy` | 组织管理员 | 自己的策略和实际生效的策略 |
+| `GET /v1/console/notification-policy` | 组织管理员 | 自己的策略、实际生效的策略和平台默认策略 |
 | `GET /v1/console/notification-usage` | 组织管理员；运营方可选任一组织或 `*` | 按渠道、服务商和地区的每日用量 |
 | `/v1/notification-callbacks/…`、`/v1/notification-unsubscribe` | 服务商；邮件收件人 | 送达回执和退订，见上文 |
 | `GET /v1/console/notifications` | 组织管理员；运营方可以选择任一组织或 `*` | 平台发送的通知及各状态数量，可按时间和类别筛选；用 `cursor` 分页 |

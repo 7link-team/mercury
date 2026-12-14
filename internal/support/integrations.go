@@ -13,6 +13,7 @@ import (
 
 	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/providers"
+	"sevenlink.im/internal/settings"
 )
 
 // IntegrationPath names one configuration item.
@@ -107,14 +108,22 @@ func registerIntegrations(api huma.API, s *Service) {
 		return store.Test(ctx, in.Kind, in.Name, in.Body.Document, in.Body.Probe, in.Body.Reason, s.editor(ctx, a))
 	})
 	secured(api, "PUT", "/v1/console/notification-policy", "putNotificationPolicy", func(ctx context.Context, a actor, in *struct {
-		Body notify.Policy
+		Body struct {
+			Policy notify.Policy `json:"policy" doc:"The platform default; absent fields mean no limit"`
+			Reason string        `json:"reason" minLength:"1" maxLength:"200" doc:"Why, kept in the notification audit"`
+		}
 	}) (completedAction, error) {
 		if err := s.requireOperator(ctx, a); err != nil {
 			return completedAction{}, err
 		}
-		policy := in.Body
+		if !settings.ValidReason(in.Body.Reason) {
+			return completedAction{}, settings.ErrReason
+		}
+		policy := in.Body.Policy
 		policy.Tenant = 0
-		err := s.notifier.PutPolicy(ctx, policy, s.userOrigin(ctx, a, "console"))
+		origin := s.userOrigin(ctx, a, "console")
+		origin.Reason = in.Body.Reason
+		err := s.notifier.PutPolicy(ctx, policy, origin)
 		return completedAction{Completed: err == nil}, err
 	})
 }

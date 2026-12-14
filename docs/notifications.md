@@ -253,7 +253,7 @@ Audit events record before and after values with tokens and addresses masked, th
 | `DELETE /v1/notification-topics/{app}/{topic}` | Signed-in user | Leave a topic |
 | `POST /v1/platform/notification-cancellations` | Platform, `act: notify.cancel` | Cancel a notification by ID or `client_ref` |
 | `POST /v1/platform/notification-policies` | Platform, `act: notify.policy` | Set the organization's policy; `shared` (the default) from the operator only |
-| `GET /v1/console/notification-policy` | Organization admin | Own and effective policy |
+| `GET /v1/console/notification-policy` | Organization admin | Own, effective and platform default policy |
 | `GET /v1/console/notification-usage` | Organization admin; the operator any organization or `*` | Daily usage by channel, provider and region |
 | `/v1/notification-callbacks/…`, `/v1/notification-unsubscribe` | Providers; email recipients | Delivery reports and unsubscribe, described above |
 | `GET /v1/console/notifications` | Organization admin; the operator may choose any organization or `*` | Platform sends with counts per state, filtered by time and category; paged by `cursor` |

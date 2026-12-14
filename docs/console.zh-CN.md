@@ -214,11 +214,11 @@
 
 `/console/notifications/policy` 只读展示组织的发送策略（[notifications.md](notifications.md#policies)）：免打扰时段、设备未提供时区时使用的时区、推送、短信、邮件和 WhatsApp 每人每个 UTC 日的营销通知上限、每个组织每个 UTC 日的短信上限，以及每分钟平台发送次数。策略由业务服务器通过 `notify.policy` 断言（`POST /v1/platform/notification-policies`）设置；页面会说明这一点并链接到帮助中心的通知文章。
 
-运营方查看平台自身组织（不带 `tenant`）时，可在 `/console/notifications/policy/edit` 通过 `PUT /v1/console/notification-policy` 编辑平台默认策略（[provider-config.md](provider-config.md) 的 D5）：免打扰开关及开始、结束时间（`HH:MM`，不能相同）、时区（IANA 时区列表、"未设置（UTC）"以及使用浏览器检测时区的按钮）、各渠道营销上限（0–1000）、每日短信和每分钟发送次数（0–10,000,000）；留空表示不限。保存需要确认；请求体没有原因字段，所以确认步骤不填原因，变更记入通知审计（`policy` 对象，来源 `console`）。只有该组织没有自己的策略时才提供编辑，因为只有此时生效策略就是平台默认；否则显示无法在此编辑的说明。
+运营方查看平台自身组织（不带 `tenant`）时，可在 `/console/notifications/policy/edit` 通过 `PUT /v1/console/notification-policy` 编辑平台默认策略（[provider-config.md](provider-config.md) 的 D5）：免打扰开关及开始、结束时间（`HH:MM`，不能相同）、时区（IANA 时区列表、"未设置（UTC）"以及使用浏览器检测时区的按钮）、各渠道营销上限（0–1000）、每日短信和每分钟发送次数（0–10,000,000）；留空表示不限。保存需要填写原因并确认，变更连同原因记入通知审计（`policy` 对象，来源 `console`）。编辑器以接口返回的 `default`（平台默认策略本身）为起点，因此无论该组织是否另有自己的策略都可以编辑。
 
 | 维度 | 决定 |
 |---|---|
-| 依据 | `GET /v1/console/notification-policy`（`getNotificationPolicy`，`internal/support/notify_channels.go`；`notify.Policy` 的 `PolicyView` `{own, effective}`，`internal/notify/policy.go`）。 |
+| 依据 | `GET /v1/console/notification-policy`（`getNotificationPolicy`，`internal/support/notify_channels.go`；`notify.Policy` 的 `PolicyView` `{own, effective, default}`，`internal/notify/policy.go`）。 |
 | 范围 | 每个设置项一行，显示生效值和来源：`own` 设置了该字段（营销上限按渠道判断）时为"本组织"，否则为"平台默认"。运营方在自己的组织下编辑平台默认策略（见上文）。不含：编辑各组织的策略、历史（审计标签页的 `policy` 对象可查）。 |
 | 发布 | 无。 |
 | 流程 | 只读；切换组织时重新加载。没有日期和筛选：地址只保留 `tenant`。 |

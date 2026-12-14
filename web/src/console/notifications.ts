@@ -45,7 +45,7 @@ const policyMax = 10_000_000;
 
 /** The platform default policy as the editor holds it: times as HH:MM and limits as text, empty for no limit. */
 interface PolicyDraft {
-  quiet: boolean; start: string; end: string; zone: string; daily: Record<string, string>; sms: string; rate: string;
+  quiet: boolean; start: string; end: string; zone: string; daily: Record<string, string>; sms: string; rate: string; reason: string;
   confirm?: boolean; busy?: boolean; message?: { text: string; tone: "bad" | "warn" };
 }
 const fromClock = (text: string) => { const [hours, minutes] = text.split(":").map(Number); return hours * 60 + minutes; };
@@ -432,7 +432,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
   /** The operator looks at the platform's own organization, whose inherited values are the platform default. */
   const platformView = () => operator && (!tenant() || tenant() === own.slug);
   /** The default can be edited while the platform's organization has no policy of its own. */
-  const defaultEditable = () => platformView() && !!policy && !policy.own;
+  const defaultEditable = () => platformView() && !!policy;
 
   function startDraft(effective: NotificationPolicy): PolicyDraft {
     const daily = effective.marketing_daily ?? {};
@@ -440,7 +440,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     return {
       quiet: effective.quiet_start !== undefined && effective.quiet_end !== undefined,
       start: clockTime(effective.quiet_start ?? 22 * 60), end: clockTime(effective.quiet_end ?? 8 * 60), zone: effective.time_zone ?? "",
-      daily: Object.fromEntries(marketingChannels.map(channel => [channel, text(daily[channel])])), sms: text(effective.sms_daily), rate: text(effective.sends_per_minute),
+      daily: Object.fromEntries(marketingChannels.map(channel => [channel, text(daily[channel])])), sms: text(effective.sms_daily), rate: text(effective.sends_per_minute), reason: "",
     };
   }
 
@@ -488,7 +488,14 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
       ...marketingChannels.map(channel => number("policy-daily-" + channel, t("policyMarketing", { channel: tOr("channel_" + channel, channel) }),
         d.daily[channel], marketingMax, value => { d.daily[channel] = value; })),
       number("policy-sms", t("policySMS"), d.sms, policyMax, value => { d.sms = value; }),
-      number("policy-rate", t("policyRate"), d.rate, policyMax, value => { d.rate = value; }));
+      number("policy-rate", t("policyRate"), d.rate, policyMax, value => { d.rate = value; }),
+      reasonField());
+    function reasonField() {
+      const input = h("input", { id: "policy-reason", maxlength: 200, required: true, autocomplete: "off", value: d.reason, disabled,
+        "aria-describedby": "policy-reason-help" }) as HTMLInputElement;
+      input.addEventListener("input", () => { d.reason = input.value; });
+      return h("div", { class: "field" }, h("label", { for: "policy-reason" }, t("reason")), input, h("small", { id: "policy-reason-help" }, t("reasonHelp")));
+    }
     const actions = h("div", { class: "actions" });
     const button = (label: string, kind: string, id: string, onClick?: () => void) => {
       const element = h("button", { type: onClick ? "button" : "submit", class: kind, id, disabled: !!d.busy }, label);
@@ -524,7 +531,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     d.busy = true;
     drawList();
     try {
-      await client.updateNotificationPolicy(policyBody(d));
+      await client.updateNotificationPolicy(policyBody(d), d.reason);
       policyDraft = undefined;
       policyNote = t("policySaved");
       address.up(route({ edit: undefined }));
@@ -548,7 +555,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     if (all()) return [notice(t("policyChooseOrg")), note];
     if (policyMissing || !policy) return [notice(t("policyMissing"), "warn"), note];
     if (editing && defaultEditable()) {
-      policyDraft ??= startDraft(policy.effective ?? {});
+      policyDraft ??= startDraft(policy.default ?? {});
       return policyEditor(policyDraft);
     }
     const own = policy.own;
@@ -574,7 +581,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     return [
       policyNote ? h("p", { class: "notice ok", role: "status" }, policyNote) : null,
       own ? null : notice(t("policyNoOwn")),
-      platformView() ? h("p", { class: "notice info", role: "note" }, t(own ? "policyOwnBlocks" : "policyDefaultNote")) : null,
+      platformView() ? h("p", { class: "notice info", role: "note" }, t("policyDefaultNote")) : null,
       h("section", { class: "record-section", "aria-labelledby": "policy-title" }, head, list),
       note,
     ].filter((node): node is HTMLElement => !!node);

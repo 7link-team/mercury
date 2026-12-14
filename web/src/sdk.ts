@@ -302,7 +302,7 @@ export interface NotificationPolicy {
   quiet_start?: number; quiet_end?: number; time_zone?: string; marketing_daily?: Record<string, number>; sms_daily?: number; sends_per_minute?: number;
 }
 /** An organization's own policy, absent when it has none, and the effective one: its fields over the platform default's. */
-export interface NotificationPolicyView { own?: NotificationPolicy; effective: NotificationPolicy }
+export interface NotificationPolicyView { own?: NotificationPolicy; effective: NotificationPolicy; default?: NotificationPolicy }
 export interface NotificationAuditRecord {
   id: number; tenant: string; occurred_at: string; occurred_by?: string; source: string; entity: string; key: string; action: string;
   before?: unknown; after?: unknown; client_ip?: string; platform_assertion?: boolean;
@@ -919,8 +919,8 @@ export class SupportClient {
   }
 
   /** Replaces the platform default sending policy; organizations' own policies stay theirs. Operators only. */
-  updateNotificationPolicy(policy: NotificationPolicy) {
-    return this.request<{ completed: boolean }>("PUT", "/v1/console/notification-policy", policy);
+  updateNotificationPolicy(policy: NotificationPolicy, reason: string) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/console/notification-policy", { policy, reason });
   }
 
   /** Business notifications with their delivery counts. Administrators read their own organization; operators any, or `*`. */

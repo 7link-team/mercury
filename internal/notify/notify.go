@@ -259,6 +259,7 @@ type Origin struct {
 	By        guid.ID
 	Assertion []byte // digest of a platform assertion ID
 	ClientIP  netip.Addr
+	Reason    string // why an operator made a console change
 }
 
 func (o Origin) ip() any {

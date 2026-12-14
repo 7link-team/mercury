@@ -471,6 +471,7 @@ type TopicList struct {
 type PolicyView struct {
 	Own       *notify.Policy `json:"own,omitempty" doc:"The organization's own settings; absent fields inherit the default"`
 	Effective notify.Policy  `json:"effective"`
+	Default   *notify.Policy `json:"default,omitempty" doc:"The platform default, which fills every field an organization leaves empty"`
 }
 
 func registerNotifyScheduling(api huma.API, s *Service) {
@@ -515,7 +516,11 @@ func (s *Service) notifyPolicy(ctx context.Context, tenant guid.ID) (PolicyView,
 		return PolicyView{}, err
 	}
 	own, err := s.notifier.OwnPolicy(ctx, tenant)
-	return PolicyView{Own: own, Effective: effective}, err
+	if err != nil {
+		return PolicyView{}, err
+	}
+	shared, err := s.notifier.OwnPolicy(ctx, 0)
+	return PolicyView{Own: own, Effective: effective, Default: shared}, err
 }
 
 // existingOrg reads the organization an assertion names, without creating it.

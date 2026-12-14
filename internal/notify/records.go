@@ -445,6 +445,7 @@ type AuditRecord struct {
 	After      json.RawMessage `json:"after,omitempty"`
 	ClientIP   string          `json:"client_ip,omitempty"`
 	Platform   bool            `json:"platform_assertion,omitempty" doc:"The change came with a platform assertion"`
+	Reason     string          `json:"reason,omitempty" doc:"Why an operator made a console change"`
 }
 
 // Audit lists recorded changes, newest first. Organization-wide changes
@@ -464,7 +465,7 @@ func (s *Service) Audit(ctx context.Context, scope Scope, f Filter) (Page[AuditR
 	}
 	limit := f.limit()
 	rows, err := s.db.QueryContext(ctx, `SELECT e.id, COALESCE(t.slug, ''), e.occurred_at, e.occurred_by, e.source, e.entity,
-		e.entity_key, e.action, e.before_value, e.after_value, e.client_ip, e.assertion_hash IS NOT NULL
+		e.entity_key, e.action, e.before_value, e.after_value, e.client_ip, e.assertion_hash IS NOT NULL, COALESCE(e.reason, '')
 		FROM notify_audit_events e LEFT JOIN tenants t ON t.id = e.tenant_id WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY e.occurred_at DESC, e.id DESC LIMIT `+strconv.Itoa(limit+1), args...)
 	if err != nil {
@@ -476,7 +477,7 @@ func (s *Service) Audit(ctx context.Context, scope Scope, f Filter) (Page[AuditR
 		var r AuditRecord
 		var before, after, ip []byte
 		if err := rows.Scan(&r.ID, &r.Tenant, &r.OccurredAt, &r.OccurredBy, &r.Source, &r.Entity, &r.Key, &r.Action,
-			&before, &after, &ip, &r.Platform); err != nil {
+			&before, &after, &ip, &r.Platform, &r.Reason); err != nil {
 			return Page[AuditRecord]{}, err
 		}
 		if len(page.Items) == limit {

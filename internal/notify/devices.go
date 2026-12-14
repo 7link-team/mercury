@@ -276,8 +276,12 @@ func writeAudit(ctx context.Context, q execer, tenant guid.ID, origin Origin, en
 	if source == "" {
 		source = "worker"
 	}
+	var reason any
+	if origin.Reason != "" {
+		reason = origin.Reason
+	}
 	_, err = q.ExecContext(ctx, `INSERT INTO notify_audit_events (tenant_id, occurred_by, source, entity, entity_key, action,
-		before_value, after_value, assertion_hash, client_ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		tenant, origin.By, source, entity, key, action, beforeJSON, afterJSON, origin.assertion(), origin.ip())
+		before_value, after_value, assertion_hash, client_ip, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tenant, origin.By, source, entity, key, action, beforeJSON, afterJSON, origin.assertion(), origin.ip(), reason)
 	return err
 }

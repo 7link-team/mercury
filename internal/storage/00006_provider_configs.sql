@@ -37,6 +37,10 @@ CREATE TABLE `provider_config_changes` (
   KEY `provider_config_changes_time` (`tenant_id`,`changed_at`,`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- The reason an operator gave for a console change to notification settings.
+ALTER TABLE `notify_audit_events` ADD COLUMN `reason` varchar(200) DEFAULT NULL;
+
 -- +goose Down
+ALTER TABLE `notify_audit_events` DROP COLUMN `reason`;
 DROP TABLE IF EXISTS `provider_config_changes`;
 DROP TABLE IF EXISTS `provider_configs`;

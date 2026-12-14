@@ -307,6 +307,10 @@
             "description": "The change came with a platform assertion",
             "type": "boolean"
           },
+          "reason": {
+            "description": "Why an operator made a console change",
+            "type": "string"
+          },
           "source": {
             "enum": [
               "platform",
@@ -3724,6 +3728,10 @@
       "PolicyView": {
         "additionalProperties": false,
         "properties": {
+          "default": {
+            "$ref": "#/components/schemas/Policy",
+            "description": "The platform default, which fills every field an organization leaves empty"
+          },
           "effective": {
             "$ref": "#/components/schemas/Policy"
           },
@@ -3884,6 +3892,26 @@
         },
         "required": [
           "token"
+        ],
+        "type": "object"
+      },
+      "PutNotificationPolicyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/Policy",
+            "description": "The platform default; absent fields mean no limit"
+          },
+          "reason": {
+            "description": "Why, kept in the notification audit",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "reason"
         ],
         "type": "object"
       },
@@ -8304,7 +8332,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Policy"
+                "$ref": "#/components/schemas/PutNotificationPolicyRequest"
               }
             }
           },

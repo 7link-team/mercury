@@ -227,7 +227,7 @@ func TestIntegrationsMySQL(t *testing.T) {
 	// Only operators see or change integrations.
 	check("GET", "/v1/console/integrations", owner.Token, "", 403, nil)
 	check("PUT", "/v1/console/integrations/sms/x", owner.Token, `{"document":{},"revision":"0","reason":"No"}`, 403, nil)
-	check("PUT", "/v1/console/notification-policy", owner.Token, `{"time_zone":"UTC"}`, 403, nil)
+	check("PUT", "/v1/console/notification-policy", owner.Token, `{"policy":{"time_zone":"UTC"},"reason":"Not mine"}`, 403, nil)
 
 	// The environment's items show with their secrets hidden.
 	all := list()
@@ -492,18 +492,20 @@ func TestIntegrationsMySQL(t *testing.T) {
 	console(stores[0])
 
 	// The operator edits the platform default policy, audited as a console change.
-	check("PUT", "/v1/console/notification-policy", operator.Token, `{"time_zone":"Bad/Zone"}`, 400, nil)
-	check("PUT", "/v1/console/notification-policy", operator.Token, `{"time_zone":"Asia/Kuala_Lumpur","sends_per_minute":100000}`, 200, nil)
+	check("PUT", "/v1/console/notification-policy", operator.Token, `{"policy":{"time_zone":"Bad/Zone"},"reason":"Bad zone"}`, 400, nil)
+	check("PUT", "/v1/console/notification-policy", operator.Token, `{"policy":{"time_zone":"UTC"}}`, 422, nil)
+	check("PUT", "/v1/console/notification-policy", operator.Token,
+		`{"policy":{"time_zone":"Asia/Kuala_Lumpur","sends_per_minute":100000},"reason":"Malaysia default"}`, 200, nil)
 	var view support.PolicyView
 	check("GET", "/v1/console/notification-policy?tenant="+url.QueryEscape(tenant), operator.Token, "", 200, &view)
-	if view.Own != nil || view.Effective.TimeZone != "Asia/Kuala_Lumpur" {
+	if view.Own != nil || view.Effective.TimeZone != "Asia/Kuala_Lumpur" || view.Default == nil || view.Default.TimeZone != "Asia/Kuala_Lumpur" {
 		t.Fatalf("default policy %+v", view)
 	}
 	var audit notify.Page[notify.AuditRecord]
 	check("GET", "/v1/console/notification-audit?tenant=*&entity=policy&source=console", operator.Token, "", 200, &audit)
 	if len(audit.Items) == 0 || audit.Items[0].Tenant != "" || audit.Items[0].OccurredBy != operator.ActorID ||
-		!strings.Contains(string(audit.Items[0].After), "Asia/Kuala_Lumpur") {
+		!strings.Contains(string(audit.Items[0].After), "Asia/Kuala_Lumpur") || audit.Items[0].Reason != "Malaysia default" {
 		t.Fatalf("policy audit %+v", audit.Items)
 	}
-	check("PUT", "/v1/console/notification-policy", operator.Token, `{}`, 200, nil)
+	check("PUT", "/v1/console/notification-policy", operator.Token, `{"policy":{},"reason":"Restore"}`, 200, nil)
 }
