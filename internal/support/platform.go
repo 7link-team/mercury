@@ -61,6 +61,13 @@ type platformClaims struct {
 	Queues     *[]string         `json:"queues"`
 	Target     string            `json:"target"`
 	Disabled   *bool             `json:"disabled"`
+	// Notification acts; see docs/notifications.md.
+	Notification json.RawMessage `json:"notification"`
+	Query        json.RawMessage `json:"query"`
+	Category     json.RawMessage `json:"category"`
+	Preference   json.RawMessage `json:"preference"`
+	// digest identifies the assertion in the notification audit trail.
+	digest [32]byte
 }
 
 type platformInput struct {
@@ -131,6 +138,7 @@ func (s *Service) accept(ctx context.Context, token string, acts ...string) (cla
 	}
 	// Used IDs are kept until the assertion would be refused anyway: exp plus the tolerated skew.
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM platform_assertions WHERE expires_at < CURRENT_TIMESTAMP(6) LIMIT 100`)
+	claims.digest = assertionDigest(assertion.ID)
 	slog.Info("platform assertion", "act", claims.Act, "tenant", claims.Tenant.ID, "subject", claims.Subject, "jti", assertion.ID)
 	settle = func(failed *error) {
 		if *failed == nil {

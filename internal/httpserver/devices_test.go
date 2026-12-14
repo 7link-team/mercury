@@ -11,14 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/storage"
 	"sevenlink.im/internal/support"
 )
 
-type testPushProvider func(string, support.PushNotification) support.PushResult
+type testPushProvider func(string, notify.Message) notify.Outcome
 
-func (p testPushProvider) Send(_ context.Context, token string, notice support.PushNotification) support.PushResult {
-	return p(token, notice)
+func (p testPushProvider) Send(_ context.Context, token string, notice notify.Message) notify.Result {
+	return notify.Result{Outcome: p(token, notice), Status: 200}
 }
 
 func TestPushDevicesMySQL(t *testing.T) {
@@ -59,9 +60,9 @@ func TestPushDevicesMySQL(t *testing.T) {
 	request("PUT", path, "", body, 401)
 	request("PUT", path, a.Token, body, 200)
 	request("PUT", path, a.Token, body, 200)
-	request("PUT", path, b.Token, body, 409)
+	// Devices belong to a person once per organization: another organization may hold the same token.
+	request("PUT", path, b.Token, body, 200)
 	request("DELETE", path, b.Token, "", 200)
-	request("PUT", path, b.Token, body, 409)
 	request("PUT", "/v1/devices/test-device/apns", a.Token, `{"token":"non-hexadecimal"}`, 400)
 	guest, err := service.OpenGuest(ctx, slug)
 	if err != nil {
@@ -79,7 +80,7 @@ func TestPushDevicesMySQL(t *testing.T) {
 	request("POST", roomPath+"/claim", a.Token, "", 200)
 	type delivery struct {
 		token  string
-		notice support.PushNotification
+		notice notify.Message
 	}
 	notifications := make(chan delivery, 4)
 	var attempts atomic.Int32
@@ -89,20 +90,20 @@ func TestPushDevicesMySQL(t *testing.T) {
 	const invalidPath = "/v1/devices/invalid-device/fcm"
 	const rotatedPath = "/v1/devices/rotated-device/fcm"
 	rotationStatus := make(chan int, 1)
-	provider := testPushProvider(func(token string, notice support.PushNotification) support.PushResult {
+	provider := testPushProvider(func(token string, notice notify.Message) notify.Outcome {
 		notifications <- delivery{token, notice}
 		switch token {
 		case invalidToken:
-			return support.PushInvalidToken
+			return notify.InvalidToken
 		case previousToken:
 			response := chatRequest(api, "PUT", rotatedPath, a.Token, `{"token":"`+rotatedToken+`"}`)
 			rotationStatus <- response.Code
-			return support.PushInvalidToken
+			return notify.InvalidToken
 		}
 		if attempts.Add(1) == 1 {
-			return support.PushRetry
+			return notify.Retry
 		}
-		return support.PushAccepted
+		return notify.Accepted
 	})
 	service.ConfigurePush(nil, provider)
 	for range 2 {
@@ -158,7 +159,7 @@ func TestPushDevicesMySQL(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var pending int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM push_outbox WHERE conversation_id = ? AND message_seq = 2", room.ID).Scan(&pending); err != nil {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notify_deliveries WHERE conversation_id = ? AND message_seq = 2 AND state = 'queued'", room.ID).Scan(&pending); err != nil {
 			t.Fatal(err)
 		}
 		if pending == 0 {
@@ -174,7 +175,7 @@ func TestPushDevicesMySQL(t *testing.T) {
 		want  int
 	}{{invalidToken, 0}, {previousToken, 0}, {rotatedToken, 1}} {
 		var count int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM push_devices WHERE device_token = ?", check.token).Scan(&count); err != nil || count != check.want {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notify_devices WHERE device_token = ?", check.token).Scan(&count); err != nil || count != check.want {
 			t.Fatalf("device count %d, want %d: %v", count, check.want, err)
 		}
 	}
@@ -184,7 +185,7 @@ func TestPushDevicesMySQL(t *testing.T) {
 	request("DELETE", path, b.Token, "", 200)
 
 	var remaining int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM push_devices WHERE device_token = ?", token).Scan(&remaining); err != nil || remaining != 0 {
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notify_devices WHERE device_token = ?", token).Scan(&remaining); err != nil || remaining != 0 {
 		t.Fatalf("removed token remains stored: %d, %v", remaining, err)
 	}
 }

@@ -985,9 +985,8 @@ func (s *Service) closeAbandoned(ctx context.Context, logger *slog.Logger) error
 		if err != nil || online {
 			return nil
 		}
-		var devices bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM push_devices AS d JOIN chat_sessions AS cs ON cs.token_hash = d.session_hash
-			WHERE cs.tenant_id = ? AND cs.actor_id = ? AND cs.expires_at > CURRENT_TIMESTAMP)`, row.tenant, row.requester).Scan(&devices); err != nil {
+		devices, err := s.notifier.HasDevice(ctx, row.tenant, row.requester)
+		if err != nil {
 			return err
 		}
 		if devices {

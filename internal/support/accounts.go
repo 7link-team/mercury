@@ -15,6 +15,7 @@ import (
 
 	mysql "github.com/go-sql-driver/mysql"
 
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/pkg/guid"
 )
 
@@ -357,6 +358,9 @@ func (s *Service) deactivateAgent(ctx context.Context, tx *sql.Tx, caller actor,
 	if _, err := tx.ExecContext(ctx, `DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?`, caller.tenantID, id); err != nil {
 		return err
 	}
+	if err := s.notifier.RemoveActor(ctx, tx, caller.tenantID, id, notify.Origin{Source: "console", By: caller.id}); err != nil {
+		return err
+	}
 	if err := s.disconnect(ctx, tx, caller.tenantID, id, nil); err != nil {
 		return err
 	}
@@ -404,6 +408,9 @@ func (s *Service) logout(ctx context.Context, caller actor) error {
 	ended := [][]byte{caller.tokenHash[:]}
 	for next := 0; next < len(ended); next++ {
 		hash := ended[next]
+		if err := s.notifier.RemoveSession(ctx, tx, hash, s.userOrigin(ctx, caller, "user")); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE token_hash = ?", hash); err != nil {
 			return err
 		}

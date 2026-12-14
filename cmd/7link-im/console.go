@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"sevenlink.im/internal/geoip"
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/realtime"
 	runtimesettings "sevenlink.im/internal/settings"
 	"sevenlink.im/internal/support"
@@ -48,6 +49,7 @@ type baseline struct {
 	tenantLabels bool
 	queue        support.QueueDefaults
 	archive      support.ArchivePolicy
+	notify       notify.Retention
 }
 
 // runtimeTargets are the components that take runtime settings.
@@ -79,6 +81,11 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 		HotDays:         values.Int("archive.hot_days", base.archive.HotDays),
 		RetentionMonths: values.Int("archive.retention_months", base.archive.RetentionMonths),
 		ClientIPDays:    values.Int("archive.client_ip_days", base.archive.ClientIPDays),
+	})
+	t.chat.ConfigureNotifyRetention(notify.Retention{
+		RecordDays:   values.Int("notify.record_days", base.notify.RecordDays),
+		IMRecordDays: values.Int("notify.im_record_days", base.notify.IMRecordDays),
+		AuditDays:    values.Int("notify.audit_days", base.notify.AuditDays),
 	})
 	if t.tenantLabels != nil {
 		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
@@ -207,4 +214,24 @@ func archivePolicyEnv() (support.ArchivePolicy, error) {
 		}
 	}
 	return policy, nil
+}
+
+// notifyRetentionEnv reads IM_NOTIFY_RECORD_DAYS, IM_NOTIFY_IM_RECORD_DAYS and
+// IM_NOTIFY_AUDIT_DAYS with the same limits as the console.
+func notifyRetentionEnv() (notify.Retention, error) {
+	retention := notify.DefaultRetention
+	for name, into := range map[string]*int{"notify.record_days": &retention.RecordDays,
+		"notify.im_record_days": &retention.IMRecordDays, "notify.audit_days": &retention.AuditDays} {
+		definition, _ := runtimesettings.Lookup(name)
+		raw := os.Getenv(definition.Env)
+		if raw == "" {
+			continue
+		}
+		value, err := definition.ParseEnv(raw)
+		if err != nil {
+			return retention, fmt.Errorf("%s: %w", definition.Env, err)
+		}
+		*into = int(value.(int64))
+	}
+	return retention, nil
 }

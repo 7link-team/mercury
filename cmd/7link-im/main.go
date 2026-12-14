@@ -421,8 +421,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			return err
 		}
 		chat.ConfigureArchivePolicy(archivePolicy)
+		notifyRetention, err := notifyRetentionEnv()
+		if err != nil {
+			return err
+		}
+		chat.ConfigureNotifyRetention(notifyRetention)
 		envBaseline := baseline{limits: envLimits, visitorIP: visitorIP, geo: geoConfig, geoInterval: geoInterval, tenantLabels: labels,
-			queue: queueDefaults, archive: archivePolicy}
+			queue: queueDefaults, archive: archivePolicy, notify: notifyRetention}
 		watchCtx, stopWatch := context.WithCancel(ctx)
 		watchDone := make(chan struct{})
 		settingsLoaded := make(chan struct{})

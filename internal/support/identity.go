@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/pkg/guid"
 )
@@ -33,7 +34,8 @@ var (
 type Service struct {
 	guestQuotas     *GuestQuotas
 	operatorClaimed atomic.Bool
-	push            map[string]PushProvider
+	notifier        *notify.Service
+	notifyRetention atomic.Pointer[notify.Retention]
 	mailboxes       map[string]Mailbox
 	db              *sql.DB
 	realtimeEnabled bool
@@ -53,10 +55,15 @@ type Service struct {
 
 func (s *Service) ConfigureClientAddresses(addresses ClientAddresses) { s.clientAddresses = addresses }
 
-func New(db *sql.DB) *Service { return &Service{db: db} }
+func New(db *sql.DB) *Service {
+	s := &Service{db: db, notifier: notify.New(db)}
+	s.notifier.SetIMCheck(s.stillWanted)
+	return s
+}
 
 func (s *Service) SetIDSource(source interface{ Next() (int64, error) }) {
 	s.ids = source
+	s.notifier.SetIDSource(source)
 }
 
 func (s *Service) nextBusinessID() (guid.ID, error) {
@@ -68,7 +75,9 @@ func (s *Service) nextBusinessID() (guid.ID, error) {
 }
 
 func NewWithRealtime(db *sql.DB) *Service {
-	return &Service{db: db, realtimeEnabled: true}
+	s := New(db)
+	s.realtimeEnabled = true
+	return s
 }
 
 // ConfigureRTC is called during service startup before serving requests.

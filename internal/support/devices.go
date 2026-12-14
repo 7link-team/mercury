@@ -1,15 +1,11 @@
 package support
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"errors"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"sevenlink.im/internal/notify"
 )
 
 type PushDevicePath struct {
@@ -17,62 +13,37 @@ type PushDevicePath struct {
 	Platform       string `path:"platform" enum:"apns,pushkit,fcm"`
 }
 
+// PushDeviceRegistration is a device token with what the notification module
+// needs to address its owner.
+type PushDeviceRegistration struct {
+	Token    string `json:"token" minLength:"1" maxLength:"4096"`
+	App      string `json:"app_id,omitempty" maxLength:"64" doc:"App ID from the push configuration; default when absent"`
+	Locale   string `json:"locale,omitempty" maxLength:"35" doc:"BCP 47 locale for notification text, such as ms-MY"`
+	TimeZone string `json:"time_zone,omitempty" maxLength:"64" doc:"IANA time zone, such as Asia/Kuala_Lumpur"`
+}
+
 func registerDevices(api huma.API, s *Service) {
 	const path = "/v1/devices/{installation_id}/{platform}"
 	secured(api, "PUT", path, "registerPushDevice", func(ctx context.Context, caller actor, in *struct {
 		PushDevicePath
-		Body struct {
-			Token string `json:"token" minLength:"1" maxLength:"4096"`
-		}
+		Body PushDeviceRegistration
 	}) (completedAction, error) {
-		err := s.registerDevice(ctx, caller, in.PushDevicePath, in.Body.Token)
+		err := s.registerDevice(ctx, caller, in.PushDevicePath, in.Body)
 		return completedAction{Completed: err == nil}, err
 	})
 	secured(api, "DELETE", path, "unregisterPushDevice", func(ctx context.Context, caller actor, in *PushDevicePath) (completedAction, error) {
-		if !keyPattern.MatchString(in.InstallationID) {
-			return completedAction{}, ErrInvalid
-		}
-		_, err := s.db.ExecContext(ctx, `DELETE FROM push_devices WHERE session_hash = ? AND installation_id = ?
-			AND platform = ?`, caller.tokenHash[:], in.InstallationID, in.Platform)
+		err := s.notifier.Unregister(ctx, caller.tenantID, caller.id, in.InstallationID, in.Platform, s.userOrigin(ctx, caller, "user"))
 		return completedAction{Completed: err == nil}, err
 	})
 }
 
-func normalizeDeviceToken(platform, token string) (string, error) {
-	if token == "" || len(token) > 4096 {
-		return "", ErrInvalid
-	}
-	switch platform {
-	case "apns", "pushkit":
-		if _, err := hex.DecodeString(token); err != nil {
-			return "", ErrInvalid
-		}
-		return strings.ToLower(token), nil
-	case "fcm":
-		if strings.ContainsFunc(token, func(r rune) bool { return r < 33 || r > 126 }) {
-			return "", ErrInvalid
-		}
-		return token, nil
-	default:
-		return "", ErrInvalid
-	}
-}
-
-func (s *Service) registerDevice(ctx context.Context, caller actor, device PushDevicePath, token string) error {
-	if !keyPattern.MatchString(device.InstallationID) {
-		return ErrInvalid
-	}
-	token, err := normalizeDeviceToken(device.Platform, token)
-	if err != nil {
-		return err
-	}
-	digest := sha256.Sum256([]byte(token))
+func (s *Service) registerDevice(ctx context.Context, caller actor, device PushDevicePath, body PushDeviceRegistration) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-
+	// Lock the session, so a sign-out cannot slip between the check and the write.
 	var active int
 	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM chat_sessions WHERE token_hash = ?
 		AND expires_at > UTC_TIMESTAMP() FOR UPDATE`, caller.tokenHash[:]).Scan(&active); err != nil {
@@ -81,31 +52,9 @@ func (s *Service) registerDevice(ctx context.Context, caller actor, device PushD
 		}
 		return err
 	}
-	// A token from an expired session may be issued again by the OS.
-	if _, err := tx.ExecContext(ctx, `DELETE d FROM push_devices d JOIN chat_sessions s ON s.token_hash = d.session_hash
-		WHERE d.platform = ? AND d.device_token_hash = ? AND s.expires_at <= UTC_TIMESTAMP()`,
-		device.Platform, digest[:]); err != nil {
-		return err
-	}
-	var existing []byte
-	err = tx.QueryRowContext(ctx, `SELECT device_token_hash FROM push_devices WHERE session_hash = ?
-		AND installation_id = ? AND platform = ?`, caller.tokenHash[:], device.InstallationID, device.Platform).Scan(&existing)
-	if err == nil {
-		if bytes.Equal(existing, digest[:]) {
-			return tx.Commit()
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE push_devices SET device_token = ?, device_token_hash = ?
-			WHERE session_hash = ? AND installation_id = ? AND platform = ?`,
-			token, digest[:], caller.tokenHash[:], device.InstallationID, device.Platform); err != nil {
-			return dbConflict(err)
-		}
-		return tx.Commit()
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO push_devices (session_hash, installation_id, platform, device_token, device_token_hash)
-		VALUES (?, ?, ?, ?, ?)`, caller.tokenHash[:], device.InstallationID, device.Platform, token, digest[:]); err != nil {
+	if err := s.notifier.Register(ctx, tx, notify.Device{Tenant: caller.tenantID, Actor: caller.id, Session: caller.tokenHash[:],
+		App: body.App, Installation: device.InstallationID, Platform: device.Platform, Token: body.Token,
+		Locale: body.Locale, TimeZone: body.TimeZone}, s.userOrigin(ctx, caller, "user")); err != nil {
 		return dbConflict(err)
 	}
 	return tx.Commit()

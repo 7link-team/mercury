@@ -354,7 +354,9 @@ func archiveBlocked(ctx context.Context, q queryer, tenant, id guid.ID) (bool, e
 	var blocked bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM push_outbox WHERE tenant_id = ? AND conversation_id = ?
 			AND message_seq IS NOT NULL AND expires_at > UTC_TIMESTAMP(6))
-		OR EXISTS (SELECT 1 FROM calls WHERE tenant_id = ? AND active_conversation = ?)`, tenant, id, tenant, id).Scan(&blocked)
+		OR EXISTS (SELECT 1 FROM notify_deliveries WHERE tenant_id = ? AND conversation_id = ? AND message_seq IS NOT NULL
+			AND state = 'queued' AND expires_at > UTC_TIMESTAMP(6))
+		OR EXISTS (SELECT 1 FROM calls WHERE tenant_id = ? AND active_conversation = ?)`, tenant, id, tenant, id, tenant, id).Scan(&blocked)
 	return blocked, err
 }
 

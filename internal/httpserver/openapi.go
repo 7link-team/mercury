@@ -22,7 +22,8 @@ var Tags = []Tag{
 	{"Integration", "Called by your backend, never by browsers or apps. " +
 		"Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. " +
 		"Also opens anonymous guest sessions, accepts inbound email from a mail gateway, keeps shared quick replies in step with the platform, " +
-		"and publishes the keys IM signs product catalog requests with.",
+		"publishes the keys IM signs product catalog requests with, " +
+		"and sends notifications to people's devices with their categories, preferences and delivery status (docs/notifications.md).",
 		[]string{"/v1/platform", "/v1/tenants/{slug}/guest-sessions", "/v1/mail/inbound", "/v1/quick-replies/external"}},
 	{"Sessions", "The current session, sign-out, one-time hand-off codes, and the session an agent opens to contact its parent organization.",
 		[]string{"/v1/session", "/v1/platform-support"}},
@@ -49,6 +50,9 @@ var Tags = []Tag{
 		[]string{"/v1/console"}},
 	{"Realtime and devices", "Client capabilities, connected users, and push notification devices. Realtime messages use the Centrifuge WebSocket at /connection/websocket.",
 		[]string{"/v1/capabilities", "/v1/realtime", "/v1/devices"}},
+	{"Notifications", "A person's notification settings: which categories of an app may reach them. " +
+		"Devices register under Realtime and devices; delivery records and the audit trail are in the operations console.",
+		[]string{"/v1/notification-preferences"}},
 	{"Health", "Liveness and readiness probes for load balancers and orchestrators.", []string{"/livez", "/readyz"}},
 }
 
@@ -184,6 +188,48 @@ const catalogCurl = `# The keys a platform verifies IM's catalog requests with. 
 curl https://support.example.com/v1/platform/jwks.json
 # {"keys":[{"kty":"OKP","crv":"Ed25519","kid":"…","use":"sig","alg":"EdDSA","x":"…"}]}`
 
+const notifyJava = `// Notify the buyer when an order ships. Retrying with the same client_ref sends nothing twice.
+public void orderShipped(Map<String, Object> tenant, String buyerId, String orderId) throws JOSEException {
+    Map<String, Object> notification = Map.of(
+            "client_ref", "order-" + orderId + "-shipped",
+            "category", "order.shipped",
+            "targets", List.of(Map.of("sub", buyerId)),
+            "content", Map.of(
+                    "title", Map.of("zh-CN", "订单已发货", "en-US", "Order shipped", "ms-MY", "Pesanan dihantar"),
+                    "body", Map.of("en-US", "Order " + orderId + " is on its way", "ms-MY", "Pesanan " + orderId + " dalam perjalanan"),
+                    "link", "app://orders/" + orderId));
+    String token = assertion(Map.of("act", "notify", "tenant", tenant, "notification", notification));
+    restClient.post().uri("/v1/platform/notifications")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(Map.of("assertion", token))
+            .retrieve()
+            .toBodilessEntity();
+}`
+
+const notifyCurl = `# Claims: {"act":"notify","tenant":{"id":"1789"},"notification":{"client_ref":"order-1029-shipped",
+#   "category":"order.shipped","targets":[{"sub":"account-77"}],"content":{"title":{"en-US":"Order shipped"},
+#   "body":{"en-US":"Order 1029 is on its way"},"link":"app://orders/1029"}}}
+curl -X POST https://support.example.com/v1/platform/notifications \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyQueryCurl = `# Claims: {"act":"notify.read","tenant":{"id":"1789"},"query":{"client_ref":"order-1029-shipped"}}
+curl -X POST https://support.example.com/v1/platform/notification-queries \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyCategoryCurl = `# Claims: {"act":"notify.category","tenant":{"id":"1789"},"category":{"key":"order.shipped",
+#   "kind":"transactional","names":{"zh-CN":"物流通知","en-US":"Shipping updates","ms-MY":"Kemas kini penghantaran"}}}
+curl -X POST https://support.example.com/v1/platform/notification-categories \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyPreferenceCurl = `# Claims: {"act":"notify.preference","tenant":{"id":"1789"},"preference":{"target":{"sub":"account-77"},
+#   "category":"promo.flash","enabled":false}}
+curl -X POST https://support.example.com/v1/platform/notification-preferences \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
 const guestCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/guest-sessions`
 
 type integration struct {
@@ -216,6 +262,41 @@ var integrations = map[string]integration{
 		description: "`act` `tenant` with `disabled` true or false. Disabling ends the sessions of the organization and of every organization under it, " +
 			"and refuses new ones until it is restored. Data is kept.",
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": tenantStateJava}, {"lang": "Shell", "label": "curl", "source": tenantStateCurl}},
+	},
+	"sendPlatformNotification": {
+		summary: "Send a notification to people's devices",
+		description: "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, targets, content}`. " +
+			"`client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. " +
+			"`app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. " +
+			"`targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. " +
+			"`content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; " +
+			"optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. " +
+			"The response counts queued deliveries (one per device) and skipped people (no device, or the category switched off), " +
+			"and lists `unknown` targets IM has never seen. Without any push provider configured the call answers 503.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "curl", "source": notifyCurl}},
+	},
+	"queryPlatformNotification": {
+		summary: "Delivery status of a notification",
+		description: "`act` `notify.read` with `query` `{id}` or `{client_ref}`. Returns counts per state and, for each target, " +
+			"whether IM knows the person and each delivery with its state and reason " +
+			"(`accepted`, `rejected`, `invalid_endpoint`, `expired`, `skipped` with `no_endpoint` or `opted_out`, `canceled`). " +
+			"Records are kept for `notify.record_days` (default 30).",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyQueryCurl}},
+	},
+	"putPlatformNotificationCategory": {
+		summary: "Register, change or disable a notification category",
+		description: "`act` `notify.category` with `category` `{key, kind, names, descriptions, default_enabled, locked, position, app, disabled, shared}`. " +
+			"`key` matches `^[a-z][a-z0-9._-]{0,63}$` and may not start with `im.`; `kind` is `transactional` or `marketing`; " +
+			"`names` and `descriptions` are text per locale and are shown in the app's notification settings. " +
+			"`default_enabled` (default true) applies until the person chooses; `locked` categories cannot be switched off. " +
+			"`app` limits the category to one app (default every app). `shared` makes it available to every organization and is accepted from the operator organization only.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyCategoryCurl}},
+	},
+	"putPlatformNotificationPreference": {
+		summary: "Change a person's notification preference",
+		description: "`act` `notify.preference` with `preference` `{target, app, category, channel, enabled}`, for a settings page in the platform's own app. " +
+			"`category` `*` switches every marketing category. Locked categories answer 409; unknown people 404.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyPreferenceCurl}},
 	},
 	"getPlatformJWKS": {
 		summary: "Public keys of IM's catalog requests",

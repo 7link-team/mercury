@@ -119,7 +119,13 @@ func Catalog() []Definition {
 		Definition{Name: "archive.retention_months", Group: "archive", Type: Integer, Env: "IM_ARCHIVE_RETENTION_MONTHS",
 			Default: int64(24), Limits: Limits{Min: bound(0), Max: bound(600)}, Applies: "next_check"},
 		Definition{Name: "archive.client_ip_days", Group: "archive", Type: Integer, Env: "IM_ARCHIVE_CLIENT_IP_DAYS",
-			Default: int64(90), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"})
+			Default: int64(90), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.record_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_RECORD_DAYS",
+			Default: int64(30), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.im_record_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_IM_RECORD_DAYS",
+			Default: int64(7), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.audit_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_AUDIT_DAYS",
+			Default: int64(180), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"})
 	return append(definitions, Definition{Name: "metrics.tenant_labels", Group: "metrics", Type: Boolean,
 		Env: "IM_METRICS_TENANT_LABELS", Default: false, Applies: "next_scrape", parseEnv: onOff})
 }

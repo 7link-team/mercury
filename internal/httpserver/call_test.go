@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/platform"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/storage"
@@ -68,10 +69,10 @@ func TestCallMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deliveries := make(chan support.PushNotification, 8)
-	provider := testPushProvider(func(_ string, event support.PushNotification) support.PushResult {
+	deliveries := make(chan notify.Message, 8)
+	provider := testPushProvider(func(_ string, event notify.Message) notify.Outcome {
 		deliveries <- event
-		return support.PushAccepted
+		return notify.Accepted
 	})
 	initAPI := func(ref rtc.Ref) http.Handler {
 		var ready atomic.Bool
@@ -224,7 +225,7 @@ func TestCallMySQL(t *testing.T) {
 	defer timeout.Stop()
 	for {
 		var remaining int
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM push_outbox WHERE conversation_id = ?", room.ID).Scan(&remaining); err != nil {
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM notify_deliveries WHERE conversation_id = ? AND state = 'queued'", room.ID).Scan(&remaining); err != nil {
 			t.Fatal(err)
 		}
 		if remaining == 0 {

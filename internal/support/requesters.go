@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/pkg/guid"
 )
 
@@ -149,6 +150,9 @@ func (s *Service) revokeRequester(ctx context.Context, slug string, identity req
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM chat_sessions WHERE tenant_id = ? AND actor_id = ?", tenantID, actorID); err != nil {
+		return err
+	}
+	if err := s.notifier.RemoveActor(ctx, tx, tenantID, actorID, notify.Origin{Source: "platform"}); err != nil {
 		return err
 	}
 	if err := s.disconnect(ctx, tx, tenantID, actorID, nil); err != nil {

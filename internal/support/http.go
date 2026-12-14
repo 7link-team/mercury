@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/danielgtaylor/huma/v2"
+	"sevenlink.im/internal/notify"
 	"sevenlink.im/internal/rtc"
 	"sevenlink.im/internal/settings"
 )
@@ -25,6 +26,7 @@ func Register(api huma.API, s *Service) {
 		"bearer": {Type: "http", Scheme: "bearer"},
 	}
 	s.registerPlatform(api)
+	registerNotifications(api, s)
 	s.registerSetup(api)
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/v1/tenants/{slug}/guest-sessions",
 		OperationID: "openGuestSession", MaxBodyBytes: 1024, Errors: []int{400, 403, 404, 429, 503}}, func(ctx context.Context, in *struct {
@@ -290,7 +292,7 @@ func httpError(err error) huma.StatusError {
 	switch {
 	case errors.Is(err, ErrVariantRequired), errors.Is(err, ErrUnknownVariant):
 		return huma.Error400BadRequest(err.Error())
-	case errors.Is(err, ErrInvalid):
+	case errors.Is(err, ErrInvalid), errors.Is(err, notify.ErrInvalid):
 		return huma.Error400BadRequest(err.Error())
 	case errors.Is(err, settings.ErrInvalid), errors.Is(err, settings.ErrReason):
 		return huma.Error422UnprocessableEntity(err.Error())
@@ -302,17 +304,18 @@ func httpError(err error) huma.StatusError {
 		return huma.Error401Unauthorized(err.Error())
 	case errors.Is(err, ErrForbidden):
 		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, notify.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
 	case errors.Is(err, rtc.ErrUnavailable), errors.Is(err, ErrAttachmentsUnavailable), errors.Is(err, ErrEmailReplyUnavailable),
 		errors.Is(err, ErrRealtimeUnavailable), errors.Is(err, ErrSettingsUnavailable), errors.Is(err, ErrTrendsUnavailable),
-		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable), errors.Is(err, ErrCatalogUnavailable):
+		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable), errors.Is(err, ErrCatalogUnavailable),
+		errors.Is(err, notify.ErrUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
 	case errors.Is(err, ErrTooManyRequests):
 		return huma.NewError(http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())
-	case errors.Is(err, ErrConflict):
+	case errors.Is(err, ErrConflict), errors.Is(err, notify.ErrConflict):
 		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, ErrNotWaiting):
 		return huma.Error409Conflict(err.Error())

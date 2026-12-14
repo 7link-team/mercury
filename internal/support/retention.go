@@ -56,6 +56,9 @@ func (s *Service) RetentionRound(ctx context.Context, logger *slog.Logger) (int,
 	if err := s.purgeExpiredSessions(ctx); err != nil {
 		logger.Warn("deleting expired sessions failed", "error", err)
 	}
+	if _, err := s.notifier.Purge(ctx, s.notifyRetentionPolicy()); err != nil {
+		logger.Warn("deleting expired notification records failed", "error", err)
+	}
 	policy := s.archivePolicy()
 	if policy.ClientIPDays > 0 {
 		if err := s.clearClientIPs(ctx, policy.ClientIPDays); err != nil {

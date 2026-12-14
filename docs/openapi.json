@@ -200,6 +200,122 @@
         ],
         "type": "object"
       },
+      "AttemptRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "http_status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "accepted",
+              "retry",
+              "rejected",
+              "invalid_endpoint",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "replica": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "started_at",
+          "duration_ms",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "AuditRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "after": {},
+          "before": {},
+          "client_ip": {
+            "type": "string"
+          },
+          "entity": {
+            "enum": [
+              "device",
+              "category",
+              "preference",
+              "notification",
+              "contact",
+              "policy",
+              "topic"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "occurred_by": {
+            "description": "The person, or absent for the platform and the system",
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform_assertion": {
+            "description": "The change came with a platform assertion",
+            "type": "boolean"
+          },
+          "source": {
+            "enum": [
+              "platform",
+              "user",
+              "console",
+              "worker",
+              "migration"
+            ],
+            "type": "string"
+          },
+          "tenant": {
+            "description": "Empty for changes shared by every organization",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant",
+          "occurred_at",
+          "source",
+          "entity",
+          "key",
+          "action"
+        ],
+        "type": "object"
+      },
       "BotArticle": {
         "additionalProperties": false,
         "properties": {
@@ -899,6 +1015,63 @@
         },
         "type": "object"
       },
+      "Content": {
+        "additionalProperties": false,
+        "properties": {
+          "badge": {
+            "description": "App icon badge, 0 to 9999.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "body": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Text per locale; up to 1000 characters each.",
+            "type": "object"
+          },
+          "data": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Up to 20 extra values passed to the app.",
+            "type": "object"
+          },
+          "image": {
+            "description": "An https image URL.",
+            "type": "string"
+          },
+          "link": {
+            "description": "Where a tap leads, such as app://orders/1029 or an https URL.",
+            "type": "string"
+          },
+          "loc_args": {
+            "description": "Arguments for loc_key; up to 10 of 100 characters.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "loc_key": {
+            "description": "A string key the app localizes, instead of title and body.",
+            "type": "string"
+          },
+          "sound": {
+            "type": "string"
+          },
+          "title": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Title per locale, such as {\"zh-CN\": …, \"en-US\": …, \"ms-MY\": …}; up to 100 characters each.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "ContextItem": {
         "additionalProperties": false,
         "properties": {
@@ -1177,6 +1350,230 @@
         },
         "required": [
           "external_keys"
+        ],
+        "type": "object"
+      },
+      "DeliveryDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "app": {
+            "type": "string"
+          },
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "call_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endpoint_hint": {
+            "description": "Last four characters of the device token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/AttemptRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "installation_id": {
+            "type": "string"
+          },
+          "notification_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "im_message",
+              "im_call",
+              "business"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "accepted",
+              "delivered",
+              "rejected",
+              "invalid_endpoint",
+              "expired",
+              "skipped",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "tenant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "history",
+          "id",
+          "tenant",
+          "source",
+          "state",
+          "attempts",
+          "created_at",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "DeliveryRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "app": {
+            "type": "string"
+          },
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "call_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "conversation_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "endpoint_hint": {
+            "description": "Last four characters of the device token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "installation_id": {
+            "type": "string"
+          },
+          "notification_id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "im_message",
+              "im_call",
+              "business"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "accepted",
+              "delivered",
+              "rejected",
+              "invalid_endpoint",
+              "expired",
+              "skipped",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "tenant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant",
+          "source",
+          "state",
+          "attempts",
+          "created_at",
+          "expires_at"
         ],
         "type": "object"
       },
@@ -2100,6 +2497,219 @@
         ],
         "type": "object"
       },
+      "NotificationDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "canceled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "client_ref": {
+            "type": "string"
+          },
+          "content": {
+            "$ref": "#/components/schemas/Content"
+          },
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Deliveries per state",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "transactional",
+              "marketing"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "normal",
+              "high"
+            ],
+            "type": "string"
+          },
+          "target_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetResult"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tenant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "targets",
+          "id",
+          "tenant",
+          "client_ref",
+          "app",
+          "category",
+          "kind",
+          "priority",
+          "target_count",
+          "created_at",
+          "expires_at",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "NotificationRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "canceled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "client_ref": {
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Deliveries per state",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "transactional",
+              "marketing"
+            ],
+            "type": "string"
+          },
+          "priority": {
+            "enum": [
+              "normal",
+              "high"
+            ],
+            "type": "string"
+          },
+          "target_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tenant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant",
+          "client_ref",
+          "app",
+          "category",
+          "kind",
+          "priority",
+          "target_count",
+          "created_at",
+          "expires_at",
+          "counts"
+        ],
+        "type": "object"
+      },
+      "NotificationSent": {
+        "additionalProperties": false,
+        "properties": {
+          "client_ref": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "boolean"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "queued": {
+            "description": "Deliveries queued, one per device",
+            "format": "int64",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "People without a device, or who switched this category off",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "Targets IM has never seen; nothing was sent to them",
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "unknown",
+          "id",
+          "client_ref",
+          "duplicate",
+          "queued",
+          "skipped"
+        ],
+        "type": "object"
+      },
       "OnlineUser": {
         "additionalProperties": false,
         "properties": {
@@ -2355,6 +2965,69 @@
         ],
         "type": "object"
       },
+      "PageAuditRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageDeliveryRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageNotificationRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NotificationRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PlatformInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2452,6 +3125,91 @@
         ],
         "type": "object"
       },
+      "Preference": {
+        "additionalProperties": false,
+        "properties": {
+          "default_enabled": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "transactional",
+              "marketing"
+            ],
+            "type": "string"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "enabled",
+          "locked",
+          "default_enabled"
+        ],
+        "type": "object"
+      },
+      "PreferenceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "description": "push, or * (default) for every channel",
+            "enum": [
+              "*",
+              "push"
+            ],
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/Preference"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "marketing": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app",
+          "marketing",
+          "categories"
+        ],
+        "type": "object"
+      },
       "Presence": {
         "additionalProperties": false,
         "properties": {
@@ -2474,6 +3232,35 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "PushDeviceRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "description": "App ID from the push configuration; default when absent",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "locale": {
+            "description": "BCP 47 locale for notification text, such as ms-MY",
+            "maxLength": 35,
+            "type": "string"
+          },
+          "time_zone": {
+            "description": "IANA time zone, such as Asia/Kuala_Lumpur",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -3144,20 +3931,6 @@
         ],
         "type": "object"
       },
-      "RegisterPushDeviceRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "token": {
-            "maxLength": 4096,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "token"
-        ],
-        "type": "object"
-      },
       "Replies": {
         "additionalProperties": false,
         "properties": {
@@ -3683,6 +4456,71 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "Target": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org": {
+            "type": "string"
+          },
+          "staff": {
+            "type": "boolean"
+          },
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sub"
+        ],
+        "type": "object"
+      },
+      "TargetResult": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "known": {
+            "description": "False when the platform named someone IM has never seen",
+            "type": "boolean"
+          },
+          "org": {
+            "type": "string"
+          },
+          "staff": {
+            "type": "boolean"
+          },
+          "sub": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "known",
+          "deliveries",
+          "sub"
         ],
         "type": "object"
       },
@@ -5061,6 +5899,985 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LiveDashboard"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notification-audit": {
+      "get": {
+        "operationId": "listNotificationAudit",
+        "parameters": [
+          {
+            "description": "Organization slug; * for every organization (operator only)",
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "description": "Organization slug; * for every organization (operator only)",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "queued",
+                "accepted",
+                "delivered",
+                "rejected",
+                "invalid_endpoint",
+                "expired",
+                "skipped",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "channel",
+            "schema": {
+              "enum": [
+                "apns",
+                "pushkit",
+                "fcm",
+                "sms",
+                "email"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+              "maxLength": 16,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "entity",
+            "schema": {
+              "enum": [
+                "device",
+                "category",
+                "preference",
+                "notification",
+                "contact",
+                "policy",
+                "topic"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAuditRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notification-deliveries": {
+      "get": {
+        "operationId": "listNotificationDeliveries",
+        "parameters": [
+          {
+            "description": "Organization slug; * for every organization (operator only)",
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "description": "Organization slug; * for every organization (operator only)",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "queued",
+                "accepted",
+                "delivered",
+                "rejected",
+                "invalid_endpoint",
+                "expired",
+                "skipped",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "channel",
+            "schema": {
+              "enum": [
+                "apns",
+                "pushkit",
+                "fcm",
+                "sms",
+                "email"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+              "maxLength": 16,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "entity",
+            "schema": {
+              "enum": [
+                "device",
+                "category",
+                "preference",
+                "notification",
+                "contact",
+                "policy",
+                "topic"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDeliveryRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notification-deliveries/{id}": {
+      "get": {
+        "operationId": "getNotificationDelivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notifications": {
+      "get": {
+        "operationId": "listNotificationRecords",
+        "parameters": [
+          {
+            "description": "Organization slug; * for every organization (operator only)",
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "description": "Organization slug; * for every organization (operator only)",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "category",
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "state",
+            "schema": {
+              "enum": [
+                "queued",
+                "accepted",
+                "delivered",
+                "rejected",
+                "invalid_endpoint",
+                "expired",
+                "skipped",
+                "canceled"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "channel",
+            "schema": {
+              "enum": [
+                "apns",
+                "pushkit",
+                "fcm",
+                "sms",
+                "email"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+            "explode": false,
+            "in": "query",
+            "name": "source",
+            "schema": {
+              "description": "Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration",
+              "maxLength": 16,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "entity",
+            "schema": {
+              "enum": [
+                "device",
+                "category",
+                "preference",
+                "notification",
+                "contact",
+                "policy",
+                "topic"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageNotificationRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notifications/{id}": {
+      "get": {
+        "operationId": "getNotificationRecord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDetail"
                 }
               }
             },
@@ -9982,7 +11799,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RegisterPushDeviceRequest"
+                "$ref": "#/components/schemas/PushDeviceRegistration"
               }
             }
           },
@@ -10776,6 +12593,292 @@
         ]
       }
     },
+    "/v1/notification-preferences": {
+      "get": {
+        "operationId": "getNotificationPreferences",
+        "parameters": [
+          {
+            "description": "App ID; default when absent",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "App ID; default when absent",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Locale for names; Accept-Language when absent",
+            "explode": false,
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "description": "Locale for names; Accept-Language when absent",
+              "maxLength": 35,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/v1/notification-preferences/{app}/{category}": {
+      "put": {
+        "operationId": "putNotificationPreference",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A category key, or * for every marketing category",
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "description": "A category key, or * for every marketing category",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferenceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/v1/platform-support/sessions": {
       "post": {
         "operationId": "openPlatformSupportSession",
@@ -10958,6 +13061,487 @@
             "label": "curl",
             "lang": "Shell",
             "source": "# The keys a platform verifies IM's catalog requests with. Cache for 5 minutes.\ncurl https://support.example.com/v1/platform/jwks.json\n# {\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"…\",\"use\":\"sig\",\"alg\":\"EdDSA\",\"x\":\"…\"}]}"
+          }
+        ]
+      }
+    },
+    "/v1/platform/notification-categories": {
+      "post": {
+        "description": "`act` `notify.category` with `category` `{key, kind, names, descriptions, default_enabled, locked, position, app, disabled, shared}`. `key` matches `^[a-z][a-z0-9._-]{0,63}$` and may not start with `im.`; `kind` is `transactional` or `marketing`; `names` and `descriptions` are text per locale and are shown in the app's notification settings. `default_enabled` (default true) applies until the person chooses; `locked` categories cannot be switched off. `app` limits the category to one app (default every app). `shared` makes it available to every organization and is accepted from the operator organization only.",
+        "operationId": "putPlatformNotificationCategory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register, change or disable a notification category",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.category\",\"tenant\":{\"id\":\"1789\"},\"category\":{\"key\":\"order.shipped\",\n#   \"kind\":\"transactional\",\"names\":{\"zh-CN\":\"物流通知\",\"en-US\":\"Shipping updates\",\"ms-MY\":\"Kemas kini penghantaran\"}}}\ncurl -X POST https://support.example.com/v1/platform/notification-categories \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/notification-preferences": {
+      "post": {
+        "description": "`act` `notify.preference` with `preference` `{target, app, category, channel, enabled}`, for a settings page in the platform's own app. `category` `*` switches every marketing category. Locked categories answer 409; unknown people 404.",
+        "operationId": "putPlatformNotificationPreference",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change a person's notification preference",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.preference\",\"tenant\":{\"id\":\"1789\"},\"preference\":{\"target\":{\"sub\":\"account-77\"},\n#   \"category\":\"promo.flash\",\"enabled\":false}}\ncurl -X POST https://support.example.com/v1/platform/notification-preferences \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/notification-queries": {
+      "post": {
+        "description": "`act` `notify.read` with `query` `{id}` or `{client_ref}`. Returns counts per state and, for each target, whether IM knows the person and each delivery with its state and reason (`accepted`, `rejected`, `invalid_endpoint`, `expired`, `skipped` with `no_endpoint` or `opted_out`, `canceled`). Records are kept for `notify.record_days` (default 30).",
+        "operationId": "queryPlatformNotification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delivery status of a notification",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.read\",\"tenant\":{\"id\":\"1789\"},\"query\":{\"client_ref\":\"order-1029-shipped\"}}\ncurl -X POST https://support.example.com/v1/platform/notification-queries \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/notifications": {
+      "post": {
+        "description": "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, targets, content}`. `client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. `app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. `targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. `content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. The response counts queued deliveries (one per device) and skipped people (no device, or the category switched off), and lists `unknown` targets IM has never seen. Without any push provider configured the call answers 503.",
+        "operationId": "sendPlatformNotification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Send a notification to people's devices",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "Spring Boot",
+            "lang": "Java",
+            "source": "// Notify the buyer when an order ships. Retrying with the same client_ref sends nothing twice.\npublic void orderShipped(Map\u003cString, Object\u003e tenant, String buyerId, String orderId) throws JOSEException {\n    Map\u003cString, Object\u003e notification = Map.of(\n            \"client_ref\", \"order-\" + orderId + \"-shipped\",\n            \"category\", \"order.shipped\",\n            \"targets\", List.of(Map.of(\"sub\", buyerId)),\n            \"content\", Map.of(\n                    \"title\", Map.of(\"zh-CN\", \"订单已发货\", \"en-US\", \"Order shipped\", \"ms-MY\", \"Pesanan dihantar\"),\n                    \"body\", Map.of(\"en-US\", \"Order \" + orderId + \" is on its way\", \"ms-MY\", \"Pesanan \" + orderId + \" dalam perjalanan\"),\n                    \"link\", \"app://orders/\" + orderId));\n    String token = assertion(Map.of(\"act\", \"notify\", \"tenant\", tenant, \"notification\", notification));\n    restClient.post().uri(\"/v1/platform/notifications\")\n            .contentType(MediaType.APPLICATION_JSON)\n            .body(Map.of(\"assertion\", token))\n            .retrieve()\n            .toBodilessEntity();\n}"
+          },
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify\",\"tenant\":{\"id\":\"1789\"},\"notification\":{\"client_ref\":\"order-1029-shipped\",\n#   \"category\":\"order.shipped\",\"targets\":[{\"sub\":\"account-77\"}],\"content\":{\"title\":{\"en-US\":\"Order shipped\"},\n#   \"body\":{\"en-US\":\"Order 1029 is on its way\"},\"link\":\"app://orders/1029\"}}}\ncurl -X POST https://support.example.com/v1/platform/notifications \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
           }
         ]
       }
@@ -16233,7 +18817,7 @@
   },
   "tags": [
     {
-      "description": "Called by your backend, never by browsers or apps. Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. Also opens anonymous guest sessions, accepts inbound email from a mail gateway, keeps shared quick replies in step with the platform, and publishes the keys IM signs product catalog requests with.",
+      "description": "Called by your backend, never by browsers or apps. Send assertions signed with your private key to open requester and staff sessions, revoke them and disable organizations. Also opens anonymous guest sessions, accepts inbound email from a mail gateway, keeps shared quick replies in step with the platform, publishes the keys IM signs product catalog requests with, and sends notifications to people's devices with their categories, preferences and delivery status (docs/notifications.md).",
       "name": "Integration"
     },
     {
@@ -16287,6 +18871,10 @@
     {
       "description": "Client capabilities, connected users, and push notification devices. Realtime messages use the Centrifuge WebSocket at /connection/websocket.",
       "name": "Realtime and devices"
+    },
+    {
+      "description": "A person's notification settings: which categories of an app may reach them. Devices register under Realtime and devices; delivery records and the audit trail are in the operations console.",
+      "name": "Notifications"
     },
     {
       "description": "Liveness and readiness probes for load balancers and orchestrators.",

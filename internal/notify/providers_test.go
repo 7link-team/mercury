@@ -1,4 +1,4 @@
-package support
+package notify
 
 import (
 	"crypto/ecdsa"
@@ -16,7 +16,7 @@ import (
 )
 
 func TestPushProviderRequests(t *testing.T) {
-	notice := PushNotification{ConversationID: 9007199254740993, Sequence: 4, ExpiresAt: time.Now().Add(time.Minute)}
+	notice := Message{ConversationID: 9007199254740993, Sequence: 4, ExpiresAt: time.Now().Add(time.Minute)}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +38,7 @@ func TestPushProviderRequests(t *testing.T) {
 		}))
 		defer server.Close()
 		provider := apnsPush{client: server.Client(), key: key, keyID: "key", team: "team", topic: "test.app", endpoint: server.URL}
-		if got := provider.Send(t.Context(), "abcdef", notice); got != PushInvalidToken {
+		if got := provider.Send(t.Context(), "abcdef", notice); got.Outcome != InvalidToken {
 			t.Errorf("got %v, want invalid token", got)
 		}
 	})
@@ -62,14 +62,14 @@ func TestPushProviderRequests(t *testing.T) {
 		defer server.Close()
 		provider := fcmPush{client: server.Client(), endpoint: server.URL,
 			tokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "local-test"})}
-		if got := provider.Send(t.Context(), "device", notice); got != PushRetry {
+		if got := provider.Send(t.Context(), "device", notice); got.Outcome != Retry {
 			t.Errorf("got %v, want retry", got)
 		}
 	})
 }
 
 func TestIncomingCallPushRequests(t *testing.T) {
-	notice := PushNotification{
+	notice := Message{
 		ConversationID: 9007199254740993,
 		CallID:         9007199254740993,
 		ExpiresAt:      time.Now().UTC().Add(time.Minute).Truncate(time.Second),
@@ -104,7 +104,7 @@ func TestIncomingCallPushRequests(t *testing.T) {
 		provider := apnsPush{client: server.Client(), key: key, keyID: "key", team: "team",
 			topic: "test.app", endpoint: server.URL}
 		for range 2 {
-			if got := provider.Send(t.Context(), "test-device", notice); got != PushAccepted {
+			if got := provider.Send(t.Context(), "test-device", notice); got.Outcome != Accepted {
 				t.Fatalf("PushKit outcome = %v, want accepted", got)
 			}
 		}
@@ -136,7 +136,7 @@ func TestIncomingCallPushRequests(t *testing.T) {
 		defer server.Close()
 		provider := fcmPush{client: server.Client(), endpoint: server.URL,
 			tokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "local-test"})}
-		if got := provider.Send(t.Context(), "test-device", notice); got != PushAccepted {
+		if got := provider.Send(t.Context(), "test-device", notice); got.Outcome != Accepted {
 			t.Fatalf("FCM outcome = %v, want accepted", got)
 		}
 	})
