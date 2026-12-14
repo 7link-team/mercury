@@ -68,7 +68,7 @@ page="$("${request[@]}" -H 'Accept: text/html' "$origin/")"
 asset="$(printf '%s' "$page" | sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p')"
 test -n "$asset"
 "${request[@]}" "$origin$asset" >/dev/null
-"${request[@]}" -H 'Accept: application/json' "$origin/" | jq -e '.resources[] | select(.href == "/help")' >/dev/null
+"${request[@]}" -H 'Accept: application/json' "$origin/" | jq -e '.data.resources[] | select(.href == "/help")' >/dev/null
 "${request[@]}" "$origin/help/en-US/server-start" | grep -F 'id="help"' >/dev/null
 "${request[@]}" "$origin/console" | grep -F '<html' >/dev/null
 

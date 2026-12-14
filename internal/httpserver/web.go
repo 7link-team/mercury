@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"sevenlink.im/pkg/extension/huma/respx"
 )
 
 // The inline theme bootstrap is identical in all three Vite entry points.
@@ -30,7 +32,7 @@ func serveWeb(next http.Handler, files fs.FS) http.Handler {
 		urlPath := r.URL.Path
 		if urlPath == "/" {
 			w.Header().Add("Vary", "Accept")
-			if !acceptsWebValue(r.Header.Values("Accept"), "text/html") {
+			if !respx.PrefersHTML(strings.Join(r.Header.Values("Accept"), ",")) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -97,7 +99,7 @@ func serveWebFile(w http.ResponseWriter, r *http.Request, files fs.FS, name stri
 	filename := name
 	if _, err := fs.Stat(files, name+".gz"); err == nil {
 		header.Add("Vary", "Accept-Encoding")
-		if r.Header.Get("Range") == "" && acceptsWebValue(r.Header.Values("Accept-Encoding"), "gzip") {
+		if r.Header.Get("Range") == "" && acceptsGzip(r.Header.Values("Accept-Encoding")) {
 			filename += ".gz"
 		}
 	}
@@ -127,11 +129,11 @@ func serveWebFile(w http.ResponseWriter, r *http.Request, files fs.FS, name stri
 	http.ServeContent(w, r, name, time.Time{}, reader)
 }
 
-func acceptsWebValue(headers []string, value string) bool {
+func acceptsGzip(headers []string) bool {
 	for _, header := range headers {
 		for item := range strings.SplitSeq(header, ",") {
 			name, params, _ := strings.Cut(item, ";")
-			if !strings.EqualFold(strings.TrimSpace(name), value) {
+			if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
 				continue
 			}
 			for param := range strings.SplitSeq(params, ";") {

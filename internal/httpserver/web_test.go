@@ -28,6 +28,7 @@ func TestEmbeddedWebRoutes(t *testing.T) {
 	}{
 		{"browser home", "GET", "/", "text/html,application/xhtml+xml", "", 200, "workbench", "", "no-cache", ""},
 		{"JSON home", "GET", "/", "application/json", "", 200, "/openapi.json", "", "no-cache", ""},
+		{"preferred JSON", "GET", "/", "text/html;q=0.3, application/json", "", 200, "/openapi.json", "", "no-cache", ""},
 		{"disabled HTML preference", "GET", "/", "text/html;q=0, application/json", "", 200, "/openapi.json", "", "no-cache", ""},
 		{"workbench path", "GET", "/inbox", "", "", 200, "workbench", "", "no-cache", ""},
 		{"console path", "GET", "/console/settings", "", "", 200, "console", "", "no-cache", ""},
