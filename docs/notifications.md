@@ -51,7 +51,7 @@ The user answered O1–O6 on 2026-12-14: direct addresses yes; every country eve
 | O4 | In-app inbox | **Built in.** Push is best effort and every business would otherwise rebuild the same list; the inbox reuses the notification record, preferences and retention. Rich business pages stay with the business through `link` and `data`. |
 | O4 | WhatsApp | **Built in, template messages only** (WhatsApp Cloud API). It has the same shape as SMS (approved template, phone number, delivery reports). Conversations, replies and the 24-hour session window stay with the business or IM's own channels. |
 | O4 | Webhook channel | Not built: the platform already knows what it sent. |
-| O5 | Templates | Push, inbox and email take inline content or a template; SMS and WhatsApp only templates. `provider_refs` maps a provider to its own approved template (Aliyun template code, WhatsApp template name); OneWaySMS sends the rendered body. |
+| O5 | Templates | Push, inbox and email take inline content or a template; SMS and WhatsApp only templates. `provider_refs` maps a provider to its own approved template: an Aliyun template code under the SMS provider's name from `sms.providers` (such as `aliyun-cn`), a WhatsApp template name under `whatsapp`; OneWaySMS sends the rendered body. |
 | O6 | Fallback | Ordered `fallback` channels per person when nothing at the current step was accepted: no endpoint, switched off, suppressed, over the limit, rejected by the provider, or a failed delivery report. The inbox never counts as reaching someone. |
 
 ## Architecture
@@ -150,7 +150,7 @@ Migration `00005_notifications.sql`:
 - A device no longer ends with the IM session that registered it. Behavior that changes with this: a person whose session expired still gets alerts for 90 days unless they sign out; the same token may be registered in two organizations (before: 409); a waiting conversation is not closed as abandoned while its requester has a registered device (before: a device of a live session).
 - A device belongs to the caller's actor, once per organization: a customer who talks to two shops is reachable by both. Registering a token that another actor of the same organization holds in the same app moves it: the old row is deleted and audited (`device.moved`). Today the second registration fails with 409 instead.
 - Registration extends `expires_at` to 90 days ahead. Expired devices are removed by retention.
-- Logout deletes the devices registered by that session. A platform revoke or a disabled staff member deletes all devices of that actor. An invalid-token reply from APNs or FCM deletes the device. Each removal is audited with its cause.
+- Logout deletes the devices registered by that session. A platform revoke or a disabled staff member deletes all devices of that actor; a revoke also deletes their contacts and inbox. An invalid-token reply from APNs or FCM deletes the device. Each removal is audited with its cause.
 
 ### Categories and preferences
 
@@ -196,12 +196,12 @@ Audit events record before and after values with tokens and addresses masked, th
     },
     "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
                "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
-    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "…", "verify_token": "16+ characters" }
+    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "32+ characters", "verify_token": "16+ characters" }
   }
   ```
 
-  The OneWaySMS `prefix` (such as Malaysia's `RM0.00 `) is configuration, not code. Aliyun numbers in +86 are sent without the country code; others with it.
-- **Who gets what.** A known person gets SMS and WhatsApp at their contact phone and email at their contact email, in the contact's locale (else the request's `locale`). A bare `{phone}` or `{email}` target uses the request's `locale`. Preferences apply per channel; suppressions and the per-address limit (`notify.address_hourly`, default 10 per hour across organizations) apply to every address.
+  The OneWaySMS `prefix` (such as Malaysia's `RM0.00 `) is configuration, not code. WhatsApp also takes optional `api_version` and `endpoint`. Aliyun numbers in +86 are sent without the country code; others with it.
+- **Who gets what.** A known person gets SMS and WhatsApp at their contact phone and email at their contact email, in the contact's locale (else the request's `locale`). A bare `{phone}` or `{email}` target uses the request's `locale`. Preferences apply per channel; suppressions and the per-address limit (`notify.address_hourly`, default 10 per address and channel per hour, counted across organizations) apply to every address.
 - **Sending.** Each SMS, email or WhatsApp delivery is rendered when it is sent, so a template fixed in the meantime applies. Retries follow push. An invalid number or address ends as `invalid_endpoint`.
 - **Delivery reports** move `accepted` to `delivered` or `rejected`, and a failure starts the next fallback step:
   - OneWaySMS: `GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`. Status 0 and 1 are delivered, 100 is interim and ignored, anything else failed. v3 treated only 1 as success; this must be confirmed with OneWaySMS on the live account.
@@ -291,9 +291,9 @@ Example claims for a send:
 | Scope | Included: the phases above. Excluded: marketing segmentation by attributes, A/B tests, open-rate analytics, a template editor UI |
 | Rollout | Migration 00005 with the old tables kept; old SDKs unchanged; IM push behavior unchanged |
 | Workflow | Delivery: queued → accepted / rejected / invalid_endpoint / expired / skipped / canceled; P2 adds accepted → delivered. Any other transition is refused by the lease check. Category: enabled ↔ disabled. Notification: created → canceled only while deliveries are queued |
-| Exceptions | Unknown app or category: 400. Unknown subjects: listed in the response. No device: skipped record. Provider unreachable: retry, then rejected. Payload or claims too large: 400 |
+| Exceptions | Unknown app or category: 400. Unknown subjects: listed in the response. No device: skipped record. A requested channel that is not configured: 503 (push to an unconfigured app: 400). Too many sends per minute: 429. Provider unreachable: retry, then rejected. Payload or claims too large: 400 |
 | Audit | `notify_audit_events`, attempts and records as above |
-| Deletion and retention | Physical deletion after the retention settings; devices on logout, revoke, invalid token or 90 days |
+| Deletion and retention | Physical deletion after the retention settings; devices on logout, revoke, invalid token or 90 days; contacts and inbox on revoke |
 | Access control | Platform by assertion and organization; users only their own preferences; console by organization admin, the operator across organizations; 404 across organizations |
 | Calculations | Retry delays and TTL only |
 | Modes | Console records and audit are read-only lists with a detail view; preferences are a switch list |
