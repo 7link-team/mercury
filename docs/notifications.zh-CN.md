@@ -201,7 +201,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
   }
   ```
 
-  每个短信服务商有自己的 `callback_key`，用于它的送达回执地址。v2.1.0 共享的 `sms.callback_key` 仍然有效：没有自己密钥的服务商需要它，下面的旧回执地址也靠它继续工作。在运营控制台保存的服务商和邮件网关会自动生成密钥（32 个随机字节，base64url），控制台显示完整回执地址供复制，并可按需轮换密钥（[provider-config.md](provider-config.md)）。OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。WhatsApp 还可选配 `api_version` 和 `endpoint`。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
+  每个短信服务商有自己的 `callback_key`，用于它的送达回执地址。v2.1.0 共享的 `sms.callback_key` 仍然有效：没有自己密钥的服务商需要它，下面的旧回执地址也靠它继续工作。在运营控制台保存的服务商和邮件网关会自动生成密钥（32 个随机字节，base64url），控制台显示完整回执地址供复制，并可按需轮换密钥（[provider-config.md](provider-config.zh-CN.md)）。OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。WhatsApp 还可选配 `api_version` 和 `endpoint`。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
 - **谁收到什么。**已知用户的短信和 WhatsApp 发到其联系手机号，邮件发到其联系邮箱，使用联系方式中的语言（否则使用请求的 `locale`）。单独的 `{phone}` 或 `{email}` 接收人使用请求的 `locale`。偏好按渠道生效；屏蔽名单和按地址限频（`notify.address_hourly`，默认每个地址每个渠道每小时 10 条，跨组织计算）对每个地址都生效。
 - **发送。**每次短信、邮件或 WhatsApp 投递都在发送时渲染，所以期间修正过的模板会生效。重试规则与推送相同。无效的号码或地址以 `invalid_endpoint` 结束。
 - **送达回执**把 `accepted` 变为 `delivered` 或 `rejected`，失败时开始下一个降级步骤。短信回执地址指明服务商，回执只匹配该服务商的投递，因为同一服务商的两个账号可能给出相同的消息 ID：

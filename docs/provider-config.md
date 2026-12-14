@@ -2,7 +2,7 @@
 
 [简体中文](provider-config.zh-CN.md)
 
-Status: decisions D1–D8 confirmed by the user on 2026-12-14; implementation next (item 42, ADR-3).
+Status: decisions D1–D8 confirmed by the user on 2026-12-14; C1 released in v2.2.0; C2–C4 pending (item 42, ADR-3).
 
 ## Requirement and decisions
 

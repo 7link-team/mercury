@@ -214,7 +214,7 @@
 
 `/console/notifications/policy` 只读展示组织的发送策略（[notifications.md](notifications.md#policies)）：免打扰时段、设备未提供时区时使用的时区、推送、短信、邮件和 WhatsApp 每人每个 UTC 日的营销通知上限、每个组织每个 UTC 日的短信上限，以及每分钟平台发送次数。策略由业务服务器通过 `notify.policy` 断言（`POST /v1/platform/notification-policies`）设置；页面会说明这一点并链接到帮助中心的通知文章。
 
-运营方查看平台自身组织（不带 `tenant`）时，可在 `/console/notifications/policy/edit` 通过 `PUT /v1/console/notification-policy` 编辑平台默认策略（[provider-config.md](provider-config.md) 的 D5）：免打扰开关及开始、结束时间（`HH:MM`，不能相同）、时区（IANA 时区列表、"未设置（UTC）"以及使用浏览器检测时区的按钮）、各渠道营销上限（0–1000）、每日短信和每分钟发送次数（0–10,000,000）；留空表示不限。保存需要填写原因并确认，变更连同原因记入通知审计（`policy` 对象，来源 `console`）。编辑器以接口返回的 `default`（平台默认策略本身）为起点，因此无论该组织是否另有自己的策略都可以编辑。
+运营方查看平台自身组织（不带 `tenant`）时，可在 `/console/notifications/policy/edit` 通过 `PUT /v1/console/notification-policy` 编辑平台默认策略（[provider-config.md](provider-config.zh-CN.md) 的 D5）：免打扰开关及开始、结束时间（`HH:MM`，不能相同）、时区（IANA 时区列表、"未设置（UTC）"以及使用浏览器检测时区的按钮）、各渠道营销上限（0–1000）、每日短信和每分钟发送次数（0–10,000,000）；留空表示不限。保存需要填写原因并确认，变更连同原因记入通知审计（`policy` 对象，来源 `console`）。编辑器以接口返回的 `default`（平台默认策略本身）为起点，因此无论该组织是否另有自己的策略都可以编辑。
 
 | 维度 | 决定 |
 |---|---|
@@ -250,7 +250,7 @@
 
 ## 集成配置
 
-`/console/integrations`（仅运营方）通过上述 API 编辑 [provider-config.md](provider-config.md) C1 阶段的通知服务商。标签页：推送应用（`/console/integrations`）、短信、短信路由、邮件、WhatsApp（`/console/integrations/{sms|routes|email|whatsapp}`）和变更记录（`/console/integrations/changes?kind=`）。单项在抽屉中打开，地址为 `/console/integrations/{tab}/{name}`（`new` 添加推送应用或短信服务商；单例类型只有 `default`），测试在抽屉上方的对话框中打开，地址为 `…/{name}/test`。存储、邮箱和通话（C2–C4）暂不显示。
+`/console/integrations`（仅运营方）通过上述 API 编辑 [provider-config.md](provider-config.zh-CN.md) C1 阶段的通知服务商。标签页：推送应用（`/console/integrations`）、短信、短信路由、邮件、WhatsApp（`/console/integrations/{sms|routes|email|whatsapp}`）和变更记录（`/console/integrations/changes?kind=`）。单项在抽屉中打开，地址为 `/console/integrations/{tab}/{name}`（`new` 添加推送应用或短信服务商；单例类型只有 `default`），测试在抽屉上方的对话框中打开，地址为 `…/{name}/test`。存储、邮箱和通话（C2–C4）暂不显示。
 
 接口：`GET /v1/console/integrations`、`PUT`/`DELETE /v1/console/integrations/{kind}/{name}`（`{document, revision, reason, disabled}`；删除时 `revision`、`reason` 放在查询参数中）、`POST …/{kind}/{name}/test`、`GET /v1/console/integrations/changes`、`PUT /v1/console/notification-policy`，详见英文版。密钥字段读取为 `{"set": true|false}`；原样回传 `{"set": true}` 保留，`""` 清除，字符串替换。
 
@@ -269,7 +269,7 @@
 | 字段依赖 | 推送：APNs（密钥、密钥 ID、团队 ID、主题、PushKit、沙盒）和 FCM（项目 ID、服务账号）各有开关，至少开启一个。短信：类型 `aliyun`（AccessKey ID 和 Secret、签名）或 `onewaysms`（用户名、密码、发送方 ID、前缀），可选接口地址。路由：前缀 → 已保存且启用的短信服务商，必须有 `*`。邮件：URL、令牌、发件人、Message-ID 域名、公开地址。短信服务商和邮件网关显示送达回执地址，附带复制、粘贴位置说明和“轮换密钥”（需原因和确认；旧地址立即失效）；新建的条目在首次保存后显示地址。WhatsApp：电话号码 ID、访问令牌、应用密钥、验证令牌，可选 API 版本和接口地址。环境中从文件读取密钥的推送应用会显示路径并要求选择该文件，因为控制台文档保存的是密钥内容。 |
 | 状态操作 | 密钥显示"已设置"或"未设置"，可"替换"（可选密钥还可"清除"；C1 的密钥都是必填）；回传 `{"set": true}` 保留已存储的值。密钥字段把 `.p8` 或 JSON 文件（最大 64 KB）读入文档但不显示，也可粘贴文本。"启用"开关决定保存为停用还是启用。来源为控制台时提供重置：环境中有该项时为"重置为环境变量的值"，否则为"删除"。 |
 | 校验 | 名称 `^[a-z][a-z0-9_-]{0,63}$`，同类型内唯一；密钥最小长度（网关令牌和应用密钥 32，验证令牌 16），不含控制字符；服务账号 JSON 必须可解析；路由前缀为 `*` 或 1–8 位不以 0 开头的数字，不重复，各有服务商，且必须有 `*`；原因 1–200 个字符。服务端会再次检查整体配置。 |
-| 数据模型 | 浏览器中无；见 provider-config.md。 |
+| 数据模型 | 浏览器中无；见 [provider-config.zh-CN.md](provider-config.zh-CN.md)。 |
 | 时间审计 | 显示控制台项的 `updated_at`。 |
 | 索引 | 无。 |
 | DDL | 无。 |
