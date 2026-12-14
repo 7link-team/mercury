@@ -36,7 +36,7 @@ Production uses Alibaba Cloud ApsaraDB RDS for MySQL and a self-managed Redis Cl
    curl --fail http://127.0.0.1:18080/readyz
    ~~~
 
-   The service migrates the database at start-up. To migrate in a separate step instead, set `IM_AUTO_MIGRATE=off` and run `docker compose -f deploy/compose.yml --profile tools run --rm --no-build migrate` first.
+   The service migrates the database at start-up. To migrate separately, set `IM_AUTO_MIGRATE=off`, then run `docker compose -f deploy/compose.yml --profile tools run --rm --pull never migrate` after pulling the image and before starting the services.
 
 To build from source, skip setting the image variable and running `pull`, then use `--build` in place of `--no-build`. To upgrade from a two-image deployment, use the new Compose and Nginx configuration and replace the old image variables with `IM_SERVER_IMAGE`.
 

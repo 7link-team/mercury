@@ -36,7 +36,7 @@
    curl --fail http://127.0.0.1:18080/readyz
    ~~~
 
-   服务启动时自动迁移数据库。如需单独执行迁移，设置 `IM_AUTO_MIGRATE=off`，先运行 `docker compose -f deploy/compose.yml --profile tools run --rm --no-build migrate`。
+   服务启动时自动迁移数据库。如需单独执行迁移，设置 `IM_AUTO_MIGRATE=off`，拉取镜像后、启动服务前运行 `docker compose -f deploy/compose.yml --profile tools run --rm --pull never migrate`。
 
 从源码构建时，跳过镜像变量配置和 `pull`，然后把 `--no-build` 换成 `--build`。从旧双镜像部署升级时，使用新版 Compose 和 Nginx 配置，将旧镜像变量替换为 `IM_SERVER_IMAGE`。
 

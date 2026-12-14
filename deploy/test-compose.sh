@@ -57,8 +57,10 @@ trap cleanup EXIT
 "${stack[@]}" up -d --wait mysql redis
 if [[ "$build_flag" == --no-build ]]; then
     "${stack[@]}" pull im-a gateway
+    "${stack[@]}" --profile tools run --rm --pull never migrate
+else
+    "${stack[@]}" --profile tools run --rm --build migrate
 fi
-"${stack[@]}" --profile tools run --rm "$build_flag" migrate
 "${stack[@]}" up "$build_flag" -d --wait
 "${stack[@]}" exec -T im-a 7link-im provision compose-test "Compose verification" >/dev/null
 

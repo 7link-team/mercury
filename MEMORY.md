@@ -6,7 +6,8 @@
 - Evidence: v1.0.0 publishes only mercury-api and mercury-gateway. Anonymous manifests for both include linux/amd64 and linux/arm64. Neither has latest. mercury-server does not yet exist.
 - Scope: embed the existing Vite build in the server, preserve API/WS and browser paths, switch Compose to the server image and stock Nginx, update three Help locales and deployment docs, then verify a public release before deleting the two legacy packages. No schema or historical data changes.
 - Local verification: Go tests and vet, Web and Pages builds, routing tests, and a browser against a Go binary with the built assets embedded passed. Browser coverage includes three locales at 1440, 900 and 390 px. Windows has no Docker, so the release workflow verifies both architectures and runs the Compose test against the published image.
-- Next: retry release checks on v2.0.1. The v2.0.0 candidate failed the new Compose assertion because the JSON landing response wraps resources in data. Verify Actions and anonymous manifests, promote the tested commit to main, then verify Pages before removing mercury-api and mercury-gateway.
+- Release checkpoints: v2.0.0 exposed a wrong assertion on the JSON landing envelope. v2.0.1 passed all pre-release checks and its image was confirmed public for both architectures. The post-publish Compose run exposed an invalid migration flag. Corrected the command to use the already pulled image.
+- Next: verify the corrected published-image Compose path, release v2.0.2, promote to main, and verify Pages before removing mercury-api and mercury-gateway.
 
 ## GitHub Pages Help
 
