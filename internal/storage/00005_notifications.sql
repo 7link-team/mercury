@@ -1,5 +1,5 @@
 -- +goose Up
--- Built-in notification module (docs/notifications.md, P1 and P2). Devices belong to
+-- Built-in notification module (docs/notifications.md, P1 to P4). Devices belong to
 -- a person instead of an IM session; every send, delivery, provider attempt
 -- and configuration change is recorded. push_devices and push_outbox stay so
 -- replicas of the previous release keep working during a rolling upgrade; a
@@ -273,6 +273,35 @@ CREATE TABLE `notify_usage_daily` (
   KEY `notify_usage_tenant` (`tenant_id`,`day`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- Topic subscriptions, kept by the platform; a person may leave a topic.
+CREATE TABLE `notify_topic_members` (
+  `tenant_id` bigint NOT NULL,
+  `app_id` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `topic` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `actor_id` bigint NOT NULL,
+  `subscribed_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `subscribed_by` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`tenant_id`,`app_id`,`topic`,`actor_id`),
+  KEY `notify_topic_actor` (`tenant_id`,`actor_id`),
+  CONSTRAINT `notify_topic_actor` FOREIGN KEY (`tenant_id`,`actor_id`) REFERENCES `actors` (`tenant_id`,`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Sending policy of an organization; tenant 0 is the default for all. A NULL
+-- column inherits the default. Quiet hours and daily caps apply to marketing.
+CREATE TABLE `notify_policies` (
+  `tenant_id` bigint NOT NULL,
+  `quiet_start` smallint unsigned DEFAULT NULL,
+  `quiet_end` smallint unsigned DEFAULT NULL,
+  `time_zone` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `marketing_daily` json DEFAULT NULL,
+  `sms_daily` int unsigned DEFAULT NULL,
+  `sends_per_minute` int unsigned DEFAULT NULL,
+  `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_by` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`tenant_id`),
+  CONSTRAINT `notify_policy_quiet` CHECK (((`quiet_start` is null) = (`quiet_end` is null)) and ((`quiet_start` is null) or ((`quiet_start` < 1440) and (`quiet_end` < 1440))))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 -- IM's own categories, for every organization and app.
 INSERT INTO `notify_categories` (`tenant_id`, `app_id`, `category_key`, `kind`, `names`, `descriptions`, `default_enabled`, `locked`, `position`) VALUES
   (0, '*', 'im.message', 'transactional',
@@ -301,6 +330,8 @@ SELECT `tenant_id`, 'migration', 'device',
 FROM `notify_devices`;
 
 -- +goose Down
+DROP TABLE IF EXISTS `notify_policies`;
+DROP TABLE IF EXISTS `notify_topic_members`;
 DROP TABLE IF EXISTS `notify_usage_daily`;
 DROP TABLE IF EXISTS `notify_inbox`;
 DROP TABLE IF EXISTS `notify_suppressions`;

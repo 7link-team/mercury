@@ -511,7 +511,7 @@ func (s *Service) Purge(ctx context.Context, r Retention) (int, error) {
 	steps := []step{
 		{r.IMRecordDays, `DELETE FROM notify_deliveries WHERE notification_id IS NULL AND state <> 'queued'
 			AND created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY ORDER BY created_at LIMIT 500`},
-		{r.RecordDays, `DELETE FROM notify_notifications WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY
+		{r.RecordDays, `DELETE FROM notify_notifications WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY AND fanout_at IS NOT NULL
 			AND NOT EXISTS (SELECT 1 FROM notify_deliveries d WHERE d.tenant_id = notify_notifications.tenant_id
 				AND d.notification_id = notify_notifications.id AND d.state = 'queued') ORDER BY created_at LIMIT 100`},
 		{r.InboxDays, `DELETE FROM notify_inbox WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY ORDER BY created_at LIMIT 500`},

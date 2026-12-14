@@ -58,10 +58,14 @@ func (s *Service) settled(ctx context.Context, tx *sql.Tx, id int64, state strin
 			return err
 		}
 	}
-	if state == "accepted" || state == "delivered" || !notification.Valid || !index.Valid {
+	if state == "accepted" || state == "delivered" || !notification.Valid || (!index.Valid && !actor.Valid) {
 		return nil
 	}
-	return s.advance(ctx, tx, tenant, guid.ID(notification.Int64), int(index.Int64), step, guid.ID(actor.Int64))
+	position := -1 // topics and broadcasts: the person is the actor
+	if index.Valid {
+		position = int(index.Int64)
+	}
+	return s.advance(ctx, tx, tenant, guid.ID(notification.Int64), position, step, guid.ID(actor.Int64))
 }
 
 // advance queues the next fallback step for one target when nothing at its
@@ -78,14 +82,21 @@ func (s *Service) advance(ctx context.Context, tx *sql.Tx, tenant, id guid.ID, i
 	if canceled || step >= len(n.fallback) || n.category.Disabled || !time.Now().Before(n.expires) || index >= len(targets) {
 		return nil
 	}
+	who, whoArgs := "target_index = ?", []any{index}
+	if index < 0 {
+		who, whoArgs = "target_index IS NULL AND actor_id = ?", []any{actor}
+	}
 	var live int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notify_deliveries WHERE tenant_id = ? AND notification_id = ?
-		AND target_index = ? AND (step > ? OR (step = ? AND channel <> 'inbox' AND state IN ('queued', 'accepted', 'delivered')))`,
-		tenant, id, index, step, step).Scan(&live); err != nil || live > 0 {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notify_deliveries WHERE tenant_id = ? AND notification_id = ? AND `+who+`
+		AND (step > ? OR (step = ? AND channel <> 'inbox' AND state IN ('queued', 'accepted', 'delivered')))`,
+		append(append([]any{tenant, id}, whoArgs...), step, step)...).Scan(&live); err != nil || live > 0 {
 		return err
 	}
-	target := targets[index]
-	return s.queueStep(ctx, tx, n, []person{{index: index, actor: actor, phone: target.Phone, email: target.Email}}, step+1, &Sent{})
+	p := person{index: index, actor: actor}
+	if index >= 0 {
+		p.phone, p.email = targets[index].Phone, targets[index].Email
+	}
+	return s.queueStep(ctx, tx, n, []person{p}, step+1, &Sent{})
 }
 
 // Report is a provider's delivery report for one message.

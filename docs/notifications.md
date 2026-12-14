@@ -34,8 +34,8 @@ The module runs inside the server process. It is not a separate service: the sin
 | P1b | Android, iOS and Web SDKs: register with app, locale and time zone; read and change preferences | P1 API |
 | P1c | Console page for records and audit | P1 API; page review below |
 | P2 | SMS (Aliyun, OneWaySMS), email, WhatsApp and in-app inbox channels; contacts, direct addresses, templates, fallback, provider reports, suppressions, one-click unsubscribe, per-address limit, daily usage | Backend implemented and tested locally |
-| P3 | Topics, tenant broadcast, scheduled send and cancel | P1 |
-| P4 | Rate limits, quiet hours, per-channel daily caps | P1, P3 |
+| P3 | Topics, tenant broadcast, scheduled send and cancel | Backend implemented and tested locally |
+| P4 | Rate limits, quiet hours, per-channel daily caps | Backend implemented and tested locally |
 
 Each phase ships with its own migration, tests and acceptance.
 
@@ -126,12 +126,12 @@ Also in `00005_notifications.sql`, which had not been released when P2 was added
 
 `notify_deliveries` gains `target_index` and `step` (fallback), `endpoint` (the address, cleared when the delivery finishes; a CHECK enforces it), `locale`, `provider`, `region` and `segments`.
 
-### Later tables
+### P3 and P4 tables
 
-| Phase | Table | Purpose |
+| Table | Purpose | Key columns |
 |---|---|---|
-| P3 | `notify_topic_members` | Topic subscriptions |
-| P4 | `notify_policies` | Quiet hours with time zone, daily caps, send rate; row 0 is the platform default |
+| `notify_topic_members` | Topic subscriptions | Primary key `(tenant_id, app_id, topic, actor_id)`; `created_at`, `created_by` |
+| `notify_policies` | Sending policy; tenant 0 is the platform default | Primary key `tenant_id`; `quiet_start`, `quiet_end` (minutes after local midnight, CHECK both or neither and not equal), `time_zone`, `marketing_daily` (JSON per channel), `sms_daily`, `sends_per_minute`; `updated_at`, `updated_by` |
 
 ### Migration from the current tables
 
@@ -212,6 +212,23 @@ Audit events record before and after values with tokens and addresses masked, th
 - **Inbox.** `inbox` in `channels` stores the notification for each known person who has not switched the category off; the app lists it with `GET /v1/notification-inbox`, marks items read and deletes them. Text is rendered in the reader's locale when listed. Items are kept for `notify.inbox_days` (default 90).
 - **Usage.** Every final state adds to `notify_usage_daily`; SMS parts are counted from the text (GSM 160/153, UCS-2 70/67). Kept for `notify.usage_days` (default 400).
 
+### Topics, broadcast and schedule
+
+- **Topics.** The platform adds and removes people (`sub`) in a topic per app; unknown subjects are listed, not created. A person lists their topics and may leave one. Topic keys follow the category key rule.
+- **Targets.** A send has exactly one of `targets` (up to 100), `topic`, or `audience`: `customers` (every requester identity of the organization) or `staff`.
+- **Fan-out.** Topic and audience sends answer at once with `scheduled: true` and zero counts; the worker expands them 500 people per step in the background, so a large audience never holds a request or a long transaction. Preferences, policies and fallback apply per person as for a direct send.
+- **Schedule.** `send_at` (RFC 3339, at most 30 days ahead) holds the whole send until that time; a past or empty `send_at` means now.
+- **Cancel.** `notification-cancellations` by ID or `client_ref` marks queued deliveries `canceled` and stops a pending fan-out or schedule. Accepted deliveries are not recalled. A second cancel answers `already: true`.
+
+### Policies
+
+- **Scope.** The operator sets the platform default (tenant 0); an organization sets its own. Each field the organization leaves empty inherits the default; an empty default means no limit. The console shows the organization's own policy and the effective one.
+- **Quiet hours** apply to marketing categories. A delivery inside them waits until they end in the person's time zone (from the device, else the policy's `time_zone`, else UTC) without using an attempt, and is `skipped` with `quiet_hours` if they last past its expiry. Transactional categories ignore them.
+- **`marketing_daily`** caps marketing notifications per person, channel and UTC day; a push to several devices counts once. Over the cap: `skipped`, reason `capped`.
+- **`sms_daily`** caps SMS per organization per UTC day: `skipped`, reason `tenant_cap`.
+- **`sends_per_minute`** limits platform sends per organization; over it the send answers 429 with `Retry-After: 60` and nothing is stored.
+- Every policy and topic change is audited (`policy`, `topic` entities).
+
 ## API
 
 | Method and path | Caller | Purpose |
@@ -228,6 +245,12 @@ Audit events record before and after values with tokens and addresses masked, th
 | `POST /v1/platform/notification-contacts` | Platform, `act: notify.contact` | Set or clear people's phone, email and locale |
 | `POST /v1/platform/notification-templates` | Platform, `act: notify.template` | Create, change or disable a template; `shared` from the operator only |
 | `POST /v1/platform/notification-suppressions` | Platform, `act: notify.suppression` | Block or unblock an address |
+| `POST /v1/platform/notification-topics` | Platform, `act: notify.topic` | Add or remove people in a topic |
+| `GET /v1/notification-topics?app=` | Signed-in user | The user's topics |
+| `DELETE /v1/notification-topics/{app}/{topic}` | Signed-in user | Leave a topic |
+| `POST /v1/platform/notification-cancellations` | Platform, `act: notify.cancel` | Cancel a notification by ID or `client_ref` |
+| `POST /v1/platform/notification-policies` | Platform, `act: notify.policy` | Set the organization's policy; `shared` (the default) from the operator only |
+| `GET /v1/console/notification-policy` | Organization admin | Own and effective policy |
 | `GET /v1/console/notification-usage` | Organization admin; the operator any organization or `*` | Daily usage by channel, provider and region |
 | `/v1/notification-callbacks/…`, `/v1/notification-unsubscribe` | Providers; email recipients | Delivery reports and unsubscribe, described above |
 | `GET /v1/console/notifications` | Organization admin; the operator may choose any organization or `*` | Platform sends with counts per state, filtered by time and category; paged by `cursor` |
@@ -289,7 +312,7 @@ Example claims for a send:
 | Provider dependencies | APNs, FCM; Aliyun SMS, OneWaySMS, the HTTP mail gateway, WhatsApp Cloud API |
 | Compatibility | Compatible upgrade |
 | Conflicts | None known |
-| Testability | `internal/notify` unit tests (configuration, APNs and FCM payloads, locale choice, content validation; addresses, routing, templates, OneWaySMS, Aliyun signing, WhatsApp, email gateway, report parsing, unsubscribe tokens); `TestNotificationChannelsMySQL` (SMS, email, WhatsApp, inbox, fallback, reports, suppressions, unsubscribe, address limit, usage, revoke); `TestBusinessNotificationsMySQL` (categories, send, idempotency, delivery, status, preferences, records, isolation, sign-out, revoke, audit, retention); `TestPushDevicesMySQL` and `TestCallMySQL` (IM alerts, retries, invalid and rotated tokens, two workers) |
+| Testability | `internal/notify` unit tests (configuration, APNs and FCM payloads, locale choice, content validation; addresses, routing, templates, OneWaySMS, Aliyun signing, WhatsApp, email gateway, report parsing, unsubscribe tokens); `TestNotificationSchedulingMySQL` (cancel, schedule, topics and leaving, topic fallback, customer broadcast, marketing and SMS caps, quiet hours, transactional bypass, sends per minute, policy view and audit); `TestNotificationChannelsMySQL` (SMS, email, WhatsApp, inbox, fallback, reports, suppressions, unsubscribe, address limit, usage, revoke); `TestBusinessNotificationsMySQL` (categories, send, idempotency, delivery, status, preferences, records, isolation, sign-out, revoke, audit, retention); `TestPushDevicesMySQL` and `TestCallMySQL` (IM alerts, retries, invalid and rotated tokens, two workers) |
 | Acceptance traceability | P1c console screens to be designed before that step |
 | Responsive delivery | P1c console page: table at desktop, collapsible filters at tablet, cards at phone; reviewed with screenshots at 1440, 900 and 390 px |
 | Precision | Limits and defaults are stated as numbers above |

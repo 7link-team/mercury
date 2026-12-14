@@ -570,6 +570,33 @@
         ],
         "type": "object"
       },
+      "Canceled": {
+        "additionalProperties": false,
+        "properties": {
+          "already": {
+            "description": "The notification was canceled before",
+            "type": "boolean"
+          },
+          "canceled": {
+            "description": "Deliveries that were still queued and will not be sent",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "canceled",
+          "already"
+        ],
+        "type": "object"
+      },
       "Capabilities": {
         "additionalProperties": false,
         "properties": {
@@ -2920,8 +2947,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "scheduled": {
+            "description": "Deliveries are queued later: at send_at, or in the background for topics and broadcasts; counts are then 0",
+            "type": "boolean"
+          },
           "skipped": {
-            "description": "Deliveries not made: no device or address, switched off, suppressed or over the per-address limit",
+            "description": "Deliveries not made: no device or address, switched off, suppressed or over a limit",
             "format": "int64",
             "type": "integer"
           },
@@ -2942,7 +2973,8 @@
           "client_ref",
           "duplicate",
           "queued",
-          "skipped"
+          "skipped",
+          "scheduled"
         ],
         "type": "object"
       },
@@ -3358,6 +3390,60 @@
         "required": [
           "at",
           "count"
+        ],
+        "type": "object"
+      },
+      "Policy": {
+        "additionalProperties": false,
+        "properties": {
+          "marketing_daily": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Marketing notifications per person per UTC day, by channel: push, sms, email, whatsapp",
+            "type": "object"
+          },
+          "quiet_end": {
+            "description": "End of quiet hours, minutes after local midnight; may be before quiet_start to span midnight",
+            "format": "int64",
+            "type": "integer"
+          },
+          "quiet_start": {
+            "description": "Start of quiet hours, minutes after local midnight (0–1439)",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sends_per_minute": {
+            "description": "Platform sends per organization per minute",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sms_daily": {
+            "description": "SMS per organization per UTC day",
+            "format": "int64",
+            "type": "integer"
+          },
+          "time_zone": {
+            "description": "IANA zone for people whose device gave none",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PolicyView": {
+        "additionalProperties": false,
+        "properties": {
+          "effective": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "own": {
+            "$ref": "#/components/schemas/Policy",
+            "description": "The organization's own settings; absent fields inherit the default"
+          }
+        },
+        "required": [
+          "effective"
         ],
         "type": "object"
       },
@@ -5002,6 +5088,70 @@
           "resolution_minutes",
           "first_response_minutes",
           "escalate_overdue"
+        ],
+        "type": "object"
+      },
+      "TopicList": {
+        "additionalProperties": false,
+        "properties": {
+          "topics": {
+            "items": {
+              "$ref": "#/components/schemas/TopicMembership"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "topics"
+        ],
+        "type": "object"
+      },
+      "TopicMembership": {
+        "additionalProperties": false,
+        "properties": {
+          "subscribed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "topic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "subscribed_at"
+        ],
+        "type": "object"
+      },
+      "TopicsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unknown": {
+            "description": "Targets IM has never seen; they were not added",
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "added",
+          "removed",
+          "unknown"
         ],
         "type": "object"
       },
@@ -6898,6 +7048,134 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DeliveryDetail"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
+    "/v1/console/notification-policy": {
+      "get": {
+        "operationId": "getNotificationPolicy",
+        "parameters": [
+          {
+            "description": "Organization slug (operator only for others)",
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "description": "Organization slug (operator only for others)",
+              "maxLength": 63,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyView"
                 }
               }
             },
@@ -14373,6 +14651,269 @@
         ]
       }
     },
+    "/v1/notification-topics": {
+      "get": {
+        "operationId": "listNotificationTopics",
+        "parameters": [
+          {
+            "description": "App ID; default when absent",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "App ID; default when absent",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/v1/notification-topics/{app}/{topic}": {
+      "delete": {
+        "operationId": "leaveNotificationTopic",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "topic",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/v1/notification-unsubscribe": {
       "get": {
         "operationId": "showNotificationUnsubscribe",
@@ -14735,6 +15276,135 @@
         ]
       }
     },
+    "/v1/platform/notification-cancellations": {
+      "post": {
+        "description": "`act` `notify.cancel` with `query` `{id}` or `{client_ref}`. Deliveries still queued become `canceled` and a scheduled, topic or broadcast send stops fanning out. A delivery being sent at that moment may still arrive. Repeating the call answers `already` true.",
+        "operationId": "cancelPlatformNotification",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Canceled"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Cancel a notification",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.cancel\",\"tenant\":{\"id\":\"1789\"},\"query\":{\"client_ref\":\"flash-sale-friday\"}}\ncurl -X POST https://support.example.com/v1/platform/notification-cancellations \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
     "/v1/platform/notification-categories": {
       "post": {
         "description": "`act` `notify.category` with `category` `{key, kind, names, descriptions, default_enabled, locked, position, app, disabled, shared}`. `key` matches `^[a-z][a-z0-9._-]{0,63}$` and may not start with `im.`; `kind` is `transactional` or `marketing`; `names` and `descriptions` are text per locale and are shown in the app's notification settings. `default_enabled` (default true) applies until the person chooses; `locked` categories cannot be switched off. `app` limits the category to one app (default every app). `shared` makes it available to every organization and is accepted from the operator organization only.",
@@ -14819,6 +15489,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -14939,6 +15619,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -14969,6 +15659,135 @@
             "label": "curl",
             "lang": "Shell",
             "source": "# Claims: {\"act\":\"notify.contact\",\"tenant\":{\"id\":\"1789\"},\"contacts\":[{\"target\":{\"sub\":\"account-77\"},\n#   \"phone\":\"+60123456789\",\"email\":\"ana@example.com\",\"locale\":\"ms-MY\"}]}\n# \"phone\":\"\" removes the phone; a field left out stays as it is.\ncurl -X POST https://support.example.com/v1/platform/notification-contacts \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/notification-policies": {
+      "post": {
+        "description": "`act` `notify.policy` with `policy` `{quiet_start, quiet_end, time_zone, marketing_daily, sms_daily, sends_per_minute, shared}`. Quiet hours (minutes after local midnight, in the device's time zone, else `time_zone`) hold marketing deliveries until they end, or skip them when they end after the notification expires. `marketing_daily` caps marketing notifications per person per UTC day by channel; `sms_daily` caps the organization's SMS per UTC day; `sends_per_minute` caps platform sends. The whole policy is replaced; absent fields inherit the default, which `shared` sets and only the operator organization may send. Without any policy nothing is limited.",
+        "operationId": "putPlatformNotificationPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set the organization's sending policy",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.policy\",\"tenant\":{\"id\":\"1789\"},\"policy\":{\"quiet_start\":1320,\"quiet_end\":480,\n#   \"time_zone\":\"Asia/Kuala_Lumpur\",\"marketing_daily\":{\"push\":3,\"sms\":1},\"sms_daily\":5000,\"sends_per_minute\":120}}\ncurl -X POST https://support.example.com/v1/platform/notification-policies \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
           }
         ]
       }
@@ -15057,6 +15876,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -15177,6 +16006,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -15295,6 +16134,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {
@@ -15415,6 +16264,16 @@
             },
             "description": "Unprocessable Entity"
           },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -15449,9 +16308,138 @@
         ]
       }
     },
+    "/v1/platform/notification-topics": {
+      "post": {
+        "description": "`act` `notify.topic` with `topic` `{app, topic, add, remove}`, up to 100 targets each (`{sub}`, `{sub, org}` or `{sub, staff: true}`). Topics need no registration; the key matches `^[a-z][a-z0-9._-]{0,63}$`. People may leave a topic themselves; only the platform adds them. Unknown people are returned as `unknown`.",
+        "operationId": "changePlatformNotificationTopic",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TopicsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Add people to or remove them from a topic",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.topic\",\"tenant\":{\"id\":\"1789\"},\"topic\":{\"app\":\"default\",\"topic\":\"store-12-news\",\n#   \"add\":[{\"sub\":\"account-77\"}],\"remove\":[{\"sub\":\"account-80\"}]}}\n# Then send to everyone in it: \"notification\":{..., \"topic\":\"store-12-news\"} (no targets),\n# or to every customer: \"audience\":\"customers\"; add \"send_at\":\"2026-12-20T02:00:00Z\" to schedule.\ncurl -X POST https://support.example.com/v1/platform/notification-topics \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
     "/v1/platform/notifications": {
       "post": {
-        "description": "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, channels, fallback, targets, content | template, locale}`. `channels` (default `[\"push\"]`) are any of `push`, `inbox`, `sms`, `email` and `whatsapp`; `fallback` lists up to 3 more, tried in order for each person no earlier channel reached. SMS and WhatsApp send only a registered `template` `{key, vars}`; push, inbox and email take `content` or a template. A target may also be a bare `{phone}` (E.164) or `{email}` for transactional categories; `locale` picks their template text. Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. `client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. `app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. `targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. `content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503.",
+        "description": "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, channels, fallback, targets, content | template, locale}`. `channels` (default `[\"push\"]`) are any of `push`, `inbox`, `sms`, `email` and `whatsapp`; `fallback` lists up to 3 more, tried in order for each person no earlier channel reached. SMS and WhatsApp send only a registered `template` `{key, vars}`; push, inbox and email take `content` or a template. A target may also be a bare `{phone}` (E.164) or `{email}` for transactional categories; `locale` picks their template text. Instead of `targets`, `topic` sends to everyone in a topic of the app and `audience` `customers` or `staff` to everyone of the organization; `send_at` (RFC 3339, up to 30 days ahead) schedules the send. These answer `scheduled` true with zero counts and are fanned out in the background, 500 people per step. Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. `client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. `app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. `targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. `content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503; more sends than the policy's `sends_per_minute` answer 429.",
         "operationId": "sendPlatformNotification",
         "requestBody": {
           "content": {
@@ -15533,6 +16521,16 @@
               }
             },
             "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           },
           "500": {
             "content": {

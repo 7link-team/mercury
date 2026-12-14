@@ -311,7 +311,7 @@ func httpError(err error) huma.StatusError {
 		errors.Is(err, ErrArchiveUnavailable), errors.Is(err, ErrPlatformUnavailable), errors.Is(err, ErrCatalogUnavailable),
 		errors.Is(err, notify.ErrUnavailable):
 		return huma.Error503ServiceUnavailable(err.Error())
-	case errors.Is(err, ErrTooManyRequests):
+	case errors.Is(err, ErrTooManyRequests), errors.Is(err, notify.ErrRateLimited):
 		return huma.NewError(http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, ErrAtCapacity):
 		return huma.Error409Conflict(err.Error())

@@ -155,6 +155,9 @@ type Request struct {
 	Template    *TemplateRef
 	Locale      string
 	Targets     []Target
+	Topic       string    // instead of Targets: everyone in this topic of the app
+	Audience    string    // instead of Targets: customers or staff of the organization
+	SendAt      time.Time // zero or past: now
 }
 
 // Sent answers a send. A repeated client_ref returns the first send.
@@ -163,7 +166,8 @@ type Sent struct {
 	ClientRef string  `json:"client_ref"`
 	Duplicate bool    `json:"duplicate"`
 	Queued    int     `json:"queued" doc:"Deliveries queued or, for the inbox, delivered: one per device, address or inbox"`
-	Skipped   int     `json:"skipped" doc:"Deliveries not made: no device or address, switched off, suppressed or over the per-address limit"`
+	Skipped   int     `json:"skipped" doc:"Deliveries not made: no device or address, switched off, suppressed or over a limit"`
+	Scheduled bool    `json:"scheduled" doc:"Deliveries are queued later: at send_at, or in the background for topics and broadcasts; counts are then 0"`
 }
 
 // payload is what notify_notifications.payload stores.
@@ -172,6 +176,7 @@ type payload struct {
 	Template string            `json:"template,omitempty"`
 	Vars     map[string]string `json:"vars,omitempty"`
 	Locale   string            `json:"locale,omitempty"`
+	Audience string            `json:"audience,omitempty"`
 }
 
 const maxTargets = 100
@@ -199,7 +204,10 @@ func validChannels(channels, fallback []string) bool {
 func (r *Request) validate() bool {
 	if !validRef(r.ClientRef) || !appPattern.MatchString(r.App) || !keyPattern.MatchString(r.Category) ||
 		(r.Priority != "normal" && r.Priority != "high") || (r.CollapseKey != "" && !collapsePattern.MatchString(r.CollapseKey)) ||
-		len(r.Targets) == 0 || len(r.Targets) > maxTargets || !validChannels(r.Channels, r.Fallback) ||
+		len(r.Targets) > maxTargets || !validChannels(r.Channels, r.Fallback) ||
+		(len(r.Targets) == 0) == (r.Topic == "" && r.Audience == "") || (r.Topic != "" && r.Audience != "") ||
+		(r.Topic != "" && !keyPattern.MatchString(r.Topic)) || (r.Audience != "" && !validAudience(r.Audience)) ||
+		(!r.SendAt.IsZero() && r.SendAt.After(time.Now().Add(30*24*time.Hour))) ||
 		(r.Locale != "" && !localePattern.MatchString(r.Locale)) {
 		return false
 	}
@@ -299,7 +307,7 @@ func (s *Service) Send(ctx context.Context, r Request, origin Origin) (Sent, err
 			return Sent{}, ErrUnavailable
 		}
 	}
-	stored := payload{Content: r.Content, Locale: r.Locale}
+	stored := payload{Content: r.Content, Locale: r.Locale, Audience: r.Audience}
 	if r.Template != nil {
 		stored.Template, stored.Vars = r.Template.Key, r.Template.Vars
 	}
@@ -327,6 +335,20 @@ func (s *Service) Send(ctx context.Context, r Request, origin Origin) (Sent, err
 	if category.Disabled {
 		return Sent{}, ErrInvalid
 	}
+	policy, err := s.PolicyFor(ctx, tx, r.Tenant)
+	if err != nil {
+		return Sent{}, err
+	}
+	if policy.SendsPerMinute != nil {
+		var recent int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notify_notifications WHERE tenant_id = ?
+			AND created_at > UTC_TIMESTAMP(6) - INTERVAL 1 MINUTE`, r.Tenant).Scan(&recent); err != nil {
+			return Sent{}, err
+		}
+		if recent >= *policy.SendsPerMinute {
+			return Sent{}, ErrRateLimited
+		}
+	}
 	for _, target := range r.Targets {
 		if (target.Phone != "" || target.Email != "") && category.Kind != "transactional" {
 			return Sent{}, ErrInvalid // marketing goes only to people who can switch it off
@@ -347,13 +369,28 @@ func (s *Service) Send(ctx context.Context, r Request, origin Origin) (Sent, err
 		}
 	}
 	now := time.Now().UTC()
-	expires := now.Add(time.Duration(ttl) * time.Second)
+	sendAt := now
+	if r.SendAt.After(now) {
+		sendAt = r.SendAt.UTC()
+	}
+	expires := sendAt.Add(time.Duration(ttl) * time.Second)
+	kind := targetKind(r)
+	// Scheduled sends, topics and broadcasts are fanned out by the worker.
+	deferred := kind != "actors" || sendAt.After(now.Add(time.Second))
+	var fanout any = now
+	if deferred {
+		fanout = nil
+	}
+	var targetJSON any = string(targets)
+	if kind != "actors" {
+		targetJSON = nil
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO notify_notifications (tenant_id, id, client_ref, app_id, category_key, kind,
-		target_kind, targets, target_count, priority, collapse_key, channels, fallback, template_key, payload, send_at, expires_at,
-		fanout_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, 'actors', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.Tenant, id, r.ClientRef, r.App, r.Category, category.Kind, string(targets), len(r.Targets), r.Priority,
+		target_kind, topic, targets, target_count, priority, collapse_key, channels, fallback, template_key, payload, send_at, expires_at,
+		fanout_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.Tenant, id, r.ClientRef, r.App, r.Category, category.Kind, kind, nullable(r.Topic), targetJSON, len(r.Targets), r.Priority,
 		nullable(r.CollapseKey), strings.Join(r.Channels, ","), nullable(strings.Join(r.Fallback, ",")), nullable(stored.Template),
-		string(body), now, expires, now, now, origin.By); err != nil {
+		string(body), sendAt, expires, fanout, now, origin.By); err != nil {
 		var mysqlError *mysql.MySQLError
 		if errors.As(err, &mysqlError) && mysqlError.Number == 1062 {
 			tx.Rollback()
@@ -369,13 +406,16 @@ func (s *Service) Send(ctx context.Context, r Request, origin Origin) (Sent, err
 			people = append(people, person{index: i, actor: target.Actor, phone: target.Phone, email: target.Email})
 		}
 	}
-	sent := Sent{ID: id, ClientRef: r.ClientRef}
-	if err := s.queueStep(ctx, tx, n, people, 0, &sent); err != nil {
-		return Sent{}, err
+	sent := Sent{ID: id, ClientRef: r.ClientRef, Scheduled: deferred}
+	if !deferred {
+		if err := s.queueStep(ctx, tx, n, people, 0, &sent); err != nil {
+			return Sent{}, err
+		}
 	}
 	if err := writeAudit(ctx, tx, r.Tenant, origin, "notification", id.String(), "create", nil, map[string]any{
 		"client_ref": r.ClientRef, "app": r.App, "category": r.Category, "targets": len(r.Targets), "channels": r.Channels,
-		"fallback": r.Fallback, "template": stored.Template, "queued": sent.Queued, "skipped": sent.Skipped}); err != nil {
+		"fallback": r.Fallback, "template": stored.Template, "topic": r.Topic, "audience": r.Audience, "send_at": sendAt,
+		"queued": sent.Queued, "skipped": sent.Skipped}); err != nil {
 		return Sent{}, err
 	}
 	return sent, tx.Commit()
@@ -417,8 +457,11 @@ func (s *Service) queueStep(ctx context.Context, tx *sql.Tx, n *notification, pe
 	if step > 0 {
 		channels = n.fallback[step-1 : step]
 	}
+	policy, err := s.PolicyFor(ctx, tx, n.tenant)
+	if err != nil {
+		return err
+	}
 	var rows []delivery
-	reached := map[int]bool{}
 	for _, channel := range channels {
 		var found []delivery
 		var err error
@@ -428,19 +471,25 @@ func (s *Service) queueStep(ctx context.Context, tx *sql.Tx, n *notification, pe
 		case "inbox":
 			found, err = s.inboxDeliveries(ctx, tx, n, people)
 		default:
-			found, err = s.addressDeliveries(ctx, tx, n, people, channel)
+			found, err = s.addressDeliveries(ctx, tx, n, people, channel, policy)
 		}
 		if err != nil {
 			return err
 		}
 		for i := range found {
 			found[i].step = step
-			// The inbox is passive: it never counts as reaching someone.
-			if found[i].state != "skipped" && channel != "inbox" {
-				reached[found[i].index] = true
-			}
 		}
 		rows = append(rows, found...)
+	}
+	if err := s.capped(ctx, tx, n, policy, rows); err != nil {
+		return err
+	}
+	reached := map[int64]bool{}
+	for _, d := range rows {
+		// The inbox is passive: it never counts as reaching someone.
+		if d.state != "skipped" && d.channel != "inbox" {
+			reached[personKey(d.index, d.actor)] = true
+		}
 	}
 	for _, d := range rows {
 		if d.state == "skipped" {
@@ -457,7 +506,7 @@ func (s *Service) queueStep(ctx context.Context, tx *sql.Tx, n *notification, pe
 	}
 	var next []person
 	for _, p := range people {
-		if !reached[p.index] {
+		if !reached[personKey(p.index, p.actor)] {
 			next = append(next, p)
 		}
 	}
@@ -465,6 +514,15 @@ func (s *Service) queueStep(ctx context.Context, tx *sql.Tx, n *notification, pe
 		return nil
 	}
 	return s.queueStep(ctx, tx, n, next, step+1, sent)
+}
+
+// personKey identifies a person within one notification: their target
+// position, or for topics and broadcasts their actor.
+func personKey(index int, actor guid.ID) int64 {
+	if index >= 0 {
+		return int64(index)
+	}
+	return -int64(actor)
 }
 
 func knownActors(people []person) ([]any, map[guid.ID][]int) {
@@ -600,13 +658,22 @@ func (s *Service) inboxDeliveries(ctx context.Context, tx *sql.Tx, n *notificati
 
 // addressDeliveries queues SMS, email or WhatsApp to a target's own address
 // or the contact the platform registered for the person.
-func (s *Service) addressDeliveries(ctx context.Context, tx *sql.Tx, n *notification, people []person, channel string) ([]delivery, error) {
+func (s *Service) addressDeliveries(ctx context.Context, tx *sql.Tx, n *notification, people []person, channel string, policy Policy) ([]delivery, error) {
 	kind := "phone"
 	if channel == "email" {
 		kind = "email"
 	}
 	var out []delivery
 	counted := map[string]int{}
+	smsLeft := -1
+	if channel == "sms" && policy.SMSDaily != nil {
+		var today int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM notify_deliveries WHERE tenant_id = ? AND created_at >= UTC_DATE()
+			AND channel = 'sms' AND state <> 'skipped'`, n.tenant).Scan(&today); err != nil {
+			return nil, err
+		}
+		smsLeft = max(*policy.SMSDaily-today, 0)
+	}
 	for _, p := range people {
 		d := delivery{actor: p.actor, index: p.index, channel: channel, state: "skipped", reason: "no_endpoint"}
 		address, locale := p.phone, n.payload.Locale
@@ -671,6 +738,12 @@ func (s *Service) addressDeliveries(ctx context.Context, tx *sql.Tx, n *notifica
 				out = append(out, d)
 				continue
 			}
+			if smsLeft == 0 {
+				d.reason = "tenant_cap"
+				out = append(out, d)
+				continue
+			}
+			smsLeft--
 		}
 		counted[key]++
 		d.state, d.reason, d.endpoint, d.locale = "queued", "", address, locale
@@ -693,16 +766,19 @@ func insertDeliveries(ctx context.Context, tx *sql.Tx, n *notification, rows []d
 			}
 			sqlText.WriteString(`(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'queued', UTC_TIMESTAMP(6), NULL),
 				IF(? = 'queued', NULL, UTC_TIMESTAMP(6)))`)
-			var actor any
+			var actor, index any
 			if !d.actor.Zero() {
 				actor = d.actor
+			}
+			if d.index >= 0 {
+				index = d.index
 			}
 			endpoint := any(nil)
 			if d.state == "queued" {
 				endpoint = nullable(d.endpoint)
 			}
 			values = append(values, n.tenant, actor, nullable(d.channel), nullable(d.app), nullable(d.installation), d.hash, d.hint,
-				n.id, d.index, d.step, endpoint, nullable(d.locale), nullable(d.provider), nullable(d.region), d.state,
+				n.id, index, d.step, endpoint, nullable(d.locale), nullable(d.provider), nullable(d.region), d.state,
 				nullable(d.reason), n.expires, d.state, d.state)
 		}
 		if _, err := tx.ExecContext(ctx, sqlText.String(), values...); err != nil {

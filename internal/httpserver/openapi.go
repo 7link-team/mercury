@@ -52,7 +52,7 @@ var Tags = []Tag{
 		[]string{"/v1/capabilities", "/v1/realtime", "/v1/devices"}},
 	{"Notifications", "A person's notification settings (which categories may reach them, on which channel) and their in-app inbox. " +
 		"Devices register under Realtime and devices; delivery records, usage and the audit trail are in the operations console.",
-		[]string{"/v1/notification-preferences", "/v1/notification-inbox"}},
+		[]string{"/v1/notification-preferences", "/v1/notification-inbox", "/v1/notification-topics"}},
 	{"Notification callbacks", "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, " +
 		"and the one-click unsubscribe link in marketing email. SMS and email report URLs carry the callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.",
 		[]string{"/v1/notification-callbacks", "/v1/notification-unsubscribe"}},
@@ -245,6 +245,25 @@ curl -X POST https://support.example.com/v1/platform/notification-suppressions \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
+const notifyCancelCurl = `# Claims: {"act":"notify.cancel","tenant":{"id":"1789"},"query":{"client_ref":"flash-sale-friday"}}
+curl -X POST https://support.example.com/v1/platform/notification-cancellations \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyTopicCurl = `# Claims: {"act":"notify.topic","tenant":{"id":"1789"},"topic":{"app":"default","topic":"store-12-news",
+#   "add":[{"sub":"account-77"}],"remove":[{"sub":"account-80"}]}}
+# Then send to everyone in it: "notification":{..., "topic":"store-12-news"} (no targets),
+# or to every customer: "audience":"customers"; add "send_at":"2026-12-20T02:00:00Z" to schedule.
+curl -X POST https://support.example.com/v1/platform/notification-topics \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyPolicyCurl = `# Claims: {"act":"notify.policy","tenant":{"id":"1789"},"policy":{"quiet_start":1320,"quiet_end":480,
+#   "time_zone":"Asia/Kuala_Lumpur","marketing_daily":{"push":3,"sms":1},"sms_daily":5000,"sends_per_minute":120}}
+curl -X POST https://support.example.com/v1/platform/notification-policies \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
 const notifyQueryCurl = `# Claims: {"act":"notify.read","tenant":{"id":"1789"},"query":{"client_ref":"order-1029-shipped"}}
 curl -X POST https://support.example.com/v1/platform/notification-queries \
   -H "Content-Type: application/json" \
@@ -301,6 +320,8 @@ var integrations = map[string]integration{
 			"`channels` (default `[\"push\"]`) are any of `push`, `inbox`, `sms`, `email` and `whatsapp`; `fallback` lists up to 3 more, tried in order for each person no earlier channel reached. " +
 			"SMS and WhatsApp send only a registered `template` `{key, vars}`; push, inbox and email take `content` or a template. " +
 			"A target may also be a bare `{phone}` (E.164) or `{email}` for transactional categories; `locale` picks their template text. " +
+			"Instead of `targets`, `topic` sends to everyone in a topic of the app and `audience` `customers` or `staff` to everyone of the organization; " +
+			"`send_at` (RFC 3339, up to 30 days ahead) schedules the send. These answer `scheduled` true with zero counts and are fanned out in the background, 500 people per step. " +
 			"Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. " +
 			"`client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. " +
 			"`app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. " +
@@ -308,9 +329,29 @@ var integrations = map[string]integration{
 			"`content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; " +
 			"optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. " +
 			"The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), " +
-			"and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503.",
+			"and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503; more sends than the policy's `sends_per_minute` answer 429.",
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "curl", "source": notifyCurl},
 			{"lang": "Shell", "label": "curl (SMS, fallback)", "source": notifyMultiCurl}},
+	},
+	"cancelPlatformNotification": {
+		summary: "Cancel a notification",
+		description: "`act` `notify.cancel` with `query` `{id}` or `{client_ref}`. Deliveries still queued become `canceled` and a scheduled, topic or broadcast send stops fanning out. " +
+			"A delivery being sent at that moment may still arrive. Repeating the call answers `already` true.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyCancelCurl}},
+	},
+	"changePlatformNotificationTopic": {
+		summary: "Add people to or remove them from a topic",
+		description: "`act` `notify.topic` with `topic` `{app, topic, add, remove}`, up to 100 targets each (`{sub}`, `{sub, org}` or `{sub, staff: true}`). " +
+			"Topics need no registration; the key matches `^[a-z][a-z0-9._-]{0,63}$`. People may leave a topic themselves; only the platform adds them. Unknown people are returned as `unknown`.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyTopicCurl}},
+	},
+	"putPlatformNotificationPolicy": {
+		summary: "Set the organization's sending policy",
+		description: "`act` `notify.policy` with `policy` `{quiet_start, quiet_end, time_zone, marketing_daily, sms_daily, sends_per_minute, shared}`. " +
+			"Quiet hours (minutes after local midnight, in the device's time zone, else `time_zone`) hold marketing deliveries until they end, or skip them when they end after the notification expires. " +
+			"`marketing_daily` caps marketing notifications per person per UTC day by channel; `sms_daily` caps the organization's SMS per UTC day; `sends_per_minute` caps platform sends. " +
+			"The whole policy is replaced; absent fields inherit the default, which `shared` sets and only the operator organization may send. Without any policy nothing is limited.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyPolicyCurl}},
 	},
 	"putPlatformNotificationContacts": {
 		summary: "Set people's phone, email and locale for notifications",

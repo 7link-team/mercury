@@ -55,6 +55,7 @@ type pending struct {
 	token, locale                                   sql.NullString
 	enabled                                         sql.NullBool
 	endpoint, provider                              sql.NullString
+	zone                                            sql.NullString
 }
 
 // deliverOne sends the next due delivery, if any, and records the attempt.
@@ -73,7 +74,7 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 	var app sql.NullString
 	err = s.db.QueryRowContext(ctx, `SELECT j.tenant_id, j.actor_id, j.channel, j.app_id, j.notification_id, j.conversation_id,
 		j.message_seq, j.call_id, j.expires_at, COALESCE(d.device_token, j.endpoint), COALESCE(d.locale, j.locale), a.enabled,
-		j.endpoint, j.provider
+		j.endpoint, j.provider, d.time_zone
 		FROM notify_deliveries j
 		LEFT JOIN notify_devices d ON d.tenant_id = j.tenant_id AND d.app_id = j.app_id AND d.actor_id = j.actor_id
 			AND d.installation_id = j.installation_id AND d.platform = j.channel AND d.device_token_hash = j.endpoint_hash
@@ -81,7 +82,7 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 		LEFT JOIN actors a ON a.tenant_id = j.tenant_id AND a.id = j.actor_id
 		WHERE j.id = ? AND j.lease_id = ?`, job.id, job.lease).
 		Scan(&p.tenant, &actor, &p.channel, &app, &notification, &conversation, &sequence, &call, &p.expires, &p.token, &p.locale,
-			&p.enabled, &p.endpoint, &p.provider)
+			&p.enabled, &p.endpoint, &p.provider, &p.zone)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil // another replica took over the lease
 	}
@@ -116,6 +117,11 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 	}
 	if reason != "" {
 		return true, s.finish(ctx, job, started, "skipped", reason, Result{}, true)
+	}
+	if message.Marketing {
+		if handled, err := s.quiet(ctx, job, p, started); handled || err != nil {
+			return true, err
+		}
 	}
 	provider := s.apps[p.app].provider(p.channel)
 	if provider == nil || job.attempts > maxAttempts {
@@ -152,6 +158,25 @@ func (s *Service) settle(ctx context.Context, job claimed, started, expires time
 		}
 	}
 	return s.finish(ctx, job, started, "rejected", result.Reason, result, true)
+}
+
+// quiet holds a marketing delivery until the person's quiet hours end, or
+// skips it when they last past its expiry. The held attempt does not count.
+func (s *Service) quiet(ctx context.Context, job claimed, p pending, now time.Time) (bool, error) {
+	policy, err := s.PolicyFor(ctx, s.db, p.tenant)
+	if err != nil {
+		return false, err
+	}
+	until, inside := policy.quietUntil(now, p.zone.String)
+	if !inside {
+		return false, nil
+	}
+	if !until.Before(p.expires) {
+		return true, s.finish(ctx, job, now, "skipped", "quiet_hours", Result{}, true)
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE notify_deliveries SET lease_id = NULL, attempts = attempts - 1, available_at = ?,
+		reason = 'quiet_hours' WHERE id = ? AND lease_id = ?`, until, job.id, job.lease)
+	return true, err
 }
 
 // stored loads a business notification for sending or fan-out.
@@ -224,6 +249,11 @@ func (s *Service) deliverText(ctx context.Context, job claimed, p pending, start
 		}
 		if !ok {
 			return skip("opted_out")
+		}
+	}
+	if n.category.Kind == "marketing" {
+		if handled, err := s.quiet(ctx, job, p, started); handled || err != nil {
+			return err
 		}
 	}
 	address := p.endpoint.String
@@ -332,6 +362,7 @@ func (s *Service) prepareBusiness(ctx context.Context, p pending, message *Messa
 		title, body = r.Subject, r.Text
 	}
 	message.NotificationID, message.Category, message.High = p.notification, category, priority == "high"
+	message.Marketing = kind == "marketing"
 	message.CollapseKey = collapse.String
 	message.Title, message.Body = title, body
 	message.LocKey, message.LocArgs, message.Link, message.Data = content.LocKey, content.LocArgs, content.Link, content.Data
@@ -425,7 +456,12 @@ func (s *Service) finish(ctx context.Context, job claimed, started time.Time, st
 func (s *Service) Deliver(ctx context.Context, logger *slog.Logger) {
 	for ctx.Err() == nil {
 		operation, cancel := context.WithTimeout(ctx, 12*time.Second)
+		fanned, err := s.fanOutDue(operation)
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("notification fan-out failed", "error", err)
+		}
 		found, err := s.deliverOne(operation)
+		found = found || fanned
 		cancel()
 		if err != nil && ctx.Err() == nil {
 			logger.Warn("notification delivery failed", "error", err)

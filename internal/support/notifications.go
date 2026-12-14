@@ -282,12 +282,13 @@ func registerNotifications(api huma.API, s *Service) {
 			return completedAction{Completed: err == nil}, err
 		})
 	registerNotifyChannels(api, s)
+	registerNotifyScheduling(api, s)
 }
 
 // platformOperation registers a POST that takes one platform assertion.
 func platformOperation[O any](api huma.API, path, id string, handler func(context.Context, string) (O, error)) {
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: path, OperationID: id,
-		MaxBodyBytes: 20 << 10, Errors: []int{400, 401, 403, 404, 409, 503}},
+		MaxBodyBytes: 20 << 10, Errors: []int{400, 401, 403, 404, 409, 429, 503}},
 		func(ctx context.Context, in *platformInput) (*response[O], error) {
 			return respond(handler(ctx, in.Body.Assertion))
 		})
@@ -316,6 +317,9 @@ type notificationClaims struct {
 	Fallback    []string            `json:"fallback"`
 	Template    *notify.TemplateRef `json:"template"`
 	Locale      string              `json:"locale"`
+	Topic       string              `json:"topic"`
+	Audience    string              `json:"audience"`
+	SendAt      string              `json:"send_at"`
 }
 
 // NotificationSent answers a platform send.
@@ -366,8 +370,14 @@ func (s *Service) platformNotify(ctx context.Context, token string) (result Noti
 	}
 	defer settle(&err)
 	var n notificationClaims
-	if len(claims.Notification) == 0 || json.Unmarshal(claims.Notification, &n) != nil || len(n.Targets) == 0 || len(n.Targets) > 100 {
+	if len(claims.Notification) == 0 || json.Unmarshal(claims.Notification, &n) != nil || len(n.Targets) > 100 {
 		return NotificationSent{}, ErrInvalid
+	}
+	var sendAt time.Time
+	if n.SendAt != "" {
+		if sendAt, err = time.Parse(time.RFC3339, n.SendAt); err != nil {
+			return NotificationSent{}, ErrInvalid
+		}
 	}
 	tenant, err := s.ensureOrgs(ctx, claims.Tenant)
 	if err != nil {
@@ -390,8 +400,11 @@ func (s *Service) platformNotify(ctx context.Context, token string) (result Noti
 	}
 	result.Sent, err = s.notifier.Send(ctx, notify.Request{Tenant: tenant, ClientRef: n.ClientRef, App: n.App, Category: n.Category,
 		Priority: n.Priority, CollapseKey: n.CollapseKey, TTLSeconds: n.TTLSeconds, Content: n.Content, Targets: n.Targets,
-		Channels: n.Channels, Fallback: n.Fallback, Template: n.Template, Locale: n.Locale},
-		platformOrigin(claims))
+		Channels: n.Channels, Fallback: n.Fallback, Template: n.Template, Locale: n.Locale, Topic: n.Topic, Audience: n.Audience,
+		SendAt: sendAt}, platformOrigin(claims))
+	if errors.Is(err, notify.ErrRateLimited) {
+		return NotificationSent{}, RetryAfter(60)
+	}
 	return result, err
 }
 

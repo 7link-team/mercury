@@ -61,6 +61,7 @@ type Message struct {
 
 	NotificationID guid.ID
 	Category       string
+	Marketing      bool
 	High           bool
 	CollapseKey    string
 	Title, Body    string
