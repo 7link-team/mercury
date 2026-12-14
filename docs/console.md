@@ -36,6 +36,7 @@ The existing date-range operations report stays in the workbench. The console sh
   - Changes apply to every replica within 5 seconds, without a restart.
   - Each change records the old value, new value, operator, time and reason.
   - Secret values are write-only.
+- **Integrations** (operators only): the notification providers (push apps, SMS and its routes, the email gateway, WhatsApp) with write-only secrets, tests and a change history; see [Integrations](#integrations).
 - **Excluded:**
   - editing tenants, staff or queues (the workbench does this);
   - settings that need a restart (database, Redis, S3, listen addresses, `IM_OPERATOR_TENANT`, `IM_SETTINGS_KEY`);
@@ -226,10 +227,12 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 
 `/console/notifications/policy` shows the organization's sending policy read only ([notifications.md](notifications.md#policies)): quiet hours, the time zone for people whose device gave none, marketing notifications per person per UTC day for push, SMS, email and WhatsApp, SMS per organization per UTC day, and platform sends per minute. The business server sets the policy with `notify.policy` assertions (`POST /v1/platform/notification-policies`); the page says so and links to the Help center's notifications article.
 
+An operator viewing the platform's own organization (no `tenant`) edits the platform default (D5 of [provider-config.md](provider-config.md)) at `/console/notifications/policy/edit` with `PUT /v1/console/notification-policy`: quiet hours on or off with start and end times (`HH:MM`, different), the time zone (a list of IANA zones, "Not set (UTC)", and a button for the zone the browser detects), marketing caps per channel (0–1000), SMS per day and sends per minute (0–10,000,000); an empty field means no limit. Save asks for confirmation; the body has no reason field, so the confirm step has none, and the change is recorded in the notification audit (`policy` entity, source `console`). The editor is offered only while that organization has no policy of its own, because only then is its effective policy the platform default; otherwise a notice explains why it cannot be edited here.
+
 | Dimension | Decision |
 |---|---|
 | Evidence | `GET /v1/console/notification-policy` (`getNotificationPolicy`, `internal/support/notify_channels.go`; `PolicyView` `{own, effective}` of `notify.Policy`, `internal/notify/policy.go`). |
-| Scope | One row per setting with its effective value and its source: "This organization" when `own` sets the field (per channel for marketing caps), else "Platform default". Excluded: editing, the platform default on its own, history (the audit tab's `policy` entity has it). |
+| Scope | One row per setting with its effective value and its source: "This organization" when `own` sets the field (per channel for marketing caps), else "Platform default". Operators edit the platform default from their own organization (above). Excluded: editing organizations' policies, history (the audit tab's `policy` entity has it). |
 | Rollout | None. |
 | Workflow | Read only; the organization picker reloads it. No days or filters: the address keeps only `tenant`. |
 | Exceptions | Loading; load failure with Try again; no own policy (`own` absent): a notice that every value comes from the platform default, and the table; 404 (an organization that does not exist or is not the caller's): a notice instead of the table. "All organizations" has no single policy and the server refuses `*`, so the page asks the operator to choose an organization and sends nothing. |
@@ -237,10 +240,10 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 | Deletion and retention | None. |
 | Access control | As the other tabs: own organization for administrators, any slug for operators; `tenant` is sent only by operators. |
 | Calculations | Quiet hours are minutes after local midnight shown as `HH:MM–HH:MM`, with "(next day)" when the end is before the start; a field absent from `effective` shows "No limit" (quiet hours "None", time zone "Not set (UTC)"). |
-| Modes | View only. |
-| Field dependencies | Effective values come from the server's merge of own over default; the page only compares `own` to mark the source. |
-| State actions | None. |
-| Validation | None (no input). |
+| Modes | View; for operators on their own organization without an own policy, edit of the platform default. |
+| Field dependencies | Effective values come from the server's merge of own over default; the page only compares `own` to mark the source. The editor starts from the effective values. |
+| State actions | Edit the default: Save → confirm → saved notice; Cancel returns to the view. A 400 shows the server's message. |
+| Validation | Editor: times required and different when quiet hours are on; whole numbers within the bounds above. |
 | Data model | None. |
 | Time audit | None. |
 | Indexes | None. |
@@ -257,6 +260,42 @@ Every replica checks `runtime_setting_changes` every 5 seconds (row count and la
 | Acceptance traceability | No Figma designs; screenshots at 1440, 900 and 390 px in light and dark, and in zh-CN and ms-MY. |
 | Responsive delivery | Desktop and tablet: a three-column table. Phone: one card per setting. |
 | Precision | One request per visit or organization change; not polled. |
+
+## Integrations
+
+`/console/integrations` (operators only) edits the notification providers of phase C1 of [provider-config.md](provider-config.md) through the API above. Tabs: Push apps (`/console/integrations`), SMS, SMS routes, Email, WhatsApp (`/console/integrations/{sms|routes|email|whatsapp}`) and Changes (`/console/integrations/changes?kind=`). An item opens in a drawer at `/console/integrations/{tab}/{name}` (`new` adds a push app or SMS provider; the single kinds have only `default`), and its test in a dialog over the drawer at `…/{name}/test`. Storage, mailboxes and calls (C2–C4) are not shown yet.
+
+| Dimension | Decision |
+|---|---|
+| Evidence | `listIntegrations`, `putIntegration`, `resetIntegration`, `testIntegration`, `listIntegrationChanges` (`internal/support/integrations.go`, `internal/providers/store.go`); document fields and checks of `internal/notify/{config,providers,messaging}.go`. |
+| Scope | Included: list per kind with source, disabled state and problem; add, edit, disable, enable, reset or remove with a reason; test with unsaved values; change history. Excluded: C2–C4 kinds, per-organization accounts, `IM_SETTINGS_KEY` and `IM_CONSOLE_LOCK` (deployment configuration). |
+| Rollout | None; without console values nothing changes. |
+| Workflow | Item: absent → saved (console) → disabled ↔ enabled → reset (back to the environment) or removed (no environment value). Save and reset need a reason and a confirm step. A stale revision (409) reloads the list, keeps the input and asks to save again; a refused document (422) shows the server's reason in the drawer. |
+| Exceptions | Loading; load failure with the stale-data notice; no items ("Not configured" with Configure for single kinds); `editable: false`: a banner "set IM_SETTINGS_KEY", forms read-only, tests allowed; a locked kind: a banner naming `IM_CONSOLE_LOCK`, read-only, tests allowed; `problem: unreadable`: a badge and a notice to enter every secret again; an unknown item in the address: a not-found notice in the drawer; SMS providers without routes: a notice that SMS is not sent yet. |
+| Audit | Saves, disables, resets and tests are recorded by the server; the Changes tab lists them with item, action, test outcome, operator, reason and the documents with secrets as `***`. |
+| Deletion and retention | Reset and remove delete the console value; change rows are kept. |
+| Access control | Operators only (the view is not created for other administrators; the server answers 403). Secrets are never returned or shown. |
+| Calculations | None. |
+| Modes | List (Edit or View, Test), create (push apps and SMS providers: name field), edit, view (read-only states). Test dialog: push channel (`apns`, `pushkit` when PushKit is on, `fcm`) and device token; phone number, template code or name, variables (`name=value`, comma-separated) and, for WhatsApp, the template language; email address and subject; text; optional reason. |
+| Field dependencies | Push: APNs (key, key ID, team ID, topic, PushKit, sandbox) and FCM (project ID, service account) each behind a switch, at least one on. SMS: type `aliyun` (AccessKey ID and secret, signature) or `onewaysms` (username, password, sender ID, prefix), optional endpoint. Routes: rows of prefix → saved, enabled SMS provider, `*` required, plus the callback key. Email: URL, token, from, Message-ID domain, public URL, callback key. WhatsApp: phone number ID, access token, app secret, verify token, optional API version and endpoint. An environment push app that reads its key from a file shows the path and asks for the file, since console documents carry key content. |
+| State actions | Secrets show Set or Not set with Replace (and Clear for optional secrets; every C1 secret is required); a sent `{"set": true}` keeps the stored value. Key fields read a `.p8` or JSON file (at most 64 KB) into the document without displaying it, or take pasted text. The Enabled switch saves the item disabled or enabled. Reset is offered when the source is the console: "Reset to environment value" when the environment has the item, else "Remove". |
+| Validation | Names `^[a-z][a-z0-9_-]{0,63}$`, unique per kind; secrets with their minimum lengths (32 for callback keys, gateway token and app secret; 16 for the verify token), no control characters; JSON service accounts must parse; route prefixes `*` or 1–8 digits without a leading 0, unique, each with a provider, `*` present; reason 1–200 characters. The server checks the whole configuration again. |
+| Data model | None in the browser; see provider-config.md. |
+| Time audit | `updated_at` of console items is shown. |
+| Indexes | None. |
+| DDL | None. |
+| Localization | zh-CN, en-US and ms-MY with the same keys; field names also show their JSON key. |
+| Configuration | `IM_SETTINGS_KEY` and `IM_CONSOLE_LOCK` decide the read-only states. |
+| States | Source console or environment, "Also in environment", disabled, unreadable, locked, new. |
+| Core workflow impact | Saved items apply on every replica within 5 seconds (server). |
+| Existing data impact | None. |
+| Provider dependencies | Tests reach the real provider. |
+| Compatibility | Needs a server with the integration endpoints; an older server answers 404 and the page shows the load failure. |
+| Conflicts | Two operators: the revision check refuses the later save. |
+| Testability | `test/routes.mjs` (addresses, invalid names and tabs), `test/sdk.mjs` (endpoints), and screenshots against mocked responses: each tab, editors, a 422 reason, a route error, the confirm step, a test result, `editable: false` and a locked kind. |
+| Acceptance traceability | No Figma designs; screenshots at 1440, 900 and 390 px in light and dark, and zh-CN and ms-MY at 1440 and 390 px. |
+| Responsive delivery | Desktop and tablet: rows with Edit and Test, a 560 px drawer. Phone: rows wrap with full-width actions; the drawer and the test dialog are full-screen sheets with the actions pinned at the bottom. |
+| Precision | One request per visit; not polled. |
 
 ## Review dimensions
 

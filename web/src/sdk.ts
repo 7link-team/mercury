@@ -336,6 +336,46 @@ export interface ConsoleSettingChange {
   id: string; name: string; old_value: unknown; new_value: unknown; reason: string;
   changed_at: string; changed_by: string; changed_by_login: string;
 }
+/** Provider configuration kinds the console edits (docs/provider-config.md, phase C1). */
+export type IntegrationKind = "push_app" | "sms" | "sms_routes" | "email" | "whatsapp";
+/** How a secret field reads back: whether a value is stored. Send it back unchanged to keep the value, "" to clear it, or a string to replace it. */
+export interface IntegrationSecret { set: boolean }
+export type IntegrationDocument = Record<string, unknown>;
+export interface Integration {
+  kind: IntegrationKind; name: string;
+  /** `console` when a console value is stored, else `environment` (IM_PUSH_CONFIG). */
+  source: "console" | "environment";
+  /** Whether the environment has this item, so a reset returns to it. */
+  environment: boolean;
+  disabled: boolean;
+  /** The item's fields; secret fields read as {"set": boolean}. */
+  document: IntegrationDocument;
+  /** The latest change other than a test; "0" when none. */
+  revision: string;
+  updated_at?: string; updated_by?: string;
+  /** `unreadable`: the stored secrets do not decrypt and the environment value stays; `locked`: IM_CONSOLE_LOCK names the kind. */
+  problem?: "unreadable" | "locked";
+}
+export interface IntegrationKindInfo { kind: IntegrationKind; locked: boolean; single: boolean; secrets: string[] }
+export interface Integrations {
+  /** False without IM_SETTINGS_KEY: nothing can be saved. */
+  editable: boolean; kinds: IntegrationKindInfo[]; items: Integration[];
+}
+export interface IntegrationSave { document: IntegrationDocument; revision: string; reason: string; disabled?: boolean }
+/** The target of a test: a device token (with `channel`), an E.164 number or an email address. */
+export interface IntegrationProbe {
+  to: string; channel?: "apns" | "pushkit" | "fcm"; subject?: string; text?: string; template?: string; locale?: string; params?: Record<string, string>;
+}
+export interface IntegrationTest { document?: IntegrationDocument; probe: IntegrationProbe; reason?: string }
+export interface IntegrationResult { outcome: "accepted" | "retry" | "rejected" | "invalid_endpoint"; status: number; reason?: string; message_id?: string }
+export interface IntegrationChange {
+  id: string; kind: IntegrationKind; name: string; action: "save" | "disable" | "reset" | "test";
+  /** Documents with secrets as "***"; null when absent. */
+  old_document: IntegrationDocument | null; new_document: IntegrationDocument | null;
+  /** A test's outcome and the end of the address. */
+  result: { to?: string; channel?: string; outcome?: string; status?: number; reason?: string } | null;
+  reason: string; changed_at: string; changed_by: string; changed_by_login: string;
+}
 export interface RealtimeUsers { connections: number; nodes: { node: string; connections: number; users: number }[]; users: OnlineUser[]; truncated?: boolean }
 export interface ConversationContext extends ClientContext {
   client_ip?: string; location?: VisitorLocation; user_agent?: string; created_at?: string;
@@ -843,6 +883,38 @@ export class SupportClient {
   /** Setting changes, newest first, 50 per page. */
   consoleSettingChanges(after = "") {
     return this.request<ConsoleSettingChange[]>("GET", "/v1/console/settings/changes" + (after ? "?after=" + encodeURIComponent(after) : ""));
+  }
+
+  /** Every notification provider item with its source and revision; secrets read as {"set": boolean}. Operators only. */
+  consoleIntegrations() { return this.request<Integrations>("GET", "/v1/console/integrations"); }
+
+  private integration(kind: IntegrationKind, name: string) {
+    return "/v1/console/integrations/" + encodeURIComponent(kind) + "/" + encodeURIComponent(name);
+  }
+
+  /** Creates or replaces a console value; `disabled` keeps the document but leaves the item out. */
+  saveIntegration(kind: IntegrationKind, name: string, save: IntegrationSave) {
+    return this.request<{ completed: boolean }>("PUT", this.integration(kind, name), save);
+  }
+
+  /** Removes the console value: the environment's applies again, or the item goes. */
+  resetIntegration(kind: IntegrationKind, name: string, revision: string, reason: string) {
+    return this.request<{ completed: boolean }>("DELETE", this.integration(kind, name) + "?" + new URLSearchParams({ revision, reason }));
+  }
+
+  /** Sends one test message with the submitted (unsaved) document, or with the item in effect; nothing is saved. */
+  testIntegration(kind: IntegrationKind, name: string, test: IntegrationTest) {
+    return this.request<IntegrationResult>("POST", this.integration(kind, name) + "/test", test);
+  }
+
+  /** Saves, disables, resets and tests, newest first, 50 per page. */
+  consoleIntegrationChanges(query: { kind?: IntegrationKind; after?: string } = {}) {
+    return this.request<IntegrationChange[]>("GET", "/v1/console/integrations/changes" + search(query));
+  }
+
+  /** Replaces the platform default sending policy; organizations' own policies stay theirs. Operators only. */
+  updateNotificationPolicy(policy: NotificationPolicy) {
+    return this.request<{ completed: boolean }>("PUT", "/v1/console/notification-policy", policy);
   }
 
   /** Business notifications with their delivery counts. Administrators read their own organization; operators any, or `*`. */

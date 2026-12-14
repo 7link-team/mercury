@@ -1,6 +1,6 @@
 import {
   APIError, type NotificationAuditRecord, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationDetail, type NotificationPage,
-  type NotificationPolicyView, type NotificationRecord, type NotificationRecordQuery, type NotificationState, type NotificationUsage, type NotificationUsageQuery,
+  type NotificationPolicy, type NotificationPolicyView, type NotificationRecord, type NotificationRecordQuery, type NotificationState, type NotificationUsage, type NotificationUsageQuery,
   type SupportClient,
 } from "../sdk";
 import {
@@ -21,7 +21,10 @@ import {
  * delivery opens in a drawer (a full-screen sheet on phones). Usage is one
  * request of up to 2000 rows for at most 400 UTC days. The policy tab shows the
  * organization's effective sending policy and which values it inherits; the
- * business server sets it, so there is nothing to edit here.
+ * business server sets organizations' policies. An operator viewing the
+ * platform's own organization edits the platform default
+ * (/console/notifications/policy/edit) while that organization has no policy
+ * of its own, since only then is the effective policy the default.
  */
 
 type Route = Extract<ConsoleRoute, { page: "notifications" }>;
@@ -36,6 +39,16 @@ const tabFilters: Record<NotificationTab, (keyof NotificationFilters)[]> = {
 const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit", usage: "noUsage", policy: "policyNoOwn" };
 /** The channels a marketing cap can name, in display order. */
 const marketingChannels = ["push", "sms", "email", "whatsapp"];
+/** The server's bounds of policy values (notify.Policy.validate). */
+const marketingMax = 1000;
+const policyMax = 10_000_000;
+
+/** The platform default policy as the editor holds it: times as HH:MM and limits as text, empty for no limit. */
+interface PolicyDraft {
+  quiet: boolean; start: string; end: string; zone: string; daily: Record<string, string>; sms: string; rate: string;
+  confirm?: boolean; busy?: boolean; message?: { text: string; tone: "bad" | "warn" };
+}
+const fromClock = (text: string) => { const [hours, minutes] = text.split(":").map(Number); return hours * 60 + minutes; };
 /** The server's limits for usage: days between the first and last day, rows per answer, and the default span. */
 const usageMaxDays = 400;
 const usageMaxRows = 2000;
@@ -145,6 +158,10 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
   let policy: NotificationPolicyView | undefined;
   /** The organization the policy was asked for does not exist or is not the caller's to read. */
   let policyMissing = false;
+  /** The address asks for the platform default editor. */
+  let editing = false;
+  let policyDraft: PolicyDraft | undefined;
+  let policyNote = "";
   let next = "";
   let phase: "loading" | "ready" | "failed" | "more" | "invalid" = "loading";
   let listError = "";
@@ -412,12 +429,128 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     ].filter((node): node is HTMLElement => !!node);
   }
 
+  /** The operator looks at the platform's own organization, whose inherited values are the platform default. */
+  const platformView = () => operator && (!tenant() || tenant() === own.slug);
+  /** The default can be edited while the platform's organization has no policy of its own. */
+  const defaultEditable = () => platformView() && !!policy && !policy.own;
+
+  function startDraft(effective: NotificationPolicy): PolicyDraft {
+    const daily = effective.marketing_daily ?? {};
+    const text = (value?: number) => value === undefined ? "" : String(value);
+    return {
+      quiet: effective.quiet_start !== undefined && effective.quiet_end !== undefined,
+      start: clockTime(effective.quiet_start ?? 22 * 60), end: clockTime(effective.quiet_end ?? 8 * 60), zone: effective.time_zone ?? "",
+      daily: Object.fromEntries(marketingChannels.map(channel => [channel, text(daily[channel])])), sms: text(effective.sms_daily), rate: text(effective.sends_per_minute),
+    };
+  }
+
+  function policyBody(d: PolicyDraft): NotificationPolicy {
+    const body: NotificationPolicy = {};
+    if (d.quiet) { body.quiet_start = fromClock(d.start); body.quiet_end = fromClock(d.end); }
+    if (d.zone) body.time_zone = d.zone;
+    const daily = Object.fromEntries(marketingChannels.filter(channel => d.daily[channel].trim() !== "").map(channel => [channel, Number(d.daily[channel])]));
+    if (Object.keys(daily).length) body.marketing_daily = daily;
+    if (d.sms.trim() !== "") body.sms_daily = Number(d.sms);
+    if (d.rate.trim() !== "") body.sends_per_minute = Number(d.rate);
+    return body;
+  }
+
+  function policyEditor(d: PolicyDraft): Node[] {
+    const disabled = !!d.confirm || !!d.busy;
+    const number = (id: string, label: string, value: string, max: number, set: (value: string) => void) => {
+      const input = h("input", { id, type: "number", min: 0, max, step: 1, inputmode: "numeric", value, placeholder: t("noLimit"), disabled,
+        "aria-describedby": id + "-hint" }) as HTMLInputElement;
+      input.addEventListener("input", () => set(input.value));
+      return h("div", { class: "field" }, h("label", { for: id }, label), input, h("small", { id: id + "-hint" }, t("policyLimitHint", { max: num(max) })));
+    };
+    const quiet = h("input", { id: "policy-quiet", type: "checkbox", role: "switch", checked: d.quiet, disabled }) as HTMLInputElement;
+    quiet.addEventListener("change", () => { d.quiet = quiet.checked; drawList(); document.getElementById("policy-quiet")?.focus(); });
+    const clock = (id: string, label: Key, value: string, set: (value: string) => void) => {
+      const input = h("input", { id, type: "time", step: 60, required: true, value, disabled }) as HTMLInputElement;
+      input.addEventListener("input", () => { set(input.value); input.setCustomValidity(""); });
+      return h("div", { class: "field" }, h("label", { for: id }, t(label)), input);
+    };
+    const detected = timeZone();
+    const zones = [...new Set([...(Intl.supportedValuesOf?.("timeZone") ?? []), "UTC", detected, ...(d.zone ? [d.zone] : [])])].sort();
+    const zone = h("select", { id: "policy-zone", disabled, "aria-describedby": "policy-zone-hint" }, h("option", { value: "" }, t("policyNoZone")),
+      ...zones.map(name => h("option", { value: name, selected: name === d.zone }, name))) as HTMLSelectElement;
+    zone.addEventListener("change", () => { d.zone = zone.value; drawList(); document.getElementById("policy-zone")?.focus(); });
+    const useDetected = d.zone === detected ? null : h("button", { type: "button", class: "outline small", id: "policy-zone-detected", disabled }, t("policyZoneUse", { zone: detected }));
+    useDetected?.addEventListener("click", () => { d.zone = detected; drawList(); document.getElementById("policy-zone")?.focus(); });
+    const fields = h("fieldset", { class: "editor-fields", disabled },
+      h("div", { class: "field policy-quiet" }, h("label", { class: "switch", for: "policy-quiet" }, quiet, h("span", {}, t("policyQuietOn"))),
+        h("small", {}, t("policyQuietHint"))),
+      d.quiet ? h("div", { class: "policy-clock" },
+        clock("policy-start", "policyQuietStart", d.start, value => { d.start = value; }),
+        clock("policy-end", "policyQuietEnd", d.end, value => { d.end = value; })) : null,
+      h("div", { class: "field policy-zone" }, h("label", { for: "policy-zone" }, t("policyZone")), zone,
+        h("small", { id: "policy-zone-hint" }, t("policyZoneHint"), " ", t("policyZoneDetected", { zone: detected })), useDetected),
+      ...marketingChannels.map(channel => number("policy-daily-" + channel, t("policyMarketing", { channel: tOr("channel_" + channel, channel) }),
+        d.daily[channel], marketingMax, value => { d.daily[channel] = value; })),
+      number("policy-sms", t("policySMS"), d.sms, policyMax, value => { d.sms = value; }),
+      number("policy-rate", t("policyRate"), d.rate, policyMax, value => { d.rate = value; }));
+    const actions = h("div", { class: "actions" });
+    const button = (label: string, kind: string, id: string, onClick?: () => void) => {
+      const element = h("button", { type: onClick ? "button" : "submit", class: kind, id, disabled: !!d.busy }, label);
+      if (onClick) element.addEventListener("click", onClick);
+      return element;
+    };
+    if (d.confirm) {
+      actions.append(h("p", { class: "confirm" }, t("policyConfirm")),
+        button(d.busy ? t("saving") : t("confirm"), "", "policy-confirm", () => void savePolicy(d)),
+        button(t("back"), "outline", "policy-back", () => { d.confirm = false; drawList(); document.getElementById("policy-save")?.focus(); }));
+    } else {
+      actions.append(button(t("save"), "", "policy-save"),
+        button(t("cancel"), "outline", "policy-cancel", () => address.up(route({ edit: undefined }))));
+    }
+    const form = h("form", { class: "editor policy-editor", "aria-labelledby": "policy-edit-title" },
+      h("h2", { id: "policy-edit-title" }, t("policyEditTitle")), h("p", { class: "hint" }, t("policyEditLead")), fields,
+      d.message ? h("p", { class: "notice " + d.message.tone, role: "alert", id: "policy-message", tabindex: -1 }, d.message.text) : "",
+      actions);
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const end = document.getElementById("policy-end") as HTMLInputElement | null;
+      end?.setCustomValidity(d.quiet && d.start === d.end ? t("policyQuietSame") : "");
+      if (!form.reportValidity()) return;
+      d.confirm = true;
+      d.message = undefined;
+      drawList();
+      document.getElementById("policy-confirm")?.focus();
+    });
+    return [form];
+  }
+
+  async function savePolicy(d: PolicyDraft) {
+    d.busy = true;
+    drawList();
+    try {
+      await client.updateNotificationPolicy(policyBody(d));
+      policyDraft = undefined;
+      policyNote = t("policySaved");
+      address.up(route({ edit: undefined }));
+      await loadPolicy();
+      document.getElementById("policy-edit")?.focus();
+      return;
+    } catch (cause) {
+      if (deny(cause)) return;
+      d.busy = false;
+      d.confirm = false;
+      d.message = { text: errorText(cause), tone: "bad" };
+    }
+    drawList();
+    document.getElementById("policy-message")?.focus();
+  }
+
   interface PolicyRow { label: string; hint?: string; value: Node | string; inherited: boolean }
   function policyView(): Node[] {
     const note = h("p", { class: "notice info policy-note", role: "note" }, t("policyNote"), " ",
       h("a", { href: formatHelp(locale(), "notifications") }, t("policyHelp")));
     if (all()) return [notice(t("policyChooseOrg")), note];
     if (policyMissing || !policy) return [notice(t("policyMissing"), "warn"), note];
+    if (editing && defaultEditable()) {
+      policyDraft ??= startDraft(policy.effective ?? {});
+      return policyEditor(policyDraft);
+    }
     const own = policy.own;
     const effective = policy.effective ?? {};
     const daily = effective.marketing_daily ?? {};
@@ -436,9 +569,13 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
       { label: t("colPolicySource"), value: row => row.inherited ? badge(t("policyDefaultSource"), "state-muted") : badge(t("policyOwnSource"), "state-ok") },
     ], items);
     list.classList.add("records-table", "policy-table");
+    const head = h("div", { class: "section-head policy-head" }, h("h2", { id: "policy-title" }, t("policyTitle")));
+    if (defaultEditable()) head.append(h("a", { class: "button outline", id: "policy-edit", href: formatConsole(route({ edit: true })) }, t("policyEdit")));
     return [
+      policyNote ? h("p", { class: "notice ok", role: "status" }, policyNote) : null,
       own ? null : notice(t("policyNoOwn")),
-      h("section", { class: "record-section", "aria-labelledby": "policy-title" }, h("h2", { id: "policy-title" }, t("policyTitle")), list),
+      platformView() ? h("p", { class: "notice info", role: "note" }, t(own ? "policyOwnBlocks" : "policyDefaultNote")) : null,
+      h("section", { class: "record-section", "aria-labelledby": "policy-title" }, head, list),
       note,
     ].filter((node): node is HTMLElement => !!node);
   }
@@ -642,11 +779,20 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     element, load, render, poll: false,
     route(next, shown) {
       if (next.page !== "notifications") return;
-      const { page: _page, tab: nextTab, id: _id, ...nextFilters } = next;
+      const { page: _page, tab: nextTab, id: _id, edit: nextEdit, ...nextFilters } = next;
       const before = JSON.stringify([tab, filters]);
       tab = nextTab ?? "business";
       filters = nextFilters;
       const changed = before !== JSON.stringify([tab, filters]);
+      if (editing !== !!nextEdit || changed) {
+        editing = !!nextEdit;
+        policyDraft = undefined;
+        if (editing || changed) policyNote = "";
+        if (shown && !changed && tab === "policy") {
+          drawList();
+          document.getElementById(editing ? "policy-quiet" : "policy-edit")?.focus();
+        }
+      }
       if (shown && changed) drawControls();
       if (shown && key() !== listKey) { listKey = key(); void loadList(); }
       showRecord(next, shown);

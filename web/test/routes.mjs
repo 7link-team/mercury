@@ -95,6 +95,7 @@ test("console addresses", () => {
     ["/console/notifications/usage?tenant=*&from=2026-11-15&to=2026-12-14&channel=sms", { page: "notifications", tab: "usage", tenant: "*", from: "2026-11-15", to: "2026-12-14", channel: "sms" }],
     ["/console/notifications/policy", { page: "notifications", tab: "policy", id: undefined, tenant: undefined }],
     ["/console/notifications/policy?tenant=shop-7", { page: "notifications", tab: "policy", tenant: "shop-7" }],
+    ["/console/notifications/policy/edit", { page: "notifications", tab: "policy", edit: true, id: undefined }],
   ];
   for (const [address, route] of cases) {
     const parsed = parse(parseConsole, address);
@@ -116,7 +117,39 @@ test("console addresses", () => {
     "/console/notifications/policy?tenant=*");
   for (const unknown of ["/console/billing", "/console/live/x", "/console/queues/a/b", "/console.html/live", "/consoles",
     "/console/notifications/1/2", "/console/notifications/audit/1", "/console/notifications/deliveries/x", "/console/notifications/deliveries/0",
-    "/console/notifications/usage/1", "/console/notifications/policy/1", "/console/notifications/policy/shop-7"]) {
+    "/console/notifications/usage/1", "/console/notifications/policy/1", "/console/notifications/policy/shop-7",
+    "/console/notifications/policy/edit/1", "/console/notifications/audit/edit"]) {
+    assert.deepEqual(parse(parseConsole, unknown), { page: "not-found" }, unknown);
+  }
+});
+
+test("console integration addresses", () => {
+  const cases = [
+    ["/console/integrations", { page: "integrations", tab: "push", item: undefined, test: undefined }],
+    ["/console/integrations/sms", { page: "integrations", tab: "sms" }],
+    ["/console/integrations/routes", { page: "integrations", tab: "routes" }],
+    ["/console/integrations/whatsapp", { page: "integrations", tab: "whatsapp" }],
+    ["/console/integrations/push/ios-main", { page: "integrations", tab: "push", item: "ios-main" }],
+    ["/console/integrations/push/new", { page: "integrations", tab: "push", item: "new" }],
+    ["/console/integrations/push/ios-main/test", { page: "integrations", tab: "push", item: "ios-main", test: true }],
+    ["/console/integrations/sms/oneway_my/test", { page: "integrations", tab: "sms", item: "oneway_my", test: true }],
+    ["/console/integrations/email/default", { page: "integrations", tab: "email", item: "default" }],
+    ["/console/integrations/routes/default/test", { page: "integrations", tab: "routes", item: "default", test: true }],
+    ["/console/integrations/changes", { page: "integrations", tab: "changes", kind: undefined }],
+    ["/console/integrations/changes?kind=sms_routes", { page: "integrations", tab: "changes", kind: "sms_routes" }],
+  ];
+  for (const [address, route] of cases) {
+    const parsed = parse(parseConsole, address);
+    for (const [key, value] of Object.entries(route)) assert.deepEqual(parsed[key], value, address + " " + key);
+    assert.equal(formatConsole(parsed), address, "format " + address);
+  }
+  // The push tab is the page itself; unknown kinds are dropped from the changes filter.
+  assert.equal(formatConsole(parse(parseConsole, "/console/integrations/push")), "/console/integrations");
+  assert.equal(formatConsole(parse(parseConsole, "/console/integrations/changes?kind=storage")), "/console/integrations/changes");
+  assert.equal(formatConsole({ page: "integrations" }), "/console/integrations");
+  for (const unknown of ["/console/integrations/storage", "/console/integrations/mailbox/default", "/console/integrations/email/main",
+    "/console/integrations/routes/new", "/console/integrations/push/Bad", "/console/integrations/push/1app", "/console/integrations/push/a/b",
+    "/console/integrations/push/a/test/x", "/console/integrations/changes/1", "/console.html/integrations"]) {
     assert.deepEqual(parse(parseConsole, unknown), { page: "not-found" }, unknown);
   }
 });

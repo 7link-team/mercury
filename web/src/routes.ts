@@ -21,7 +21,16 @@ export type WorkbenchRoute =
   | { page: "admin"; panel: AdminPanel; id?: string }
   | { page: "not-found" };
 
-export type ConsolePage = "live" | "queues" | "notifications" | "overview" | "settings" | "history";
+export type ConsolePage = "live" | "queues" | "notifications" | "overview" | "settings" | "history" | "integrations";
+/** The tabs of the Integrations page: one per provider kind, and the change history. */
+export type IntegrationTab = "push" | "sms" | "routes" | "email" | "whatsapp" | "changes";
+/** The provider kind each tab edits. */
+export const integrationKinds = { push: "push_app", sms: "sms", routes: "sms_routes", email: "email", whatsapp: "whatsapp" } as const;
+export const integrationTabs = ["push", "sms", "routes", "email", "whatsapp", "changes"] as const;
+/** Tabs with one item, named "default". */
+export const singleIntegrations: readonly string[] = ["routes", "email", "whatsapp"];
+/** An item name as the server accepts it (notify appPattern). */
+export const integrationName = /^[a-z][a-z0-9_-]{0,63}$/;
 export type TrendRange = "1h" | "6h" | "24h";
 /** The tabs of the notification records page: business notifications, deliveries, the audit trail, daily usage and the sending policy. */
 export type NotificationTab = "business" | "deliveries" | "audit" | "usage" | "policy";
@@ -45,10 +54,17 @@ export type ConsoleRoute =
   | { page: "entry" }
   | { page: "live"; tenant?: string; range?: TrendRange }
   | { page: "queues"; queue?: string; q?: string; customized?: boolean }
-  | ({ page: "notifications"; tab?: NotificationTab; id?: string } & NotificationFilters)
+  /** `edit` opens the operator's editor of the platform default policy (policy tab only). */
+  | ({ page: "notifications"; tab?: NotificationTab; id?: string; edit?: boolean } & NotificationFilters)
   | { page: "overview"; q?: string }
   | { page: "settings"; setting?: string }
   | { page: "history"; setting?: string; q?: string }
+  /**
+   * `item` opens an item's editor ("new" creates one on the push and SMS
+   * tabs; single kinds have only "default"); `test` opens its test dialog over
+   * the editor. The changes tab filters by `kind`.
+   */
+  | { page: "integrations"; tab?: IntegrationTab; item?: string; test?: boolean; kind?: string }
   | { page: "not-found" };
 
 export const helpLocales = ["zh-CN", "en-US", "ms-MY"] as const;
@@ -165,6 +181,7 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
   if (!parts || (parts[0] !== "console" && parts[0] !== "console.html")) return { page: "not-found" };
   const [first, page, item, sub, ...rest] = parts;
   if (!page) return { page: "entry" };
+  if (first === "console" && page === "integrations") return parseIntegrations(parts.slice(2), query);
   if (first !== "console" || rest.length || (sub && page !== "notifications")) return { page: "not-found" };
   switch (page) {
     case "live":
@@ -173,10 +190,11 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
       return { page: "queues", queue: item, q: text(query, "q"), customized: query.get("customized") === "1" || undefined };
     case "notifications": {
       // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit, /console/notifications/usage,
-      // /console/notifications/policy
+      // /console/notifications/policy[/edit]
       const tab: NotificationTab = item === "deliveries" || item === "audit" || item === "usage" || item === "policy" ? item : "business";
-      const id = tab === "business" ? item : sub;
-      if ((tab === "business" && sub) || ((tab === "audit" || tab === "usage" || tab === "policy") && sub) || (tab === "deliveries" && sub && !idPattern.test(sub))) {
+      const edit = tab === "policy" && sub === "edit";
+      const id = tab === "business" ? item : edit ? undefined : sub;
+      if ((tab === "business" && sub) || ((tab === "audit" || tab === "usage" || (tab === "policy" && !edit)) && sub) || (tab === "deliveries" && sub && !idPattern.test(sub))) {
         return { page: "not-found" };
       }
       const filters: NotificationFilters = { tenant: text(query, "tenant", 63)?.toLowerCase() };
@@ -194,7 +212,7 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
         filters.entity = oneOf(query, "entity", auditEntities);
       }
       if (tab === "usage") filters.channel = oneOf(query, "channel", notificationChannels);
-      return { page: "notifications", tab, id, ...filters };
+      return { page: "notifications", tab, id, ...(edit ? { edit } : {}), ...filters };
     }
     case "overview":
       return item ? { page: "not-found" } : { page: "overview", q: text(query, "q", 64)?.toLowerCase() };
@@ -214,13 +232,34 @@ export function formatConsole(route: ConsoleRoute): string {
     case "queues": return address(["console", "queues", route.queue], [["q", route.q], ["customized", route.customized ? "1" : undefined]]);
     case "notifications":
       return address(["console", "notifications", route.tab === "business" ? undefined : route.tab,
-        route.tab === "audit" || route.tab === "usage" || route.tab === "policy" ? undefined : route.id],
+        route.tab === "audit" || route.tab === "usage" ? undefined : route.tab === "policy" ? (route.edit ? "edit" : undefined) : route.id],
       [["tenant", route.tenant], ["from", route.from], ["to", route.to], ["category", route.category], ["state", route.state],
         ["channel", route.channel], ["source", route.source], ["entity", route.entity], ["notification", route.notification], ["actor", route.actor]]);
     case "overview": return address(["console", "overview"], [["q", route.q]]);
     case "settings": return address(["console", "settings", route.setting]);
     case "history": return address(["console", "history"], [["setting", route.setting], ["q", route.q]]);
+    case "integrations": {
+      const tab = route.tab ?? "push";
+      if (tab === "changes") return address(["console", "integrations", "changes"], [["kind", route.kind]]);
+      if (!route.item) return address(["console", "integrations", tab === "push" ? undefined : tab]);
+      return address(["console", "integrations", tab, route.item, route.test ? "test" : undefined]);
+    }
   }
+}
+
+/** /console/integrations[/{tab}[/{item}[/test]]] and /console/integrations/changes?kind=… */
+function parseIntegrations(parts: string[], query: URLSearchParams): ConsoleRoute {
+  const [tab = "push", item, test, ...rest] = parts;
+  if (rest.length || !(integrationTabs as readonly string[]).includes(tab)) return { page: "not-found" };
+  if (tab === "changes") {
+    return item ? { page: "not-found" } : { page: "integrations", tab, kind: oneOf(query, "kind", Object.values(integrationKinds)) };
+  }
+  if (test !== undefined && test !== "test") return { page: "not-found" };
+  if (item !== undefined) {
+    const single = singleIntegrations.includes(tab);
+    if (single ? item !== "default" : item !== "new" && !integrationName.test(item)) return { page: "not-found" };
+  }
+  return { page: "integrations", tab: tab as IntegrationTab, item, test: test ? true : undefined };
 }
 
 /** Reads a help center address; whether the article exists is the help center's call. */

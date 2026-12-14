@@ -69,10 +69,16 @@ Excluded:
 | `/console/notifications/audit` | `tenant`, `from`, `to`, `source`, `entity` | Admins | Notification audit trail |
 | `/console/notifications/usage` | `tenant`, `from`, `to` (UTC days), `channel` | Admins | Daily notification usage by channel and provider |
 | `/console/notifications/policy` | `tenant` (a slug; `*` shows a hint to choose one) | Admins | Effective notification sending policy and what it inherits, read only |
+| `/console/notifications/policy/edit` | — | Operators | Editor of the platform default policy, on the platform's own organization |
 | `/console/overview` | `q` | Operators | Platform overview |
 | `/console/settings` | — | Operators | Runtime settings |
 | `/console/settings/{name}` | — | Operators | Editor for one runtime setting |
 | `/console/history` | `setting`, `q` | Operators | Settings change history |
+| `/console/integrations` | — | Operators | Notification provider configuration, push apps tab |
+| `/console/integrations/{sms\|routes\|email\|whatsapp}` | — | Operators | The other provider tabs |
+| `/console/integrations/{tab}/{name}` | — | Operators | Editor drawer of one item; `new` adds a push app or SMS provider; single kinds have only `default` |
+| `/console/integrations/{tab}/{name}/test` | — | Operators | Test dialog over the editor |
+| `/console/integrations/changes` | `kind` | Operators | Provider configuration changes and tests |
 
 ### Help center (`help.html`)
 

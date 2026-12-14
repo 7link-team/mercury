@@ -69,10 +69,16 @@
 | `/console/notifications/audit` | `tenant`、`from`、`to`、`source`、`entity` | 管理员 | 通知审计记录 |
 | `/console/notifications/usage` | `tenant`、`from`、`to`（UTC 日期）、`channel` | 管理员 | 按渠道和服务商统计的每日通知用量 |
 | `/console/notifications/policy` | `tenant`（slug；为 `*` 时提示选择组织） | 管理员 | 只读展示生效的通知发送策略及其继承来源 |
+| `/console/notifications/policy/edit` | — | 运营 | 在平台自身组织下编辑平台默认发送策略 |
 | `/console/overview` | `q` | 运营 | 平台总览 |
 | `/console/settings` | — | 运营 | 运行时设置 |
 | `/console/settings/{name}` | — | 运营 | 单个运行时设置的编辑器 |
 | `/console/history` | `setting`、`q` | 运营 | 设置变更历史 |
+| `/console/integrations` | — | 运营 | 通知服务商配置，推送应用标签页 |
+| `/console/integrations/{sms\|routes\|email\|whatsapp}` | — | 运营 | 其他服务商标签页 |
+| `/console/integrations/{tab}/{name}` | — | 运营 | 单项编辑抽屉；`new` 添加推送应用或短信服务商；单例类型只有 `default` |
+| `/console/integrations/{tab}/{name}/test` | — | 运营 | 编辑器上方的测试对话框 |
+| `/console/integrations/changes` | `kind` | 运营 | 服务商配置的变更和测试记录 |
 
 ### 帮助中心（`help.html`）
 

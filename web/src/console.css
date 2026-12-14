@@ -546,3 +546,62 @@ p.notice:empty { display: none; }
   table.cards td:has(> .record-change) { display: grid; text-align: start; }
   .records-table td > .stack { justify-content: flex-end; }
 }
+
+/* Integrations: provider items as rows with their source, an editor drawer with write-only secrets, and a test dialog over it. */
+.integration-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.integration-row { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--line); min-width: 0; }
+.integration-rows > .integration-row:first-child { border-top: 0; }
+.integration-row.is-disabled .integration-summary { color: var(--muted); }
+.integration-text { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.integration-text p { margin: 0; }
+.integration-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.integration-name strong { overflow-wrap: anywhere; }
+.integration-summary { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.integration-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.integration-actions { display: flex; flex: none; gap: 8px; }
+.bad-text { color: var(--bad); }
+.integrations-lead a { color: var(--link); font-weight: 600; }
+.drawer-body > :is(.integration-badges, .hint, .notice) { margin: 0 0 10px; }
+.small { min-height: 36px; padding: 4px 14px; font-size: 13.5px; }
+.integration-form .editor-fields .field:last-child { grid-column: auto; }
+.integration-form .field label code, .secret-head code { margin-inline-start: 4px; color: var(--muted); font-size: 12px; font-weight: 400; overflow-wrap: anywhere; }
+.secret-field { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.secret-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.secret-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.key-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.file-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.file-button { display: inline-flex; align-items: center; min-height: 40px; padding: 4px 14px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+label.file-button:hover { background: var(--soft); }
+.key-input:has(.file-input:focus-visible) label.file-button { box-shadow: 0 0 0 3px var(--tint); border-color: var(--focus); }
+.file-input:disabled, .key-input:has(.file-input:disabled) label.file-button { opacity: .5; cursor: not-allowed; }
+.key-loaded { color: var(--ok); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.secret-text { width: 100%; font-family: var(--mono); font-size: 12.5px; resize: vertical; }
+.provider-section { display: grid; gap: 12px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); min-width: 0; }
+.section-switch { font-weight: 700; }
+.routes-field { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.route-head, .route-row { display: grid; grid-template-columns: minmax(76px, 1fr) 20px minmax(0, 2fr) 44px; gap: 8px; align-items: center; }
+.route-head { color: var(--muted); font-size: 12.5px; font-weight: 600; }
+.route-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.route-row input, .route-row select { width: 100%; }
+.route-arrow { color: var(--muted); text-align: center; }
+.routes-field > .small { justify-self: start; }
+.integration-form input[aria-invalid="true"], .integration-form select[aria-invalid="true"], .integration-form textarea[aria-invalid="true"] { border-color: var(--bad); }
+.test-dialog { width: min(480px, 100vw); }
+.test-result { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.test-result h3 { margin: 0; font-size: 14px; }
+.test-result code { overflow-wrap: anywhere; }
+/* The platform default policy editor. */
+.policy-head { border-bottom: 0; padding-bottom: 0; }
+.policy-editor h2 { margin: 0; }
+.policy-editor .editor-fields .field:last-child { grid-column: auto; }
+.policy-quiet, .policy-zone { grid-column: 1 / -1; }
+.policy-clock { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.policy-zone select { width: 100%; }
+.policy-zone .small { justify-self: start; }
+@media (max-width: 767px) {
+  .integration-row { flex-wrap: wrap; gap: 10px; }
+  .integration-actions { width: 100%; }
+  .integration-actions .button { flex: 1 1 0; }
+  .route-head, .route-row { grid-template-columns: minmax(64px, 1fr) 16px minmax(0, 2fr) 44px; gap: 6px; }
+  .policy-clock { grid-template-columns: minmax(0, 1fr); }
+}

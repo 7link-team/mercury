@@ -2,6 +2,7 @@ import "./theme.css";
 import "./console.css";
 import { themeSwitch } from "./theme";
 import { APIError, type SessionInfo, SupportClient } from "./sdk";
+import { integrationsView } from "./console/integrations";
 import { liveView } from "./console/live";
 import { notificationsView } from "./console/notifications";
 import { overviewView } from "./console/overview";
@@ -22,7 +23,7 @@ const signOutButton = byID<HTMLButtonElement>("sign-out");
 const tokenKey = "console.session";
 
 type Route = ConsolePage;
-const routeLabels: Record<Route, Key> = { live: "navLive", queues: "navQueues", notifications: "navNotifications", overview: "navOverview", settings: "navSettings", history: "navHistory" };
+const routeLabels: Record<Route, Key> = { live: "navLive", queues: "navQueues", notifications: "navNotifications", overview: "navOverview", settings: "navSettings", history: "navHistory", integrations: "navIntegrations" };
 
 let client: SupportClient | undefined;
 let session: SessionInfo | undefined;
@@ -92,6 +93,7 @@ const navIcons: Record<Route, string> = {
   overview: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   settings: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
   history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  integrations: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
 };
 
 function navIcon(route: Route): SVGSVGElement {
@@ -245,6 +247,7 @@ async function start(token: string) {
       views.overview = overviewView(next, deny, addresses);
       views.settings = settingsView(next, deny, addresses);
       views.history = historyView(next, deny, addresses);
+      views.integrations = integrationsView(next, deny, addresses);
     }
     scope = "console:" + info.tenant.slug + "/" + info.actor_id;
     screen = "views";
