@@ -66,6 +66,9 @@ type platformClaims struct {
 	Query        json.RawMessage `json:"query"`
 	Category     json.RawMessage `json:"category"`
 	Preference   json.RawMessage `json:"preference"`
+	Contacts     json.RawMessage `json:"contacts"`
+	Template     json.RawMessage `json:"template"`
+	Suppression  json.RawMessage `json:"suppression"`
 	// digest identifies the assertion in the notification audit trail.
 	digest [32]byte
 }

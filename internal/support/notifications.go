@@ -42,9 +42,15 @@ func (s *Service) DeliverPush(ctx context.Context, logger *slog.Logger) {
 }
 
 // ConfigureNotifyRetention applies the runtime settings notify.record_days,
-// notify.im_record_days and notify.audit_days.
+// notify.im_record_days, notify.audit_days, notify.inbox_days and
+// notify.usage_days.
 func (s *Service) ConfigureNotifyRetention(retention notify.Retention) {
 	s.notifyRetention.Store(&retention)
+}
+
+// ConfigureNotifyLimits applies the runtime setting notify.address_hourly.
+func (s *Service) ConfigureNotifyLimits(limits notify.Limits) {
+	s.notifier.SetLimits(limits)
 }
 
 func (s *Service) notifyRetentionPolicy() notify.Retention {
@@ -127,7 +133,7 @@ type PreferencePath struct {
 // PreferenceChange switches a category.
 type PreferenceChange struct {
 	Enabled bool   `json:"enabled"`
-	Channel string `json:"channel,omitempty" enum:"*,push" doc:"push, or * (default) for every channel"`
+	Channel string `json:"channel,omitempty" enum:"*,push,sms,email,whatsapp" doc:"One channel, or * (default) for every channel"`
 }
 
 // NotificationQuery filters console records. Times are RFC 3339.
@@ -137,16 +143,32 @@ type NotificationQuery struct {
 	To       string `query:"to" maxLength:"40"`
 	Category string `query:"category" maxLength:"64"`
 	State    string `query:"state" enum:"queued,accepted,delivered,rejected,invalid_endpoint,expired,skipped,canceled"`
-	Channel  string `query:"channel" enum:"apns,pushkit,fcm,sms,email"`
+	Channel  string `query:"channel" enum:"apns,pushkit,fcm,sms,email,whatsapp,inbox"`
 	Source   string `query:"source" maxLength:"16" doc:"Deliveries: im_message, im_call or business. Audit: platform, user, console, worker or migration"`
-	Entity   string `query:"entity" enum:"device,category,preference,notification,contact,policy,topic"`
+	Entity   string `query:"entity" enum:"device,category,preference,notification,contact,template,suppression,policy,topic"`
 	Cursor   string `query:"cursor" maxLength:"40"`
 	Limit    int    `query:"limit" minimum:"0" maximum:"100"`
+
+	Notification string `query:"notification" maxLength:"20" doc:"Deliveries of one business notification"`
+	Actor        string `query:"actor" maxLength:"20" doc:"Deliveries to one person (actor ID)"`
 }
 
 func (q NotificationQuery) filter() (notify.Filter, error) {
 	f := notify.Filter{Category: q.Category, State: q.State, Channel: q.Channel, Source: q.Source, Entity: q.Entity,
 		Cursor: q.Cursor, Limit: q.Limit}
+	for _, id := range []struct {
+		text string
+		into *guid.ID
+	}{{q.Notification, &f.Notification}, {q.Actor, &f.Actor}} {
+		if id.text == "" {
+			continue
+		}
+		parsed, err := guid.Parse(id.text)
+		if err != nil || parsed.Zero() {
+			return notify.Filter{}, ErrInvalid
+		}
+		*id.into = parsed
+	}
 	for _, bound := range []struct {
 		text string
 		into *time.Time
@@ -259,6 +281,7 @@ func registerNotifications(api huma.API, s *Service) {
 			err := s.platformPreference(ctx, token)
 			return completedAction{Completed: err == nil}, err
 		})
+	registerNotifyChannels(api, s)
 }
 
 // platformOperation registers a POST that takes one platform assertion.
@@ -281,14 +304,18 @@ func (s *Service) recordQuery(ctx context.Context, a actor, in *NotificationQuer
 
 // Claims of the notification acts; see docs/notifications.md.
 type notificationClaims struct {
-	ClientRef   string          `json:"client_ref"`
-	App         string          `json:"app"`
-	Category    string          `json:"category"`
-	Priority    string          `json:"priority"`
-	CollapseKey string          `json:"collapse_key"`
-	TTLSeconds  *int            `json:"ttl_seconds"`
-	Targets     []notify.Target `json:"targets"`
-	Content     notify.Content  `json:"content"`
+	ClientRef   string              `json:"client_ref"`
+	App         string              `json:"app"`
+	Category    string              `json:"category"`
+	Priority    string              `json:"priority"`
+	CollapseKey string              `json:"collapse_key"`
+	TTLSeconds  *int                `json:"ttl_seconds"`
+	Targets     []notify.Target     `json:"targets"`
+	Content     notify.Content      `json:"content"`
+	Channels    []string            `json:"channels"`
+	Fallback    []string            `json:"fallback"`
+	Template    *notify.TemplateRef `json:"template"`
+	Locale      string              `json:"locale"`
 }
 
 // NotificationSent answers a platform send.
@@ -349,6 +376,9 @@ func (s *Service) platformNotify(ctx context.Context, token string) (result Noti
 	result.Unknown = []notify.Target{}
 	for i := range n.Targets {
 		n.Targets[i].Actor = 0
+		if n.Targets[i].Sub == "" {
+			continue // a bare phone number or email address
+		}
 		actor, err := s.resolveTarget(ctx, tenant, n.Targets[i])
 		if err != nil {
 			return NotificationSent{}, err
@@ -359,7 +389,8 @@ func (s *Service) platformNotify(ctx context.Context, token string) (result Noti
 		}
 	}
 	result.Sent, err = s.notifier.Send(ctx, notify.Request{Tenant: tenant, ClientRef: n.ClientRef, App: n.App, Category: n.Category,
-		Priority: n.Priority, CollapseKey: n.CollapseKey, TTLSeconds: n.TTLSeconds, Content: n.Content, Targets: n.Targets},
+		Priority: n.Priority, CollapseKey: n.CollapseKey, TTLSeconds: n.TTLSeconds, Content: n.Content, Targets: n.Targets,
+		Channels: n.Channels, Fallback: n.Fallback, Template: n.Template, Locale: n.Locale},
 		platformOrigin(claims))
 	return result, err
 }

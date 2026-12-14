@@ -6,5 +6,13 @@
 - **Reason:** the user asked for one place that holds APNs and Firebase credentials for the whole system and that other business APIs can call, with SMS, email, records and audit.
 - **Alternatives considered:** a separate notification service (rejected: another deployable and network hop, while the single image with a MySQL outbox already gives distribution and failover); keeping devices bound to IM sessions (rejected: business pushes must reach users whose IM session expired); keeping both old and new device tables in use (rejected: two registries of the same tokens).
 - **Tradeoffs:** the module shares the server's database and replicas; the old `push_devices` and `push_outbox` tables stay for one release for rolling upgrades.
-- **Scope:** phases P1–P4 in `docs/notifications.md`; P2 waits on open decisions O1–O6.
-- **Status:** accepted; P1 in progress.
+- **Scope:** phases P1–P4 in `docs/notifications.md`.
+- **Status:** accepted; P1 and P2 implemented locally.
+
+## ADR-2 Notification channels: inbox and WhatsApp built in, SMS routed by dialing prefix (2026-12-14)
+
+- **Decision:** build the in-app inbox and WhatsApp (template messages through the Cloud API) into the notification module next to SMS and email. SMS providers sit behind one `Sender` interface and are chosen by the longest matching dialing prefix in `IM_PUSH_CONFIG`; Aliyun SMS and OneWaySMS ship first. Fallback runs per person in ordered steps.
+- **Reason:** the user wants every country eventually, with many providers, and left the inbox and WhatsApp to the implementer. The inbox makes best-effort push dependable and reuses records, preferences and retention; WhatsApp templates have the same shape as SMS.
+- **Alternatives considered:** leaving the inbox to each business (rejected: every business would rebuild the same list, read state and retention); WhatsApp conversations and replies (rejected: that is a support channel, not a notification); routing by ISO country (rejected: needs a numbering-plan table, while dialing prefixes express the same routes in configuration).
+- **Tradeoffs:** WhatsApp needs Meta business verification and approved templates before it can be used; OneWaySMS report codes follow v3 and need confirming on the live account.
+- **Status:** accepted; implemented locally.

@@ -50,9 +50,12 @@ var Tags = []Tag{
 		[]string{"/v1/console"}},
 	{"Realtime and devices", "Client capabilities, connected users, and push notification devices. Realtime messages use the Centrifuge WebSocket at /connection/websocket.",
 		[]string{"/v1/capabilities", "/v1/realtime", "/v1/devices"}},
-	{"Notifications", "A person's notification settings: which categories of an app may reach them. " +
-		"Devices register under Realtime and devices; delivery records and the audit trail are in the operations console.",
-		[]string{"/v1/notification-preferences"}},
+	{"Notifications", "A person's notification settings (which categories may reach them, on which channel) and their in-app inbox. " +
+		"Devices register under Realtime and devices; delivery records, usage and the audit trail are in the operations console.",
+		[]string{"/v1/notification-preferences", "/v1/notification-inbox"}},
+	{"Notification callbacks", "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, " +
+		"and the one-click unsubscribe link in marketing email. SMS and email report URLs carry the callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.",
+		[]string{"/v1/notification-callbacks", "/v1/notification-unsubscribe"}},
 	{"Health", "Liveness and readiness probes for load balancers and orchestrators.", []string{"/livez", "/readyz"}},
 }
 
@@ -213,6 +216,35 @@ curl -X POST https://support.example.com/v1/platform/notifications \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
+const notifyMultiCurl = `# Claims: {"act":"notify","tenant":{"id":"1789"},"notification":{"client_ref":"otp-5521",
+#   "category":"account.security","channels":["sms"],"template":{"key":"login_code","vars":{"code":"482913"}},
+#   "locale":"ms-MY","targets":[{"phone":"+60123456789"}]}}
+# Push first, then SMS for people no device reached:
+#   "channels":["push","inbox"],"fallback":["sms"],"template":{"key":"order_shipped","vars":{"order":"1029"}}
+curl -X POST https://support.example.com/v1/platform/notifications \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyContactsCurl = `# Claims: {"act":"notify.contact","tenant":{"id":"1789"},"contacts":[{"target":{"sub":"account-77"},
+#   "phone":"+60123456789","email":"ana@example.com","locale":"ms-MY"}]}
+# "phone":"" removes the phone; a field left out stays as it is.
+curl -X POST https://support.example.com/v1/platform/notification-contacts \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifyTemplateCurl = `# Claims: {"act":"notify.template","tenant":{"id":"1789"},"template":{"key":"login_code","channel":"sms",
+#   "locale":"*","body":"Your code is {{code}}. It expires in 5 minutes.","variables":["code"],
+#   "provider_refs":{"aliyun-cn":"SMS_123456789"}}}
+curl -X POST https://support.example.com/v1/platform/notification-templates \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
+const notifySuppressionCurl = `# Claims: {"act":"notify.suppression","tenant":{"id":"1789"},"suppression":{"channel":"sms",
+#   "address":"+60123456789","reason":"manual"}}   (add "remove":true to lift it)
+curl -X POST https://support.example.com/v1/platform/notification-suppressions \
+  -H "Content-Type: application/json" \
+  -d "{\"assertion\":\"$ASSERTION\"}"`
+
 const notifyQueryCurl = `# Claims: {"act":"notify.read","tenant":{"id":"1789"},"query":{"client_ref":"order-1029-shipped"}}
 curl -X POST https://support.example.com/v1/platform/notification-queries \
   -H "Content-Type: application/json" \
@@ -264,16 +296,44 @@ var integrations = map[string]integration{
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": tenantStateJava}, {"lang": "Shell", "label": "curl", "source": tenantStateCurl}},
 	},
 	"sendPlatformNotification": {
-		summary: "Send a notification to people's devices",
-		description: "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, targets, content}`. " +
+		summary: "Send a notification by push, inbox, SMS, email or WhatsApp",
+		description: "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, channels, fallback, targets, content | template, locale}`. " +
+			"`channels` (default `[\"push\"]`) are any of `push`, `inbox`, `sms`, `email` and `whatsapp`; `fallback` lists up to 3 more, tried in order for each person no earlier channel reached. " +
+			"SMS and WhatsApp send only a registered `template` `{key, vars}`; push, inbox and email take `content` or a template. " +
+			"A target may also be a bare `{phone}` (E.164) or `{email}` for transactional categories; `locale` picks their template text. " +
+			"Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. " +
 			"`client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. " +
 			"`app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. " +
 			"`targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. " +
 			"`content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; " +
 			"optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. " +
-			"The response counts queued deliveries (one per device) and skipped people (no device, or the category switched off), " +
-			"and lists `unknown` targets IM has never seen. Without any push provider configured the call answers 503.",
-		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "curl", "source": notifyCurl}},
+			"The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), " +
+			"and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "curl", "source": notifyCurl},
+			{"lang": "Shell", "label": "curl (SMS, fallback)", "source": notifyMultiCurl}},
+	},
+	"putPlatformNotificationContacts": {
+		summary: "Set people's phone, email and locale for notifications",
+		description: "`act` `notify.contact` with `contacts` `[{target, phone, email, locale}]`, 1–100 items. `phone` is E.164 (`+60123456789`), " +
+			"`email` one address; an empty string removes it and a field left out stays. WhatsApp uses the phone. " +
+			"Only people IM has seen are stored; the others are returned as `unknown`. Contacts go when the person is revoked.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyContactsCurl}},
+	},
+	"putPlatformNotificationTemplate": {
+		summary: "Register, change or disable a message template",
+		description: "`act` `notify.template` with `template` `{key, channel, locale, subject, body, html, variables, provider_refs, disabled, shared}`. " +
+			"`channel` is `push`, `inbox`, `sms`, `email` or `whatsapp`; `locale` a tag or `*` for any. `body` uses `{{name}}` for each of `variables` (up to 20). " +
+			"Email needs a `subject` and may add `html`. `provider_refs` names the provider's own approved template by provider name: " +
+			"the Aliyun template code under the SMS provider's name, and the WhatsApp template name under `whatsapp`. " +
+			"The organization's templates come before shared ones; `shared` is accepted from the operator organization only.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyTemplateCurl}},
+	},
+	"putPlatformNotificationSuppression": {
+		summary: "Block or unblock an address",
+		description: "`act` `notify.suppression` with `suppression` `{channel, address, reason, remove}`. `channel` is `sms`, `email` or `whatsapp`; " +
+			"`reason` `unsubscribed` stops marketing only, `bounced`, `complained` and `manual` (default) stop everything. " +
+			"Hard bounces and complaints reported by the mail gateway are added automatically.",
+		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifySuppressionCurl}},
 	},
 	"queryPlatformNotification": {
 		summary: "Delivery status of a notification",

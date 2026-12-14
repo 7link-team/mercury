@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"sevenlink.im/pkg/guid"
@@ -39,11 +40,14 @@ const (
 	InvalidToken
 )
 
-// Result is one provider reply: its outcome, HTTP status and reason code.
+// Result is one provider reply: its outcome, HTTP status and reason code,
+// and for SMS, email and WhatsApp the provider's message ID and SMS parts.
 type Result struct {
-	Outcome Outcome
-	Status  int
-	Reason  string
+	Outcome   Outcome
+	Status    int
+	Reason    string
+	MessageID string
+	Segments  int
 }
 
 // Message is what a provider renders for one device. IM messages carry a
@@ -104,6 +108,67 @@ type Service struct {
 	apps    map[string]App
 	imCheck IMCheck
 	replica string
+
+	sms       map[string]smsProvider
+	smsRoutes map[string]string
+	email     Sender
+	whatsapp  Sender
+	keys      callbackKeys
+	limit     atomic.Pointer[Limits]
+}
+
+// callbackKeys authenticate provider reports and sign unsubscribe links.
+type callbackKeys struct {
+	sms, email     string
+	whatsAppSecret string
+	whatsAppVerify string
+	publicURL      string
+	unsubscribe    []byte
+}
+
+// Channels configures SMS, email and WhatsApp directly instead of through
+// LoadConfig, for tests and embedding. SMS maps provider names to senders
+// and Routes dialing prefixes ("60", "*") to provider names.
+type Channels struct {
+	SMS                            map[string]Sender
+	Routes                         map[string]string
+	Email, WhatsApp                Sender
+	SMSKey, EmailKey               string
+	WhatsAppSecret, WhatsAppVerify string
+	PublicURL                      string
+	UnsubscribeKey                 []byte
+}
+
+func (s *Service) ConfigureChannels(c Channels) {
+	s.sms = map[string]smsProvider{}
+	for name, sender := range c.SMS {
+		s.sms[name] = smsProvider{kind: "custom", sender: sender}
+	}
+	s.smsRoutes, s.email, s.whatsapp = c.Routes, c.Email, c.WhatsApp
+	s.keys = callbackKeys{sms: c.SMSKey, email: c.EmailKey, whatsAppSecret: c.WhatsAppSecret, whatsAppVerify: c.WhatsAppVerify,
+		publicURL: strings.TrimSuffix(c.PublicURL, "/"), unsubscribe: c.UnsubscribeKey}
+}
+
+// Limits caps sends to one address.
+type Limits struct {
+	AddressHourly int // SMS, email or WhatsApp messages to one address per hour, across organizations
+}
+
+var DefaultLimits = Limits{AddressHourly: 10}
+
+// SetLimits replaces the limits; zero values keep the defaults.
+func (s *Service) SetLimits(l Limits) {
+	if l.AddressHourly <= 0 {
+		l.AddressHourly = DefaultLimits.AddressHourly
+	}
+	s.limit.Store(&l)
+}
+
+func (s *Service) limits() Limits {
+	if l := s.limit.Load(); l != nil {
+		return *l
+	}
+	return DefaultLimits
 }
 
 func New(db *sql.DB) *Service {

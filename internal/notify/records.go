@@ -105,7 +105,12 @@ type DeliveryRecord struct {
 	Channel        string     `json:"channel,omitempty"`
 	App            string     `json:"app,omitempty"`
 	Installation   string     `json:"installation_id,omitempty"`
-	EndpointHint   string     `json:"endpoint_hint,omitempty" doc:"Last four characters of the device token"`
+	EndpointHint   string     `json:"endpoint_hint,omitempty" doc:"Last four characters of the device token or phone number, or the email domain"`
+	TargetIndex    *int       `json:"target_index,omitempty" doc:"Position of the target in the notification's list"`
+	Step           int        `json:"step" doc:"0 for the notification's channels, n for its nth fallback channel"`
+	Provider       string     `json:"provider,omitempty" doc:"SMS provider name from the configuration"`
+	Region         string     `json:"region,omitempty" doc:"Dialing prefix the SMS route matched"`
+	Segments       int        `json:"segments,omitempty" doc:"SMS parts sent"`
 	State          string     `json:"state" enum:"queued,accepted,delivered,rejected,invalid_endpoint,expired,skipped,canceled"`
 	Reason         string     `json:"reason,omitempty"`
 	Attempts       int        `json:"attempts"`
@@ -117,7 +122,8 @@ type DeliveryRecord struct {
 const deliverySelect = `SELECT j.id, COALESCE(t.slug, ''), CASE WHEN j.notification_id IS NOT NULL THEN 'business'
 	WHEN j.call_id IS NOT NULL THEN 'im_call' ELSE 'im_message' END, COALESCE(j.notification_id, 0), COALESCE(j.conversation_id, 0),
 	COALESCE(j.message_seq, 0), COALESCE(j.call_id, 0), COALESCE(j.actor_id, 0), COALESCE(j.channel, ''), COALESCE(j.app_id, ''),
-	COALESCE(j.installation_id, ''), COALESCE(j.endpoint_hint, ''), j.state, COALESCE(j.reason, ''), j.attempts, j.created_at,
+	COALESCE(j.installation_id, ''), COALESCE(j.endpoint_hint, ''), j.target_index, j.step, COALESCE(j.provider, ''),
+	COALESCE(j.region, ''), COALESCE(j.segments, 0), j.state, COALESCE(j.reason, ''), j.attempts, j.created_at,
 	j.expires_at, j.finished_at FROM notify_deliveries j LEFT JOIN tenants t ON t.id = j.tenant_id`
 
 func scanDeliveries(rows *sql.Rows) ([]DeliveryRecord, error) {
@@ -126,13 +132,18 @@ func scanDeliveries(rows *sql.Rows) ([]DeliveryRecord, error) {
 	for rows.Next() {
 		var d DeliveryRecord
 		var finished sql.NullTime
+		var index sql.NullInt64
 		if err := rows.Scan(&d.ID, &d.Tenant, &d.Source, &d.NotificationID, &d.ConversationID, &d.Sequence, &d.CallID, &d.ActorID,
-			&d.Channel, &d.App, &d.Installation, &d.EndpointHint, &d.State, &d.Reason, &d.Attempts, &d.CreatedAt, &d.ExpiresAt,
+			&d.Channel, &d.App, &d.Installation, &d.EndpointHint, &index, &d.Step, &d.Provider, &d.Region, &d.Segments, &d.State, &d.Reason, &d.Attempts, &d.CreatedAt, &d.ExpiresAt,
 			&finished); err != nil {
 			return nil, err
 		}
 		if finished.Valid {
 			d.FinishedAt = &finished.Time
+		}
+		if index.Valid {
+			i := int(index.Int64)
+			d.TargetIndex = &i
 		}
 		list = append(list, d)
 	}
@@ -485,10 +496,10 @@ func (s *Service) Audit(ctx context.Context, scope Scope, f Filter) (Page[AuditR
 // Retention holds the runtime settings notify.record_days,
 // notify.im_record_days and notify.audit_days; 0 keeps records forever.
 type Retention struct {
-	RecordDays, IMRecordDays, AuditDays int
+	RecordDays, IMRecordDays, AuditDays, InboxDays, UsageDays int
 }
 
-var DefaultRetention = Retention{RecordDays: 30, IMRecordDays: 7, AuditDays: 180}
+var DefaultRetention = Retention{RecordDays: 30, IMRecordDays: 7, AuditDays: 180, InboxDays: 90, UsageDays: 400}
 
 // Purge deletes expired records and devices in small batches and reports
 // how many rows went. Each statement runs at most 20 batches per round.
@@ -503,6 +514,8 @@ func (s *Service) Purge(ctx context.Context, r Retention) (int, error) {
 		{r.RecordDays, `DELETE FROM notify_notifications WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY
 			AND NOT EXISTS (SELECT 1 FROM notify_deliveries d WHERE d.tenant_id = notify_notifications.tenant_id
 				AND d.notification_id = notify_notifications.id AND d.state = 'queued') ORDER BY created_at LIMIT 100`},
+		{r.InboxDays, `DELETE FROM notify_inbox WHERE created_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY ORDER BY created_at LIMIT 500`},
+		{r.UsageDays, `DELETE FROM notify_usage_daily WHERE day < UTC_DATE() - INTERVAL ? DAY ORDER BY day LIMIT 500`},
 		{r.AuditDays, `DELETE FROM notify_audit_events WHERE occurred_at < UTC_TIMESTAMP(6) - INTERVAL ? DAY ORDER BY occurred_at LIMIT 500`},
 	}
 	total, err := s.purgeDevices(ctx)
@@ -559,4 +572,45 @@ func (s *Service) purgeDevices(ctx context.Context) (int, error) {
 		}
 	}
 	return total, nil
+}
+
+// UsageRow is one day of sends for an organization, channel, provider and
+// dialing region.
+type UsageRow struct {
+	Day       string `json:"day" doc:"UTC date, YYYY-MM-DD"`
+	Tenant    string `json:"tenant"`
+	Channel   string `json:"channel"`
+	Provider  string `json:"provider,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Accepted  int    `json:"accepted"`
+	Delivered int    `json:"delivered"`
+	Failed    int    `json:"failed"`
+	Segments  int    `json:"segments"`
+}
+
+// Usage lists daily usage between two dates (inclusive), up to 2000 rows.
+func (s *Service) Usage(ctx context.Context, scope Scope, from, to time.Time, channel string) ([]UsageRow, error) {
+	where, args := scope.where("u.tenant_id")
+	conditions := []string{where, "u.day BETWEEN ? AND ?"}
+	args = append(args, from.UTC().Format(time.DateOnly), to.UTC().Format(time.DateOnly))
+	if channel != "" {
+		conditions = append(conditions, "u.channel = ?")
+		args = append(args, channel)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DATE_FORMAT(u.day, '%Y-%m-%d'), COALESCE(t.slug, ''), u.channel, u.provider, u.region,
+		u.accepted, u.delivered, u.failed, u.segments FROM notify_usage_daily u LEFT JOIN tenants t ON t.id = u.tenant_id
+		WHERE `+strings.Join(conditions, " AND ")+` ORDER BY u.day DESC, t.slug, u.channel, u.provider, u.region LIMIT 2000`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []UsageRow{}
+	for rows.Next() {
+		var u UsageRow
+		if err := rows.Scan(&u.Day, &u.Tenant, &u.Channel, &u.Provider, &u.Region, &u.Accepted, &u.Delivered, &u.Failed, &u.Segments); err != nil {
+			return nil, err
+		}
+		list = append(list, u)
+	}
+	return list, rows.Err()
 }

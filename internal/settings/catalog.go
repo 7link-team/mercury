@@ -125,7 +125,13 @@ func Catalog() []Definition {
 		Definition{Name: "notify.im_record_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_IM_RECORD_DAYS",
 			Default: int64(7), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
 		Definition{Name: "notify.audit_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_AUDIT_DAYS",
-			Default: int64(180), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"})
+			Default: int64(180), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.inbox_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_INBOX_DAYS",
+			Default: int64(90), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.usage_days", Group: "notify", Type: Integer, Env: "IM_NOTIFY_USAGE_DAYS",
+			Default: int64(400), Limits: Limits{Min: bound(0), Max: bound(3650)}, Applies: "next_check"},
+		Definition{Name: "notify.address_hourly", Group: "notify", Type: Integer, Env: "IM_NOTIFY_ADDRESS_HOURLY",
+			Default: int64(10), Limits: Limits{Min: bound(1), Max: bound(1000)}, Applies: "next_send"})
 	return append(definitions, Definition{Name: "metrics.tenant_labels", Group: "metrics", Type: Boolean,
 		Env: "IM_METRICS_TENANT_LABELS", Default: false, Applies: "next_scrape", parseEnv: onOff})
 }

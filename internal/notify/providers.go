@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
@@ -19,6 +20,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -293,7 +295,10 @@ var projectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // app "default".
 func (s *Service) LoadConfig(ctx context.Context, source io.Reader) error {
 	var document struct {
-		Apps map[string]appConfig `json:"apps"`
+		Apps     map[string]appConfig `json:"apps"`
+		SMS      *smsConfig           `json:"sms"`
+		Email    *emailConfig         `json:"email"`
+		WhatsApp *whatsAppConfig      `json:"whatsapp"`
 		appConfig
 	}
 	decoder := json.NewDecoder(io.LimitReader(source, 65536))
@@ -325,6 +330,31 @@ func (s *Service) LoadConfig(ctx context.Context, source io.Reader) error {
 			return fmt.Errorf("push app %s: %w", id, err)
 		}
 		apps[id] = app
+	}
+	messaging := httpClient()
+	if document.SMS != nil {
+		providers, routes, err := loadSMS(document.SMS, messaging)
+		if err != nil {
+			return err
+		}
+		s.sms, s.smsRoutes, s.keys.sms = providers, routes, document.SMS.CallbackKey
+	}
+	if document.Email != nil {
+		gateway, err := loadEmail(document.Email, messaging)
+		if err != nil {
+			return err
+		}
+		s.email, s.keys.email, s.keys.publicURL = gateway, document.Email.CallbackKey, strings.TrimSuffix(document.Email.PublicURL, "/")
+		mac := hmac.New(sha256.New, []byte(document.Email.Token))
+		mac.Write([]byte("notify unsubscribe"))
+		s.keys.unsubscribe = mac.Sum(nil)
+	}
+	if document.WhatsApp != nil {
+		sender, err := loadWhatsApp(document.WhatsApp, messaging)
+		if err != nil {
+			return err
+		}
+		s.whatsapp, s.keys.whatsAppSecret, s.keys.whatsAppVerify = sender, document.WhatsApp.AppSecret, document.WhatsApp.VerifyToken
 	}
 	s.Configure(apps)
 	return nil

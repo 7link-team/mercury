@@ -82,6 +82,8 @@ func (s *Service) protectPublicEndpoints(api huma.API) {
 			limit = 12
 		case "redeemSessionHandoff":
 			limit = 60
+		case "showNotificationUnsubscribe", "applyNotificationUnsubscribe":
+			limit = 30
 		default:
 			next(ctx)
 			return

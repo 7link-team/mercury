@@ -121,6 +121,23 @@
         ],
         "type": "object"
       },
+      "AliyunReply": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "msg": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "msg"
+        ],
+        "type": "object"
+      },
       "Article": {
         "additionalProperties": false,
         "properties": {
@@ -1015,6 +1032,30 @@
         },
         "type": "object"
       },
+      "ContactsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "unknown": {
+            "description": "Targets IM has never seen; their contacts were not stored",
+            "items": {
+              "$ref": "#/components/schemas/Target"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "unknown"
+        ],
+        "type": "object"
+      },
       "Content": {
         "additionalProperties": false,
         "properties": {
@@ -1392,7 +1433,7 @@
             "type": "string"
           },
           "endpoint_hint": {
-            "description": "Last four characters of the device token",
+            "description": "Last four characters of the device token or phone number, or the email domain",
             "type": "string"
           },
           "expires_at": {
@@ -1426,8 +1467,21 @@
               "null"
             ]
           },
+          "provider": {
+            "description": "SMS provider name from the configuration",
+            "type": "string"
+          },
           "reason": {
             "type": "string"
+          },
+          "region": {
+            "description": "Dialing prefix the SMS route matched",
+            "type": "string"
+          },
+          "segments": {
+            "description": "SMS parts sent",
+            "format": "int64",
+            "type": "integer"
           },
           "sequence": {
             "format": "int64",
@@ -1454,6 +1508,16 @@
             ],
             "type": "string"
           },
+          "step": {
+            "description": "0 for the notification's channels, n for its nth fallback channel",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_index": {
+            "description": "Position of the target in the notification's list",
+            "format": "int64",
+            "type": "integer"
+          },
           "tenant": {
             "type": "string"
           }
@@ -1463,6 +1527,7 @@
           "id",
           "tenant",
           "source",
+          "step",
           "state",
           "attempts",
           "created_at",
@@ -1509,7 +1574,7 @@
             "type": "string"
           },
           "endpoint_hint": {
-            "description": "Last four characters of the device token",
+            "description": "Last four characters of the device token or phone number, or the email domain",
             "type": "string"
           },
           "expires_at": {
@@ -1534,8 +1599,21 @@
               "null"
             ]
           },
+          "provider": {
+            "description": "SMS provider name from the configuration",
+            "type": "string"
+          },
           "reason": {
             "type": "string"
+          },
+          "region": {
+            "description": "Dialing prefix the SMS route matched",
+            "type": "string"
+          },
+          "segments": {
+            "description": "SMS parts sent",
+            "format": "int64",
+            "type": "integer"
           },
           "sequence": {
             "format": "int64",
@@ -1562,6 +1640,16 @@
             ],
             "type": "string"
           },
+          "step": {
+            "description": "0 for the notification's channels, n for its nth fallback channel",
+            "format": "int64",
+            "type": "integer"
+          },
+          "target_index": {
+            "description": "Position of the target in the notification's list",
+            "format": "int64",
+            "type": "integer"
+          },
           "tenant": {
             "type": "string"
           }
@@ -1570,6 +1658,7 @@
           "id",
           "tenant",
           "source",
+          "step",
           "state",
           "attempts",
           "created_at",
@@ -1598,6 +1687,29 @@
           "revision",
           "title",
           "body"
+        ],
+        "type": "object"
+      },
+      "EmailReport": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "enum": [
+              "delivered",
+              "bounced",
+              "complained",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "message_id": {
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "event"
         ],
         "type": "object"
       },
@@ -1889,6 +2001,65 @@
         ],
         "type": "object"
       },
+      "InboxNotification": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "pattern": "^[1-9][0-9]*$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image": {
+            "type": "string"
+          },
+          "link": {
+            "type": "string"
+          },
+          "loc_args": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "loc_key": {
+            "type": "string"
+          },
+          "read_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "created_at"
+        ],
+        "type": "object"
+      },
       "InboxPage": {
         "additionalProperties": false,
         "properties": {
@@ -1910,6 +2081,19 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "InboxReadResult": {
+        "additionalProperties": false,
+        "properties": {
+          "updated": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated"
         ],
         "type": "object"
       },
@@ -2587,6 +2771,58 @@
         ],
         "type": "object"
       },
+      "NotificationInbox": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InboxNotification"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "next": {
+            "type": "string"
+          },
+          "unread": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "unread"
+        ],
+        "type": "object"
+      },
+      "NotificationInboxRead": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "Mark every item of the app read instead",
+            "type": "boolean"
+          },
+          "app": {
+            "description": "App ID; default when absent",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "ids": {
+            "description": "Notification IDs to mark read",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "NotificationRecord": {
         "additionalProperties": false,
         "properties": {
@@ -2680,12 +2916,12 @@
             ]
           },
           "queued": {
-            "description": "Deliveries queued, one per device",
+            "description": "Deliveries queued or, for the inbox, delivered: one per device, address or inbox",
             "format": "int64",
             "type": "integer"
           },
           "skipped": {
-            "description": "People without a device, or who switched this category off",
+            "description": "Deliveries not made: no device or address, switched off, suppressed or over the per-address limit",
             "format": "int64",
             "type": "integer"
           },
@@ -3128,6 +3364,13 @@
       "Preference": {
         "additionalProperties": false,
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Whether each channel is on for this category: push, sms, email and whatsapp. A channel without its own choice follows the category.",
+            "type": "object"
+          },
           "default_enabled": {
             "type": "boolean"
           },
@@ -3160,7 +3403,8 @@
           "name",
           "enabled",
           "locked",
-          "default_enabled"
+          "default_enabled",
+          "channels"
         ],
         "type": "object"
       },
@@ -3168,10 +3412,13 @@
         "additionalProperties": false,
         "properties": {
           "channel": {
-            "description": "push, or * (default) for every channel",
+            "description": "One channel, or * (default) for every channel",
             "enum": [
               "*",
-              "push"
+              "push",
+              "sms",
+              "email",
+              "whatsapp"
             ],
             "type": "string"
           },
@@ -3961,6 +4208,25 @@
         },
         "type": "object"
       },
+      "ReportEmailRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EmailReport"
+            },
+            "maxItems": 500,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "type": "object"
+      },
       "RequesterDetails": {
         "additionalProperties": false,
         "properties": {
@@ -4469,7 +4735,13 @@
               "null"
             ]
           },
+          "email": {
+            "type": "string"
+          },
           "org": {
+            "type": "string"
+          },
+          "phone": {
             "type": "string"
           },
           "staff": {
@@ -4479,9 +4751,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "sub"
-        ],
         "type": "object"
       },
       "TargetResult": {
@@ -4503,11 +4772,17 @@
               "null"
             ]
           },
+          "email": {
+            "type": "string"
+          },
           "known": {
             "description": "False when the platform named someone IM has never seen",
             "type": "boolean"
           },
           "org": {
+            "type": "string"
+          },
+          "phone": {
             "type": "string"
           },
           "staff": {
@@ -4519,8 +4794,7 @@
         },
         "required": [
           "known",
-          "deliveries",
-          "sub"
+          "deliveries"
         ],
         "type": "object"
       },
@@ -4865,6 +5139,71 @@
           "revision",
           "action",
           "value"
+        ],
+        "type": "object"
+      },
+      "UsageList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/UsageRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "UsageRow": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "day": {
+            "description": "UTC date, YYYY-MM-DD",
+            "type": "string"
+          },
+          "delivered": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "segments": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tenant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "tenant",
+          "channel",
+          "accepted",
+          "delivered",
+          "failed",
+          "segments"
         ],
         "type": "object"
       }
@@ -6075,7 +6414,9 @@
                 "pushkit",
                 "fcm",
                 "sms",
-                "email"
+                "email",
+                "whatsapp",
+                "inbox"
               ],
               "type": "string"
             }
@@ -6102,6 +6443,8 @@
                 "preference",
                 "notification",
                 "contact",
+                "template",
+                "suppression",
                 "policy",
                 "topic"
               ],
@@ -6126,6 +6469,28 @@
               "maximum": 100,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Deliveries of one business notification",
+            "explode": false,
+            "in": "query",
+            "name": "notification",
+            "schema": {
+              "description": "Deliveries of one business notification",
+              "maxLength": 20,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries to one person (actor ID)",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Deliveries to one person (actor ID)",
+              "maxLength": 20,
+              "type": "string"
             }
           }
         ],
@@ -6311,7 +6676,9 @@
                 "pushkit",
                 "fcm",
                 "sms",
-                "email"
+                "email",
+                "whatsapp",
+                "inbox"
               ],
               "type": "string"
             }
@@ -6338,6 +6705,8 @@
                 "preference",
                 "notification",
                 "contact",
+                "template",
+                "suppression",
                 "policy",
                 "topic"
               ],
@@ -6362,6 +6731,28 @@
               "maximum": 100,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Deliveries of one business notification",
+            "explode": false,
+            "in": "query",
+            "name": "notification",
+            "schema": {
+              "description": "Deliveries of one business notification",
+              "maxLength": 20,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries to one person (actor ID)",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Deliveries to one person (actor ID)",
+              "maxLength": 20,
+              "type": "string"
             }
           }
         ],
@@ -6613,6 +7004,173 @@
         ]
       }
     },
+    "/v1/console/notification-usage": {
+      "get": {
+        "operationId": "listNotificationUsage",
+        "parameters": [
+          {
+            "description": "Organization slug; * for every organization (operator only)",
+            "explode": false,
+            "in": "query",
+            "name": "tenant",
+            "schema": {
+              "description": "Organization slug; * for every organization (operator only)",
+              "maxLength": 63,
+              "type": "string"
+            }
+          },
+          {
+            "description": "First UTC day, YYYY-MM-DD; 30 days ago when absent",
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "description": "First UTC day, YYYY-MM-DD; 30 days ago when absent",
+              "maxLength": 10,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last UTC day, YYYY-MM-DD; today when absent",
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "description": "Last UTC day, YYYY-MM-DD; today when absent",
+              "maxLength": 10,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "channel",
+            "schema": {
+              "enum": [
+                "apns",
+                "pushkit",
+                "fcm",
+                "sms",
+                "email",
+                "whatsapp",
+                "inbox"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Operations console"
+        ]
+      }
+    },
     "/v1/console/notifications": {
       "get": {
         "operationId": "listNotificationRecords",
@@ -6683,7 +7241,9 @@
                 "pushkit",
                 "fcm",
                 "sms",
-                "email"
+                "email",
+                "whatsapp",
+                "inbox"
               ],
               "type": "string"
             }
@@ -6710,6 +7270,8 @@
                 "preference",
                 "notification",
                 "contact",
+                "template",
+                "suppression",
                 "policy",
                 "topic"
               ],
@@ -6734,6 +7296,28 @@
               "maximum": 100,
               "minimum": 0,
               "type": "integer"
+            }
+          },
+          {
+            "description": "Deliveries of one business notification",
+            "explode": false,
+            "in": "query",
+            "name": "notification",
+            "schema": {
+              "description": "Deliveries of one business notification",
+              "maxLength": 20,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Deliveries to one person (actor ID)",
+            "explode": false,
+            "in": "query",
+            "name": "actor",
+            "schema": {
+              "description": "Deliveries to one person (actor ID)",
+              "maxLength": 20,
+              "type": "string"
             }
           }
         ],
@@ -12593,6 +13177,916 @@
         ]
       }
     },
+    "/v1/notification-callbacks/aliyun/{key}": {
+      "post": {
+        "operationId": "reportAliyunSMS",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AliyunReply"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Aliyun SMS delivery reports (SmsReport)",
+        "tags": [
+          "Notification callbacks"
+        ]
+      }
+    },
+    "/v1/notification-callbacks/email/{key}": {
+      "post": {
+        "operationId": "reportEmail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mail gateway delivery events",
+        "tags": [
+          "Notification callbacks"
+        ]
+      }
+    },
+    "/v1/notification-callbacks/onewaysms/{key}": {
+      "get": {
+        "operationId": "reportOneWaySMS",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "mtid",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "maxLength": 16,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "OneWaySMS delivery report",
+        "tags": [
+          "Notification callbacks"
+        ]
+      }
+    },
+    "/v1/notification-callbacks/whatsapp": {
+      "get": {
+        "operationId": "verifyWhatsAppWebhook",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "hub.mode",
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "hub.verify_token",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "hub.challenge",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "WhatsApp webhook verification",
+        "tags": [
+          "Notification callbacks"
+        ]
+      },
+      "post": {
+        "operationId": "reportWhatsApp",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Hub-Signature-256",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "WhatsApp message statuses",
+        "tags": [
+          "Notification callbacks"
+        ]
+      }
+    },
+    "/v1/notification-inbox": {
+      "get": {
+        "operationId": "listNotificationInbox",
+        "parameters": [
+          {
+            "description": "App ID; default when absent",
+            "explode": false,
+            "in": "query",
+            "name": "app",
+            "schema": {
+              "description": "App ID; default when absent",
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Locale for text; Accept-Language when absent",
+            "explode": false,
+            "in": "query",
+            "name": "locale",
+            "schema": {
+              "description": "Locale for text; Accept-Language when absent",
+              "maxLength": 35,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only unread items",
+            "explode": false,
+            "in": "query",
+            "name": "unread",
+            "schema": {
+              "description": "Only unread items",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationInbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/v1/notification-inbox/read": {
+      "post": {
+        "operationId": "readNotificationInbox",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationInboxRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxReadResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/v1/notification-inbox/{id}": {
+      "delete": {
+        "operationId": "deleteNotificationInboxItem",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 20,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/v1/notification-preferences": {
       "get": {
         "operationId": "getNotificationPreferences",
@@ -12876,6 +14370,182 @@
         ],
         "tags": [
           "Notifications"
+        ]
+      }
+    },
+    "/v1/notification-unsubscribe": {
+      "get": {
+        "operationId": "showNotificationUnsubscribe",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "token",
+            "schema": {
+              "maxLength": 400,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Confirm unsubscribing from marketing email",
+        "tags": [
+          "Notification callbacks"
+        ]
+      },
+      "post": {
+        "operationId": "applyNotificationUnsubscribe",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "token",
+            "schema": {
+              "maxLength": 400,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Language",
+            "schema": {
+              "maxLength": 256,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Unsubscribe from marketing email",
+        "tags": [
+          "Notification callbacks"
         ]
       }
     },
@@ -13184,6 +14854,125 @@
         ]
       }
     },
+    "/v1/platform/notification-contacts": {
+      "post": {
+        "description": "`act` `notify.contact` with `contacts` `[{target, phone, email, locale}]`, 1–100 items. `phone` is E.164 (`+60123456789`), `email` one address; an empty string removes it and a field left out stays. WhatsApp uses the phone. Only people IM has seen are stored; the others are returned as `unknown`. Contacts go when the person is revoked.",
+        "operationId": "putPlatformNotificationContacts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set people's phone, email and locale for notifications",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.contact\",\"tenant\":{\"id\":\"1789\"},\"contacts\":[{\"target\":{\"sub\":\"account-77\"},\n#   \"phone\":\"+60123456789\",\"email\":\"ana@example.com\",\"locale\":\"ms-MY\"}]}\n# \"phone\":\"\" removes the phone; a field left out stays as it is.\ncurl -X POST https://support.example.com/v1/platform/notification-contacts \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
     "/v1/platform/notification-preferences": {
       "post": {
         "description": "`act` `notify.preference` with `preference` `{target, app, category, channel, enabled}`, for a settings page in the platform's own app. `category` `*` switches every marketing category. Locked categories answer 409; unknown people 404.",
@@ -13422,9 +15211,247 @@
         ]
       }
     },
+    "/v1/platform/notification-suppressions": {
+      "post": {
+        "description": "`act` `notify.suppression` with `suppression` `{channel, address, reason, remove}`. `channel` is `sms`, `email` or `whatsapp`; `reason` `unsubscribed` stops marketing only, `bounced`, `complained` and `manual` (default) stop everything. Hard bounces and complaints reported by the mail gateway are added automatically.",
+        "operationId": "putPlatformNotificationSuppression",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Block or unblock an address",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.suppression\",\"tenant\":{\"id\":\"1789\"},\"suppression\":{\"channel\":\"sms\",\n#   \"address\":\"+60123456789\",\"reason\":\"manual\"}}   (add \"remove\":true to lift it)\ncurl -X POST https://support.example.com/v1/platform/notification-suppressions \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
+    "/v1/platform/notification-templates": {
+      "post": {
+        "description": "`act` `notify.template` with `template` `{key, channel, locale, subject, body, html, variables, provider_refs, disabled, shared}`. `channel` is `push`, `inbox`, `sms`, `email` or `whatsapp`; `locale` a tag or `*` for any. `body` uses `{{name}}` for each of `variables` (up to 20). Email needs a `subject` and may add `html`. `provider_refs` names the provider's own approved template by provider name: the Aliyun template code under the SMS provider's name, and the WhatsApp template name under `whatsapp`. The organization's templates come before shared ones; `shared` is accepted from the operator organization only.",
+        "operationId": "putPlatformNotificationTemplate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletedAction"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Register, change or disable a message template",
+        "tags": [
+          "Integration"
+        ],
+        "x-codeSamples": [
+          {
+            "label": "curl",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify.template\",\"tenant\":{\"id\":\"1789\"},\"template\":{\"key\":\"login_code\",\"channel\":\"sms\",\n#   \"locale\":\"*\",\"body\":\"Your code is {{code}}. It expires in 5 minutes.\",\"variables\":[\"code\"],\n#   \"provider_refs\":{\"aliyun-cn\":\"SMS_123456789\"}}}\ncurl -X POST https://support.example.com/v1/platform/notification-templates \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          }
+        ]
+      }
+    },
     "/v1/platform/notifications": {
       "post": {
-        "description": "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, targets, content}`. `client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. `app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. `targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. `content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. The response counts queued deliveries (one per device) and skipped people (no device, or the category switched off), and lists `unknown` targets IM has never seen. Without any push provider configured the call answers 503.",
+        "description": "`act` `notify` with `notification` `{client_ref, app, category, priority, collapse_key, ttl_seconds, channels, fallback, targets, content | template, locale}`. `channels` (default `[\"push\"]`) are any of `push`, `inbox`, `sms`, `email` and `whatsapp`; `fallback` lists up to 3 more, tried in order for each person no earlier channel reached. SMS and WhatsApp send only a registered `template` `{key, vars}`; push, inbox and email take `content` or a template. A target may also be a bare `{phone}` (E.164) or `{email}` for transactional categories; `locale` picks their template text. Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. `client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. `app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. `targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. `content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503.",
         "operationId": "sendPlatformNotification",
         "requestBody": {
           "content": {
@@ -13528,7 +15555,7 @@
             "description": "Service Unavailable"
           }
         },
-        "summary": "Send a notification to people's devices",
+        "summary": "Send a notification by push, inbox, SMS, email or WhatsApp",
         "tags": [
           "Integration"
         ],
@@ -13542,6 +15569,11 @@
             "label": "curl",
             "lang": "Shell",
             "source": "# Claims: {\"act\":\"notify\",\"tenant\":{\"id\":\"1789\"},\"notification\":{\"client_ref\":\"order-1029-shipped\",\n#   \"category\":\"order.shipped\",\"targets\":[{\"sub\":\"account-77\"}],\"content\":{\"title\":{\"en-US\":\"Order shipped\"},\n#   \"body\":{\"en-US\":\"Order 1029 is on its way\"},\"link\":\"app://orders/1029\"}}}\ncurl -X POST https://support.example.com/v1/platform/notifications \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
+          },
+          {
+            "label": "curl (SMS, fallback)",
+            "lang": "Shell",
+            "source": "# Claims: {\"act\":\"notify\",\"tenant\":{\"id\":\"1789\"},\"notification\":{\"client_ref\":\"otp-5521\",\n#   \"category\":\"account.security\",\"channels\":[\"sms\"],\"template\":{\"key\":\"login_code\",\"vars\":{\"code\":\"482913\"}},\n#   \"locale\":\"ms-MY\",\"targets\":[{\"phone\":\"+60123456789\"}]}}\n# Push first, then SMS for people no device reached:\n#   \"channels\":[\"push\",\"inbox\"],\"fallback\":[\"sms\"],\"template\":{\"key\":\"order_shipped\",\"vars\":{\"order\":\"1029\"}}\ncurl -X POST https://support.example.com/v1/platform/notifications \\\n  -H \"Content-Type: application/json\" \\\n  -d \"{\\\"assertion\\\":\\\"$ASSERTION\\\"}\""
           }
         ]
       }
@@ -18873,8 +20905,12 @@
       "name": "Realtime and devices"
     },
     {
-      "description": "A person's notification settings: which categories of an app may reach them. Devices register under Realtime and devices; delivery records and the audit trail are in the operations console.",
+      "description": "A person's notification settings (which categories may reach them, on which channel) and their in-app inbox. Devices register under Realtime and devices; delivery records, usage and the audit trail are in the operations console.",
       "name": "Notifications"
+    },
+    {
+      "description": "Called by message providers, not by your backend or apps: SMS, WhatsApp and mail gateway delivery reports, and the one-click unsubscribe link in marketing email. SMS and email report URLs carry the callback_key from IM_PUSH_CONFIG; WhatsApp signs its body.",
+      "name": "Notification callbacks"
     },
     {
       "description": "Liveness and readiness probes for load balancers and orchestrators.",

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"sevenlink.im/pkg/guid"
@@ -20,6 +21,7 @@ type claimed struct {
 	id       int64
 	attempts int
 	lease    string
+	push     bool
 }
 
 func (s *Service) claim(ctx context.Context) (claimed, error) {
@@ -29,8 +31,8 @@ func (s *Service) claim(ctx context.Context) (claimed, error) {
 	}
 	defer tx.Rollback()
 	var job claimed
-	err = tx.QueryRowContext(ctx, `SELECT id, attempts FROM notify_deliveries WHERE available_at <= UTC_TIMESTAMP(6)
-		ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&job.id, &job.attempts)
+	err = tx.QueryRowContext(ctx, `SELECT id, attempts, channel IN ('apns', 'pushkit', 'fcm') FROM notify_deliveries
+		WHERE available_at <= UTC_TIMESTAMP(6) ORDER BY available_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&job.id, &job.attempts, &job.push)
 	if err != nil {
 		return claimed{}, err
 	}
@@ -52,6 +54,7 @@ type pending struct {
 	expires                                         time.Time
 	token, locale                                   sql.NullString
 	enabled                                         sql.NullBool
+	endpoint, provider                              sql.NullString
 }
 
 // deliverOne sends the next due delivery, if any, and records the attempt.
@@ -66,16 +69,19 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 	started := time.Now().UTC()
 	var p pending
 	var notification, conversation, call sql.NullInt64
-	var sequence sql.NullInt64
+	var sequence, actor sql.NullInt64
+	var app sql.NullString
 	err = s.db.QueryRowContext(ctx, `SELECT j.tenant_id, j.actor_id, j.channel, j.app_id, j.notification_id, j.conversation_id,
-		j.message_seq, j.call_id, j.expires_at, d.device_token, d.locale, a.enabled
+		j.message_seq, j.call_id, j.expires_at, COALESCE(d.device_token, j.endpoint), COALESCE(d.locale, j.locale), a.enabled,
+		j.endpoint, j.provider
 		FROM notify_deliveries j
 		LEFT JOIN notify_devices d ON d.tenant_id = j.tenant_id AND d.app_id = j.app_id AND d.actor_id = j.actor_id
 			AND d.installation_id = j.installation_id AND d.platform = j.channel AND d.device_token_hash = j.endpoint_hash
 			AND d.expires_at > UTC_TIMESTAMP(6)
 		LEFT JOIN actors a ON a.tenant_id = j.tenant_id AND a.id = j.actor_id
 		WHERE j.id = ? AND j.lease_id = ?`, job.id, job.lease).
-		Scan(&p.tenant, &p.actor, &p.channel, &p.app, &notification, &conversation, &sequence, &call, &p.expires, &p.token, &p.locale, &p.enabled)
+		Scan(&p.tenant, &actor, &p.channel, &app, &notification, &conversation, &sequence, &call, &p.expires, &p.token, &p.locale,
+			&p.enabled, &p.endpoint, &p.provider)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil // another replica took over the lease
 	}
@@ -83,6 +89,10 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	p.notification, p.conversation, p.call, p.sequence = guid.ID(notification.Int64), guid.ID(conversation.Int64), guid.ID(call.Int64), sequence.Int64
+	p.actor, p.app = guid.ID(actor.Int64), app.String
+	if p.channel == "sms" || p.channel == "email" || p.channel == "whatsapp" {
+		return true, s.deliverText(ctx, job, p, started)
+	}
 
 	message := Message{ConversationID: p.conversation, Sequence: p.sequence, CallID: p.call, ExpiresAt: p.expires}
 	reason := ""
@@ -118,33 +128,168 @@ func (s *Service) deliverOne(ctx context.Context) (bool, error) {
 	result := provider.Send(ctx, p.token.String, message)
 	switch result.Outcome {
 	case Accepted:
-		return true, s.finish(ctx, job, started, "accepted", result.Reason, result, true)
+		return true, s.settle(ctx, job, started, p.expires, result)
+	default:
+		return true, s.settle(ctx, job, started, p.expires, result)
+	}
+}
+
+// settle records a provider's verdict: finished, or retried with backoff
+// while attempts and time remain.
+func (s *Service) settle(ctx context.Context, job claimed, started, expires time.Time, result Result) error {
+	switch result.Outcome {
+	case Accepted:
+		return s.finish(ctx, job, started, "accepted", result.Reason, result, true)
 	case InvalidToken:
-		return true, s.finish(ctx, job, started, "invalid_endpoint", result.Reason, result, true)
+		return s.finish(ctx, job, started, "invalid_endpoint", result.Reason, result, true)
 	case Retry:
 		delay := time.Duration(3<<(job.attempts-1)) * time.Second
-		if job.attempts < maxAttempts && time.Now().Add(delay).Before(p.expires) {
-			return true, s.retry(ctx, job, started, delay, result)
+		if job.attempts < maxAttempts && time.Now().Add(delay).Before(expires) {
+			return s.retry(ctx, job, started, delay, result)
 		}
 		if result.Reason == "" {
 			result.Reason = "attempts_exhausted"
 		}
-		return true, s.finish(ctx, job, started, "rejected", result.Reason, result, true)
-	default:
-		return true, s.finish(ctx, job, started, "rejected", result.Reason, result, true)
 	}
+	return s.finish(ctx, job, started, "rejected", result.Reason, result, true)
+}
+
+// stored loads a business notification for sending or fan-out.
+func (s *Service) stored(ctx context.Context, q execer, tenant, id guid.ID, lock bool) (*notification, []Target, bool, error) {
+	var n notification
+	var channels string
+	var fallback sql.NullString
+	var body, targets []byte
+	var categoryKey string
+	var canceled bool
+	query := `SELECT app_id, category_key, channels, fallback, payload, targets, expires_at, canceled_at IS NOT NULL
+		FROM notify_notifications WHERE tenant_id = ? AND id = ?`
+	if lock {
+		query += " FOR UPDATE"
+	}
+	err := q.QueryRowContext(ctx, query, tenant, id).Scan(&n.app, &categoryKey, &channels, &fallback, &body, &targets, &n.expires, &canceled)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	n.tenant, n.id = tenant, id
+	n.channels = strings.Split(channels, ",")
+	if fallback.String != "" {
+		n.fallback = strings.Split(fallback.String, ",")
+	}
+	if err := json.Unmarshal(body, &n.payload); err != nil {
+		return nil, nil, false, err
+	}
+	var list []Target
+	if len(targets) > 0 {
+		if err := json.Unmarshal(targets, &list); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	n.category.Key = categoryKey
+	c, err := s.category(ctx, q, tenant, n.app, categoryKey)
+	switch {
+	case errors.Is(err, ErrInvalid):
+		n.category.Disabled = true
+	case err != nil:
+		return nil, nil, false, err
+	default:
+		n.category = c
+	}
+	return &n, list, canceled, nil
+}
+
+// deliverText sends one SMS, email or WhatsApp message.
+func (s *Service) deliverText(ctx context.Context, job claimed, p pending, started time.Time) error {
+	skip := func(reason string) error { return s.finish(ctx, job, started, "skipped", reason, Result{}, true) }
+	if !started.Before(p.expires) {
+		return s.finish(ctx, job, started, "expired", "expired", Result{}, false)
+	}
+	if !p.actor.Zero() && (!p.enabled.Valid || !p.enabled.Bool) {
+		return skip("actor_disabled")
+	}
+	n, _, canceled, err := s.stored(ctx, s.db, p.tenant, p.notification, false)
+	if errors.Is(err, sql.ErrNoRows) || canceled {
+		return s.finish(ctx, job, started, "canceled", "canceled", Result{}, false)
+	}
+	if err != nil {
+		return err
+	}
+	if n.category.Disabled {
+		return skip("category_disabled")
+	}
+	if !p.actor.Zero() {
+		ok, err := s.permits(ctx, s.db, n.category, p.channel, p.tenant, p.actor, n.app)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return skip("opted_out")
+		}
+	}
+	address := p.endpoint.String
+	condition, args := suppressedSQL("?", p.channel, n.category.Kind)
+	var suppressed bool
+	if err := s.db.QueryRowContext(ctx, `SELECT `+condition, append([]any{p.tenant}, append(args, addressHash(address))...)...).
+		Scan(&suppressed); err != nil {
+		return err
+	}
+	if suppressed {
+		return skip("suppressed")
+	}
+	r, ok, err := s.render(ctx, s.db, p.tenant, n.payload, p.channel, p.locale.String)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return s.finish(ctx, job, started, "rejected", "template_missing", Result{}, true)
+	}
+	envelope := Envelope{Delivery: job.id, To: address, Locale: p.locale.String, Subject: r.Subject, Text: r.Text, HTML: r.HTML,
+		Params: r.Params, Order: r.Order}
+	var sender Sender
+	switch p.channel {
+	case "sms":
+		if provider, ok := s.sms[p.provider.String]; ok {
+			sender, envelope.Template = provider.sender, r.Refs[p.provider.String]
+		}
+	case "whatsapp":
+		if s.whatsapp != nil {
+			sender, envelope.Template = s.whatsapp, r.Refs["whatsapp"]
+		}
+		if r.Locale != "" && r.Locale != "*" {
+			envelope.Locale = r.Locale
+		}
+	case "email":
+		if s.email != nil {
+			sender = s.email
+		}
+		if envelope.Subject == "" {
+			envelope.Subject = pick(n.category.Names, p.locale.String)
+		}
+		if n.category.Kind == "marketing" && !p.actor.Zero() {
+			envelope.Unsubscribe = s.unsubscribeURL(p.tenant, p.actor, n.app, n.category.Key)
+			envelope.Text += "\n\n" + envelope.Unsubscribe
+		}
+	}
+	if sender == nil || job.attempts > maxAttempts {
+		reason := "channel_unconfigured"
+		if sender != nil {
+			reason = "attempts_exhausted"
+		}
+		return s.finish(ctx, job, started, "rejected", reason, Result{}, true)
+	}
+	return s.settle(ctx, job, started, p.expires, sender.Send(ctx, envelope))
 }
 
 // prepareBusiness fills a business message for the device's locale, or says
 // why it should no longer be sent.
 func (s *Service) prepareBusiness(ctx context.Context, p pending, message *Message) (string, error) {
-	var payload []byte
+	var raw []byte
 	var category, kind, priority string
 	var collapse sql.NullString
 	var canceled bool
 	err := s.db.QueryRowContext(ctx, `SELECT payload, category_key, kind, priority, collapse_key, canceled_at IS NOT NULL
 		FROM notify_notifications WHERE tenant_id = ? AND id = ?`, p.tenant, p.notification).
-		Scan(&payload, &category, &kind, &priority, &collapse, &canceled)
+		Scan(&raw, &category, &kind, &priority, &collapse, &canceled)
 	if errors.Is(err, sql.ErrNoRows) || canceled {
 		return "canceled", nil
 	}
@@ -161,7 +306,7 @@ func (s *Service) prepareBusiness(ctx context.Context, p pending, message *Messa
 	if c.Disabled {
 		return "category_disabled", nil
 	}
-	condition, args := allowed(c)
+	condition, args := devicesAllowed(c)
 	var ok bool
 	if err := s.db.QueryRowContext(ctx, `SELECT `+condition+` FROM notify_devices d WHERE d.tenant_id = ? AND d.actor_id = ?
 		AND d.app_id = ? LIMIT 1`, append(args, p.tenant, p.actor, p.app)...).Scan(&ok); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -170,13 +315,25 @@ func (s *Service) prepareBusiness(ctx context.Context, p pending, message *Messa
 	if !ok {
 		return "opted_out", nil
 	}
-	var content Content
-	if err := json.Unmarshal(payload, &content); err != nil {
+	var stored payload
+	if err := json.Unmarshal(raw, &stored); err != nil {
 		return "", err
+	}
+	content := stored.Content
+	title, body := pick(content.Title, p.locale.String), pick(content.Body, p.locale.String)
+	if stored.Template != "" {
+		r, ok, err := s.render(ctx, s.db, p.tenant, stored, "push", p.locale.String)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "template_missing", nil
+		}
+		title, body = r.Subject, r.Text
 	}
 	message.NotificationID, message.Category, message.High = p.notification, category, priority == "high"
 	message.CollapseKey = collapse.String
-	message.Title, message.Body = pick(content.Title, p.locale.String), pick(content.Body, p.locale.String)
+	message.Title, message.Body = title, body
 	message.LocKey, message.LocArgs, message.Link, message.Data = content.LocKey, content.LocArgs, content.Link, content.Data
 	message.Badge, message.Sound, message.Image = content.Badge, content.Sound, content.Image
 	return "", nil
@@ -227,8 +384,13 @@ func (s *Service) finish(ctx context.Context, job claimed, started time.Time, st
 		return err
 	}
 	defer tx.Rollback()
+	var segments any
+	if result.Segments > 0 {
+		segments = min(result.Segments, 255)
+	}
 	updated, err := tx.ExecContext(finish, `UPDATE notify_deliveries SET state = ?, reason = ?, lease_id = NULL, available_at = NULL,
-		finished_at = UTC_TIMESTAMP(6) WHERE id = ? AND lease_id = ?`, state, nullable(reason), job.id, job.lease)
+		finished_at = UTC_TIMESTAMP(6), endpoint = NULL, provider_message_id = ?, segments = ? WHERE id = ? AND lease_id = ?`,
+		state, nullable(reason), nullable(result.MessageID), segments, job.id, job.lease)
 	if err != nil {
 		return err
 	}
@@ -244,7 +406,10 @@ func (s *Service) finish(ctx context.Context, job claimed, started time.Time, st
 			return err
 		}
 	}
-	if state == "invalid_endpoint" {
+	if err := s.settled(finish, tx, job.id, state, result.Segments); err != nil {
+		return err
+	}
+	if state == "invalid_endpoint" && job.push {
 		// Match the queued digest, so a token rotated during the send survives.
 		if err := s.remove(finish, tx, Origin{Source: "worker"}, "invalid_token", `(tenant_id, app_id, actor_id, installation_id,
 			platform, device_token_hash) = (SELECT tenant_id, app_id, actor_id, installation_id, channel, endpoint_hash

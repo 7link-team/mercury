@@ -39,6 +39,7 @@ type Device struct {
 type execer interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
 // NormalizeToken checks a provider token and returns its stored form.
@@ -180,7 +181,22 @@ func (s *Service) RemoveSession(ctx context.Context, tx *sql.Tx, session []byte,
 
 // RemoveActor deletes every device of a person who was revoked or disabled.
 func (s *Service) RemoveActor(ctx context.Context, tx *sql.Tx, tenant, actor guid.ID, origin Origin) error {
-	return s.remove(ctx, tx, origin, "revoke", `tenant_id = ? AND actor_id = ?`, tenant, actor)
+	if err := s.remove(ctx, tx, origin, "revoke", `tenant_id = ? AND actor_id = ?`, tenant, actor); err != nil {
+		return err
+	}
+	// Contacts and the inbox go too: the person can no longer sign in to read
+	// them, and their phone and email are not kept without a reason.
+	removed, err := tx.ExecContext(ctx, `DELETE FROM notify_contacts WHERE tenant_id = ? AND actor_id = ?`, tenant, actor)
+	if err != nil {
+		return err
+	}
+	if n, _ := removed.RowsAffected(); n > 0 {
+		if err := writeAudit(ctx, tx, tenant, origin, "contact", actor.String()+":*", "revoke", nil, map[string]int64{"removed": n}); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM notify_inbox WHERE tenant_id = ? AND actor_id = ?`, tenant, actor)
+	return err
 }
 
 // HasDevice reports whether a person can be reached by push.

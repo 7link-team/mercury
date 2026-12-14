@@ -2,7 +2,7 @@
 
 [简体中文](notifications.zh-CN.md)
 
-One built-in module sends every notification the system produces — IM messages and calls today, business events from the platform from now on — over app push, SMS and email. Credentials for each channel are configured once for the whole deployment.
+One built-in module sends every notification the system produces — IM messages and calls today, business events from the platform from now on — over app push, an in-app inbox, SMS, email and WhatsApp. Credentials for each channel are configured once for the whole deployment.
 
 ## Requirement and decisions
 
@@ -33,22 +33,26 @@ The module runs inside the server process. It is not a separate service: the sin
 | P1 | Module extraction, several apps, notification API (one user or up to 100), idempotency, categories and preferences, delivery records, attempts, audit, records API, retention | Backend implemented and tested locally |
 | P1b | Android, iOS and Web SDKs: register with app, locale and time zone; read and change preferences | P1 API |
 | P1c | Console page for records and audit | P1 API; page review below |
-| P2 | SMS and email channels, contacts, direct addresses, templates, fallback, provider callbacks, daily usage | Open decisions O1–O6 |
+| P2 | SMS (Aliyun, OneWaySMS), email, WhatsApp and in-app inbox channels; contacts, direct addresses, templates, fallback, provider reports, suppressions, one-click unsubscribe, per-address limit, daily usage | Backend implemented and tested locally |
 | P3 | Topics, tenant broadcast, scheduled send and cancel | P1 |
 | P4 | Rate limits, quiet hours, per-channel daily caps | P1, P3 |
 
 Each phase ships with its own migration, tests and acceptance.
 
-## Open decisions (block P2 only)
+## P2 decisions
 
-| # | Question | Recommendation |
+The user answered O1–O6 on 2026-12-14: direct addresses yes; every country eventually, with many providers, starting with Aliyun SMS and OneWaySMS (v3's SMS code as reference); the rest, including the in-app inbox and WhatsApp, left to the implementer.
+
+| # | Question | Decision |
 |---|---|---|
-| O1 | Direct addresses: send to a phone number or email address that is not a known user | Yes for SMS and email, transactional only, rate limited per address. No direct push tokens. |
-| O2 | SMS providers | Depends on the countries served (Malaysia, China, both). Start with one or two behind one interface, routed by country code. |
-| O3 | Email transport | Reuse the existing HTTP mail gateway (`IM_MAIL_CONFIG`) first. |
-| O4 | More channels (in-app inbox, WhatsApp, webhook) | Decide per channel; none in P2 unless confirmed. |
-| O5 | Templates | Both inline content and registered templates; SMS requires a template because providers require pre-approved templates. |
-| O6 | Fallback trigger | Fall back only when the earlier channel has no endpoint or fails. "Unopened after N minutes" needs open receipts in every SDK. |
+| O1 | Direct addresses | Yes for SMS, email and WhatsApp, transactional categories only, limited per address. No direct push tokens. |
+| O2 | SMS providers | Aliyun SMS and OneWaySMS behind one `Sender` interface. Routes map dialing prefixes to providers, longest prefix first, `*` for the rest, so a new country or provider is configuration only. |
+| O3 | Email transport | The HTTP mail gateway protocol of `IM_MAIL_CONFIG`, configured separately in `IM_PUSH_CONFIG` with its own sender address. |
+| O4 | In-app inbox | **Built in.** Push is best effort and every business would otherwise rebuild the same list; the inbox reuses the notification record, preferences and retention. Rich business pages stay with the business through `link` and `data`. |
+| O4 | WhatsApp | **Built in, template messages only** (WhatsApp Cloud API). It has the same shape as SMS (approved template, phone number, delivery reports). Conversations, replies and the 24-hour session window stay with the business or IM's own channels. |
+| O4 | Webhook channel | Not built: the platform already knows what it sent. |
+| O5 | Templates | Push, inbox and email take inline content or a template; SMS and WhatsApp only templates. `provider_refs` maps a provider to its own approved template (Aliyun template code, WhatsApp template name); OneWaySMS sends the rendered body. |
+| O6 | Fallback | Ordered `fallback` channels per person when nothing at the current step was accepted: no endpoint, switched off, suppressed, over the limit, rejected by the provider, or a failed delivery report. The inbox never counts as reaching someone. |
 
 ## Architecture
 
@@ -95,7 +99,7 @@ The DDL is `internal/storage/00005_notifications.sql`; it is the single source a
 |---|---|---|
 | `notify_devices` | A person's token on one installation, app and platform | Primary key `(tenant_id, app_id, actor_id, installation_id, platform)`; unique `(tenant_id, app_id, platform, device_token_hash)`; `session_hash` of the registering session; `locale`, `time_zone`; `expires_at` 90 days after the last registration |
 | `notify_categories` | A kind of notification | Primary key `(tenant_id, app_id, category_key)`; `tenant_id` 0 is shared, `app_id` `*` is every app; `kind`, localized `names` and `descriptions`, `default_enabled`, `locked`, `position`, `disabled_at` |
-| `notify_preferences` | One person's explicit choice | Primary key `(tenant_id, actor_id, app_id, category_key, channel)`; `category_key` `*` is every marketing category; `channel` `*` or `push` (later `sms`, `email`) |
+| `notify_preferences` | One person's explicit choice | Primary key `(tenant_id, actor_id, app_id, category_key, channel)`; `category_key` `*` is every marketing category; `channel` `*`, `push`, `sms`, `email` or `whatsapp` |
 | `notify_notifications` | One platform send | Primary key `(tenant_id, id)`; unique `(tenant_id, client_ref)`; `targets` as sent (with the resolved person), `payload` (at most 8 KB), `kind`, `priority`, `collapse_key`, `expires_at`; P3 columns `topic`, `send_at`, `fanout_*`, `canceled_*` |
 | `notify_deliveries` | One delivery to one device, or one skipped person | `notification_id`, or `conversation_id` with `message_seq` or `call_id`; `channel`, `app_id`, `installation_id`, `endpoint_hash`, `endpoint_hint`; `state`, `reason`, `attempts`, `lease_id`, `available_at`, `expires_at`, `finished_at` |
 | `notify_delivery_attempts` | One provider call, or a decision not to call | Primary key `(delivery_id, attempt)`; `outcome`, `http_status`, `reason`, `duration_ms`, `replica` |
@@ -108,17 +112,26 @@ Choices that shape the tables:
 - **Skipped recipients of platform sends are recorded too.** A target without a device, or who switched the category off, gets one row with `state = 'skipped'` and `reason` `no_endpoint` or `opted_out`, so a record answers "why did this person not get it". IM messages and calls do not record people without devices: that would be a row per message.
 - **Tokens and addresses never leave the device table in full.** Records carry a digest and the last four characters.
 
+### P2 tables
+
+Also in `00005_notifications.sql`, which had not been released when P2 was added.
+
+| Table | One row is | Key columns |
+|---|---|---|
+| `notify_contacts` | A person's phone or email, set by the platform | Primary key `(tenant_id, actor_id, kind)`; `address`, `address_hash`, `locale` |
+| `notify_templates` | Text for one channel and locale | Primary key `(tenant_id, template_key, channel, locale)`; tenant 0 shared, locale `*` any; `subject`, `body`, `html`, `variables`, `provider_refs`, `disabled_at` |
+| `notify_suppressions` | An address that must not be sent to | Primary key `(tenant_id, channel, address_hash)`; `reason` `unsubscribed` (marketing only), `bounced`, `complained`, `manual` |
+| `notify_inbox` | One notification in one person's inbox | Primary key `(tenant_id, actor_id, notification_id)`; its own copy of the payload, `read_at` |
+| `notify_usage_daily` | Counts per UTC day, organization, channel, provider and dialing region | `accepted`, `delivered`, `failed`, `segments` |
+
+`notify_deliveries` gains `target_index` and `step` (fallback), `endpoint` (the address, cleared when the delivery finishes; a CHECK enforces it), `locale`, `provider`, `region` and `segments`.
+
 ### Later tables
 
 | Phase | Table | Purpose |
 |---|---|---|
-| P2 | `notify_contacts` | Phone numbers and email addresses per user, with verification time and source |
-| P2 | `notify_templates` | Template key, channel, localized content, provider template code |
-| P2 | `notify_usage_daily` | Count per organization, channel and day, for SMS billing |
 | P3 | `notify_topic_members` | Topic subscriptions |
 | P4 | `notify_policies` | Quiet hours with time zone, daily caps, send rate; row 0 is the platform default |
-
-Their DDL is written with the phase that uses them. P2 adds `notify_deliveries.step` for fallback; P3 and P4 use the columns P1 already has.
 
 ### Migration from the current tables
 
@@ -166,6 +179,39 @@ Migration `00005_notifications.sql`:
 
 Audit events record before and after values with tokens and addresses masked, the source, the actor, and the assertion digest or client IP. They are written in the same transaction as the change.
 
+### Messaging channels
+
+- **Configuration** (`IM_PUSH_CONFIG`, next to `apps`):
+
+  ```json
+  {
+    "apps": { "default": { "fcm": { "project_id": "shop-app", "credentials_file": "/run/secrets/fcm.json" } } },
+    "sms": {
+      "providers": {
+        "oneway": { "type": "onewaysms", "username": "…", "password": "…", "sender_id": "INFO", "prefix": "RM0.00 " },
+        "aliyun-cn": { "type": "aliyun", "access_key_id": "…", "access_key_secret": "…", "sign_name": "七联" }
+      },
+      "routes": { "60": "oneway", "86": "aliyun-cn", "*": "aliyun-cn" },
+      "callback_key": "32+ random characters"
+    },
+    "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
+               "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
+    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "…", "verify_token": "16+ characters" }
+  }
+  ```
+
+  The OneWaySMS `prefix` (such as Malaysia's `RM0.00 `) is configuration, not code. Aliyun numbers in +86 are sent without the country code; others with it.
+- **Who gets what.** A known person gets SMS and WhatsApp at their contact phone and email at their contact email, in the contact's locale (else the request's `locale`). A bare `{phone}` or `{email}` target uses the request's `locale`. Preferences apply per channel; suppressions and the per-address limit (`notify.address_hourly`, default 10 per hour across organizations) apply to every address.
+- **Sending.** Each SMS, email or WhatsApp delivery is rendered when it is sent, so a template fixed in the meantime applies. Retries follow push. An invalid number or address ends as `invalid_endpoint`.
+- **Delivery reports** move `accepted` to `delivered` or `rejected`, and a failure starts the next fallback step:
+  - OneWaySMS: `GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`. Status 0 and 1 are delivered, 100 is interim and ignored, anything else failed. v3 treated only 1 as success; this must be confirmed with OneWaySMS on the live account.
+  - Aliyun: `POST /v1/notification-callbacks/aliyun/{callback_key}` with the SmsReport array; matched by `out_id` (our delivery ID).
+  - WhatsApp: `GET` and `POST /v1/notification-callbacks/whatsapp`, verified by `verify_token` and the `X-Hub-Signature-256` HMAC.
+  - Mail gateway: `POST /v1/notification-callbacks/email/{callback_key}` with `{events: [{message_id, event}]}`; `bounced` and `complained` also suppress the address.
+- **Unsubscribe.** Marketing email to a known person carries a signed one-click link (`List-Unsubscribe`, RFC 8058) to `/v1/notification-unsubscribe`. GET shows a confirmation page, POST switches the category off for email. The signing key is derived from the mail gateway token, so nothing new is configured.
+- **Inbox.** `inbox` in `channels` stores the notification for each known person who has not switched the category off; the app lists it with `GET /v1/notification-inbox`, marks items read and deletes them. Text is rendered in the reader's locale when listed. Items are kept for `notify.inbox_days` (default 90).
+- **Usage.** Every final state adds to `notify_usage_daily`; SMS parts are counted from the text (GSM 160/153, UCS-2 70/67). Kept for `notify.usage_days` (default 400).
+
 ## API
 
 | Method and path | Caller | Purpose |
@@ -175,7 +221,15 @@ Audit events record before and after values with tokens and addresses masked, th
 | `POST /v1/platform/notification-categories` | Platform, `act: notify.category` | Create, update or disable a category |
 | `POST /v1/platform/notification-preferences` | Platform, `act: notify.preference` | Change a user's preference on their behalf |
 | `GET /v1/notification-preferences?app=` | Signed-in user | Categories with localized names, state and lock |
-| `PUT /v1/notification-preferences/{app}/{category}` | Signed-in user | Switch one category (`*` for every marketing category); body `{enabled, channel}` with `channel` `push` or `*` (default) |
+| `PUT /v1/notification-preferences/{app}/{category}` | Signed-in user | Switch one category (`*` for every marketing category); body `{enabled, channel}` with `channel` `push`, `sms`, `email`, `whatsapp` or `*` (default) |
+| `GET /v1/notification-inbox` | Signed-in user | The inbox of an app, newest first, with the unread count; `unread=true` lists unread only |
+| `POST /v1/notification-inbox/read` | Signed-in user | Mark items (`ids`) or everything (`all`) read |
+| `DELETE /v1/notification-inbox/{id}` | Signed-in user | Remove one item |
+| `POST /v1/platform/notification-contacts` | Platform, `act: notify.contact` | Set or clear people's phone, email and locale |
+| `POST /v1/platform/notification-templates` | Platform, `act: notify.template` | Create, change or disable a template; `shared` from the operator only |
+| `POST /v1/platform/notification-suppressions` | Platform, `act: notify.suppression` | Block or unblock an address |
+| `GET /v1/console/notification-usage` | Organization admin; the operator any organization or `*` | Daily usage by channel, provider and region |
+| `/v1/notification-callbacks/…`, `/v1/notification-unsubscribe` | Providers; email recipients | Delivery reports and unsubscribe, described above |
 | `GET /v1/console/notifications` | Organization admin; the operator may choose any organization or `*` | Platform sends with counts per state, filtered by time and category; paged by `cursor` |
 | `GET /v1/console/notifications/{id}` | Same | One notification with its content and per-person deliveries |
 | `GET /v1/console/notification-deliveries` | Same | Deliveries of every source (`im_message`, `im_call`, `business`), filtered by state, channel and time; paged |
@@ -228,14 +282,14 @@ Example claims for a send:
 | Indexes | Above, one per query: queue, per notification, per user, per message and call, retention, audit lists |
 | DDL | `internal/storage/00005_notifications.sql` |
 | Localization | Category names and console copy in zh-CN, en-US and ms-MY; missing translations fall back to en-US and are flagged in the console |
-| Configuration | `IM_PUSH_CONFIG` (apps); runtime settings `notify.record_days` (`IM_NOTIFY_RECORD_DAYS`, 30), `notify.im_record_days` (`IM_NOTIFY_IM_RECORD_DAYS`, 7), `notify.audit_days` (`IM_NOTIFY_AUDIT_DAYS`, 180), 0–3650, editable in the console |
+| Configuration | `IM_PUSH_CONFIG` (apps); runtime settings `notify.record_days` (`IM_NOTIFY_RECORD_DAYS`, 30), `notify.im_record_days` (`IM_NOTIFY_IM_RECORD_DAYS`, 7), `notify.audit_days` (`IM_NOTIFY_AUDIT_DAYS`, 180), `notify.inbox_days` (`IM_NOTIFY_INBOX_DAYS`, 90), `notify.usage_days` (`IM_NOTIFY_USAGE_DAYS`, 400), 0–3650; `notify.address_hourly` (`IM_NOTIFY_ADDRESS_HOURLY`, 10, 1–1000); editable in the console |
 | States | A delivery without a device is `skipped`, never left queued |
 | Core workflow impact | IM message and call push move into the module with unchanged behavior |
 | Existing data impact | Devices copied, queued jobs left to the previous release; old tables kept for one release |
-| Provider dependencies | APNs, FCM; P2 adds SMS and email providers |
+| Provider dependencies | APNs, FCM; Aliyun SMS, OneWaySMS, the HTTP mail gateway, WhatsApp Cloud API |
 | Compatibility | Compatible upgrade |
 | Conflicts | None known |
-| Testability | `internal/notify` unit tests (configuration, APNs and FCM payloads, locale choice, content validation); `TestBusinessNotificationsMySQL` (categories, send, idempotency, delivery, status, preferences, records, isolation, sign-out, revoke, audit, retention); `TestPushDevicesMySQL` and `TestCallMySQL` (IM alerts, retries, invalid and rotated tokens, two workers) |
+| Testability | `internal/notify` unit tests (configuration, APNs and FCM payloads, locale choice, content validation; addresses, routing, templates, OneWaySMS, Aliyun signing, WhatsApp, email gateway, report parsing, unsubscribe tokens); `TestNotificationChannelsMySQL` (SMS, email, WhatsApp, inbox, fallback, reports, suppressions, unsubscribe, address limit, usage, revoke); `TestBusinessNotificationsMySQL` (categories, send, idempotency, delivery, status, preferences, records, isolation, sign-out, revoke, audit, retention); `TestPushDevicesMySQL` and `TestCallMySQL` (IM alerts, retries, invalid and rotated tokens, two workers) |
 | Acceptance traceability | P1c console screens to be designed before that step |
 | Responsive delivery | P1c console page: table at desktop, collapsible filters at tablet, cards at phone; reviewed with screenshots at 1440, 900 and 390 px |
 | Precision | Limits and defaults are stated as numbers above |

@@ -153,14 +153,18 @@ func (s *Service) PutCategory(ctx context.Context, c Category, origin Origin) er
 
 // Preference is one category as a person sees it in their settings.
 type Preference struct {
-	Key            string `json:"key"`
-	Kind           string `json:"kind" enum:"transactional,marketing"`
-	Name           string `json:"name"`
-	Description    string `json:"description,omitempty"`
-	Enabled        bool   `json:"enabled"`
-	Locked         bool   `json:"locked"`
-	DefaultEnabled bool   `json:"default_enabled"`
+	Key            string          `json:"key"`
+	Kind           string          `json:"kind" enum:"transactional,marketing"`
+	Name           string          `json:"name"`
+	Description    string          `json:"description,omitempty"`
+	Enabled        bool            `json:"enabled"`
+	Locked         bool            `json:"locked"`
+	DefaultEnabled bool            `json:"default_enabled"`
+	Channels       map[string]bool `json:"channels" doc:"Whether each channel is on for this category: push, sms, email and whatsapp. A channel without its own choice follows the category."`
 }
+
+// prefChannels are the channels a person can switch separately.
+var prefChannels = []string{"push", "sms", "email", "whatsapp"}
 
 // Preferences lists the categories a person can see for an app, in order.
 type Preferences struct {
@@ -225,6 +229,41 @@ func (s *Service) Preferences(ctx context.Context, tenant, actor guid.ID, app, l
 	if master.Valid {
 		result.Marketing = master.Bool
 	}
+	chosen := map[string]map[string]bool{}
+	rows, err = s.db.QueryContext(ctx, `SELECT category_key, channel, enabled FROM notify_preferences
+		WHERE tenant_id = ? AND actor_id = ? AND app_id = ?`, tenant, actor, app)
+	if err != nil {
+		return Preferences{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var key, channel string
+		var enabled bool
+		if err := rows.Scan(&key, &channel, &enabled); err != nil {
+			return Preferences{}, err
+		}
+		if chosen[key] == nil {
+			chosen[key] = map[string]bool{}
+		}
+		chosen[key][channel] = enabled
+	}
+	if err := rows.Err(); err != nil {
+		return Preferences{}, err
+	}
+	for i := range list {
+		p := &list[i].Preference
+		p.Channels = make(map[string]bool, len(prefChannels))
+		for _, channel := range prefChannels {
+			on, ok := chosen[p.Key][channel]
+			if !ok {
+				on, ok = chosen[p.Key]["*"]
+			}
+			if !ok {
+				on = p.DefaultEnabled
+			}
+			p.Channels[channel] = p.Locked || on
+		}
+	}
 	slices.SortStableFunc(list, func(a, b entry) int {
 		if a.Kind != b.Kind {
 			return strings.Compare(b.Kind, a.Kind) // transactional first
@@ -246,7 +285,7 @@ func (s *Service) SetPreference(ctx context.Context, tenant, actor guid.ID, app,
 	if channel == "" {
 		channel = "*"
 	}
-	if !appPattern.MatchString(app) || (channel != "*" && channel != "push") || (key != "*" && !keyPattern.MatchString(key)) {
+	if !appPattern.MatchString(app) || (channel != "*" && !slices.Contains(prefChannels, channel)) || (key != "*" && !keyPattern.MatchString(key)) {
 		return ErrInvalid
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -291,20 +330,31 @@ func (s *Service) SetPreference(ctx context.Context, tenant, actor guid.ID, app,
 	return tx.Commit()
 }
 
-// allowed renders the SQL condition under which a device (alias d) of a
-// person may receive a category over push.
-func allowed(c Category) (string, []any) {
+// allowed renders the SQL condition under which a person may receive a
+// category over a channel family (push, inbox, sms, email, whatsapp); tenant,
+// actor and app are SQL expressions naming the person and app.
+func allowed(c Category, family, tenant, actor, app string) (string, []any) {
 	if c.Locked {
 		return "TRUE", nil
 	}
-	condition := `COALESCE((SELECT p.enabled FROM notify_preferences p WHERE p.tenant_id = d.tenant_id AND p.actor_id = d.actor_id
-		AND p.app_id = d.app_id AND p.category_key = ? AND p.channel IN ('push', '*') ORDER BY p.channel = 'push' DESC LIMIT 1), ?)`
+	channels := "'*'"
+	if family != "inbox" {
+		channels = "'" + family + "', '*'"
+	}
+	where := `p.tenant_id = ` + tenant + ` AND p.actor_id = ` + actor + ` AND p.app_id = ` + app
+	condition := `COALESCE((SELECT p.enabled FROM notify_preferences p WHERE ` + where + ` AND p.category_key = ?
+		AND p.channel IN (` + channels + `) ORDER BY p.channel = '*' LIMIT 1), ?)`
 	args := []any{c.Key, c.DefaultEnabled}
 	if c.Kind == "marketing" {
-		condition += ` AND COALESCE((SELECT p.enabled FROM notify_preferences p WHERE p.tenant_id = d.tenant_id AND p.actor_id = d.actor_id
-			AND p.app_id = d.app_id AND p.category_key = '*' AND p.channel = '*'), TRUE)`
+		condition += ` AND COALESCE((SELECT p.enabled FROM notify_preferences p WHERE ` + where + `
+			AND p.category_key = '*' AND p.channel = '*'), TRUE)`
 	}
 	return "(" + condition + ")", args
+}
+
+// devicesAllowed is allowed for push to a device (alias d).
+func devicesAllowed(c Category) (string, []any) {
+	return allowed(c, "push", "d.tenant_id", "d.actor_id", "d.app_id")
 }
 
 // pick chooses text for a locale: the exact tag, then its language, then

@@ -50,6 +50,7 @@ type baseline struct {
 	queue        support.QueueDefaults
 	archive      support.ArchivePolicy
 	notify       notify.Retention
+	notifyLimits notify.Limits
 }
 
 // runtimeTargets are the components that take runtime settings.
@@ -86,7 +87,10 @@ func (t runtimeTargets) apply(base baseline, values runtimesettings.Values) {
 		RecordDays:   values.Int("notify.record_days", base.notify.RecordDays),
 		IMRecordDays: values.Int("notify.im_record_days", base.notify.IMRecordDays),
 		AuditDays:    values.Int("notify.audit_days", base.notify.AuditDays),
+		InboxDays:    values.Int("notify.inbox_days", base.notify.InboxDays),
+		UsageDays:    values.Int("notify.usage_days", base.notify.UsageDays),
 	})
+	t.chat.ConfigureNotifyLimits(notify.Limits{AddressHourly: values.Int("notify.address_hourly", base.notifyLimits.AddressHourly)})
 	if t.tenantLabels != nil {
 		t.tenantLabels.Store(values.Bool("metrics.tenant_labels", base.tenantLabels))
 	}
@@ -216,12 +220,14 @@ func archivePolicyEnv() (support.ArchivePolicy, error) {
 	return policy, nil
 }
 
-// notifyRetentionEnv reads IM_NOTIFY_RECORD_DAYS, IM_NOTIFY_IM_RECORD_DAYS and
-// IM_NOTIFY_AUDIT_DAYS with the same limits as the console.
-func notifyRetentionEnv() (notify.Retention, error) {
-	retention := notify.DefaultRetention
+// notifyRetentionEnv reads the IM_NOTIFY_* settings with the same limits as
+// the console.
+func notifyRetentionEnv() (notify.Retention, notify.Limits, error) {
+	retention, limits := notify.DefaultRetention, notify.DefaultLimits
 	for name, into := range map[string]*int{"notify.record_days": &retention.RecordDays,
-		"notify.im_record_days": &retention.IMRecordDays, "notify.audit_days": &retention.AuditDays} {
+		"notify.im_record_days": &retention.IMRecordDays, "notify.audit_days": &retention.AuditDays,
+		"notify.inbox_days": &retention.InboxDays, "notify.usage_days": &retention.UsageDays,
+		"notify.address_hourly": &limits.AddressHourly} {
 		definition, _ := runtimesettings.Lookup(name)
 		raw := os.Getenv(definition.Env)
 		if raw == "" {
@@ -229,9 +235,9 @@ func notifyRetentionEnv() (notify.Retention, error) {
 		}
 		value, err := definition.ParseEnv(raw)
 		if err != nil {
-			return retention, fmt.Errorf("%s: %w", definition.Env, err)
+			return retention, limits, fmt.Errorf("%s: %w", definition.Env, err)
 		}
 		*into = int(value.(int64))
 	}
-	return retention, nil
+	return retention, limits, nil
 }
