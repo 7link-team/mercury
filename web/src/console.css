@@ -519,6 +519,17 @@ p.notice:empty { display: none; }
 .record-target-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .record-deliveries li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .record-deliveries a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 600; text-decoration: none; }
+.record-counts { display: grid; gap: 8px; justify-items: start; }
+.record-filter-link { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 600; text-decoration: none; }
+.record-filter-link:hover, .record-deliveries a:hover { text-decoration: underline; }
+.record-target-head .record-filter-link { margin-inline-start: auto; font-size: 13px; }
+/* Filters that come from a link rather than a control: removable chips. */
+.records-chips { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 4px; padding-inline-start: 12px; border-radius: 999px; background: var(--tint); color: var(--link); font-size: 13px; font-weight: 600; }
+.filter-chip .icon-button { border: 0; background: transparent; color: inherit; font-size: 18px; }
+.filter-chip .icon-button:hover { background: transparent; color: var(--ink); }
+.usage-table .num { font-variant-numeric: tabular-nums; }
+.usage-table code { white-space: nowrap; }
 @media (max-width: 767px) {
   .records-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .records-filters .field.grow, .records-actions { grid-column: 1 / -1; }
@@ -528,4 +539,5 @@ p.notice:empty { display: none; }
   .clip { max-width: 60vw; }
   .record-change pre { max-width: 100%; }
   table.cards td:has(> .record-change) { display: grid; text-align: start; }
+  .records-table td > .stack { justify-content: flex-end; }
 }

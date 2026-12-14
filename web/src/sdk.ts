@@ -259,16 +259,24 @@ export type NotificationState = "queued" | "accepted" | "delivered" | "rejected"
 export interface NotificationRecordQuery {
   tenant?: string; from?: string; to?: string; category?: string; state?: NotificationState; channel?: string;
   source?: string; entity?: string; cursor?: string; limit?: number;
+  /** Deliveries of one business notification, or to one person (actor ID). */
+  notification?: string; actor?: string;
 }
 /** A business notification with its deliveries per state. */
 export interface NotificationRecord {
   id: string; tenant: string; client_ref: string; app: string; category: string; kind: "transactional" | "marketing"; priority: "normal" | "high";
   target_count: number; created_at: string; expires_at: string; canceled_at?: string; counts: Record<string, number>;
 }
-/** One delivery to one device, or a recipient that was skipped. `endpoint_hint` is the last four characters of the token. */
+/**
+ * One delivery to one device or address, or a recipient that was skipped. `endpoint_hint` is the last four
+ * characters of the token or phone number, or the email domain. `target_index` is the target's position in the
+ * notification; `step` is 0 for the notification's channels and n for its nth fallback channel; `provider`,
+ * `region` (the dialing prefix the SMS route matched) and `segments` (SMS parts) are set for SMS.
+ */
 export interface NotificationDelivery {
   id: number; tenant: string; source: "im_message" | "im_call" | "business"; notification_id?: string; conversation_id?: string; sequence?: number;
   call_id?: string; actor_id?: string; channel?: string; app?: string; installation_id?: string; endpoint_hint?: string;
+  target_index?: number; step?: number; provider?: string; region?: string; segments?: number;
   state: NotificationState; reason?: string; attempts: number; created_at: string; expires_at: string; finished_at?: string;
 }
 export interface NotificationAttempt {
@@ -278,6 +286,12 @@ export interface NotificationDeliveryDetail extends NotificationDelivery { histo
 /** How one person of a notification fared; `known` is false for someone IM has never seen. */
 export interface NotificationTarget { sub: string; org?: string; staff?: boolean; actor?: string; known: boolean; deliveries: NotificationDelivery[] | null }
 export interface NotificationDetail extends NotificationRecord { content?: Record<string, unknown>; targets: NotificationTarget[] }
+/** Usage query: UTC days (YYYY-MM-DD), both included, at most 400 days apart; the last 30 days by default. */
+export interface NotificationUsageQuery { tenant?: string; from?: string; to?: string; channel?: string }
+/** Sends of one UTC day for one organization, channel, provider and dialing region. */
+export interface NotificationUsage {
+  day: string; tenant: string; channel: string; provider?: string; region?: string; accepted: number; delivered: number; failed: number; segments: number;
+}
 export interface NotificationAuditRecord {
   id: number; tenant: string; occurred_at: string; occurred_by?: string; source: string; entity: string; key: string; action: string;
   before?: unknown; after?: unknown; client_ip?: string; platform_assertion?: boolean;
@@ -838,6 +852,11 @@ export class SupportClient {
   /** One delivery with each provider attempt. */
   consoleNotificationDelivery(id: number | string, tenant = "") {
     return this.request<NotificationDeliveryDetail>("GET", "/v1/console/notification-deliveries/" + encodeURIComponent(String(id)) + search({ tenant }));
+  }
+
+  /** Daily sends by channel, provider and dialing region, newest day first (up to 2000 rows). */
+  consoleNotificationUsage(query: NotificationUsageQuery = {}) {
+    return this.request<{ items: NotificationUsage[] | null }>("GET", "/v1/console/notification-usage" + search(query));
   }
 
   /** Audit events of devices, categories, preferences and notifications. */

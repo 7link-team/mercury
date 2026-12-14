@@ -175,28 +175,28 @@
 
 ## 通知记录
 
-`/console/notifications` 以三个标签页只读展示通知模块（[notifications.md](notifications.md)）的记录。管理员看自己的组织；运营方用与实时看板相同的选择器选择任意组织或"全部组织"。上级组织管理员看不到下级组织的记录，因为记录涉及具体人员。
+`/console/notifications` 以四个标签页（业务通知、投递、审计、用量）只读展示通知模块（[notifications.md](notifications.md)）的记录。管理员看自己的组织；运营方用与实时看板相同的选择器选择任意组织或"全部组织"。上级组织管理员看不到下级组织的记录，因为记录涉及具体人员。
 
 | 维度 | 决定 |
 |---|---|
-| 依据 | `GET /v1/console/notifications`、`/notifications/{id}`、`/notification-deliveries`、`/notification-deliveries/{id}`、`/notification-audit`（`internal/support/notifications.go`、`internal/notify/records.go`、`docs/openapi.json` 的 "Notifications" 标签）。 |
-| 范围 | 业务通知（时间、分类、客户端引用、应用、优先级、目标人数、各状态投递数）；投递（时间、来源、渠道、终端提示、状态、原因代码、尝试次数、完成时间）；审计（时间、来源、对象、键、操作、操作人、客户端 IP、变更前后）。通知可打开其目标和投递；投递可打开服务商尝试（时间、耗时、结果、HTTP 状态码、原因、副本）。不含：发送、取消或编辑、通知内容、按人员或通知筛选。 |
+| 依据 | `GET /v1/console/notifications`、`/notifications/{id}`、`/notification-deliveries`、`/notification-deliveries/{id}`、`/notification-audit`、`/notification-usage`（`internal/support/notifications.go`、`internal/support/notify_channels.go`、`internal/notify/records.go`、`docs/openapi.json` 的 "Notifications" 标签）。 |
+| 范围 | 业务通知（时间、分类、客户端引用、应用、优先级、目标人数、各状态投递数）；投递（时间、来源、渠道、终端提示、路由、状态、原因代码、尝试次数、完成时间；路由为目标序号、回退步骤，短信另有服务商、国际区号和条数，有值时才显示）；审计（时间、来源、对象、键、操作、操作人、客户端 IP、变更前后）。用量：先按渠道和服务商合计，再按 UTC 日期、组织（仅全部组织时）、渠道、服务商和国际区号逐行列出已受理、已送达、失败和短信条数。通知可打开其目标和投递，并链接到按该通知、或该通知中某个人筛选的投递标签页；投递可打开服务商尝试（时间、耗时、结果、HTTP 状态码、原因、副本）。不含：发送、取消或编辑、通知内容、按人员筛选的输入控件（该筛选只来自通知中的链接）、图表和导出。 |
 | 发布 | 无：随版本对所有管理员出现。 |
-| 流程 | 只读。筛选和打开的记录写在地址中；改筛选新增历史记录，关闭抽屉返回上一级。开始日期晚于结束日期时页面提示且不加载。 |
+| 流程 | 只读。筛选和打开的记录写在地址中；改筛选新增历史记录，关闭抽屉返回上一级。开始日期晚于结束日期，或用量范围超过 400 天时，页面提示且不加载。通知和人员筛选显示为可移除的标签。 |
 | 异常 | 加载中、加载失败（可重试）、空列表（"尚无记录"，筛选后为"没有符合条件的记录"）、抽屉中记录不存在或已过期（404）、加载更多失败时保留已加载的行。过长的键和客户端引用截断，完整内容见提示。 |
 | 审计 | 查看不记录。页面展示模块的审计记录。 |
-| 删除与保留 | 页面不删除。记录按 `notify.record_days`、`notify.im_record_days`、`notify.audit_days` 过期。 |
+| 删除与保留 | 页面不删除。记录按 `notify.record_days`、`notify.im_record_days`、`notify.audit_days`、`notify.usage_days` 过期。 |
 | 权限 | 服务端按会话限定范围：管理员为本组织，运营方可为任意 slug 或 `*`；其他组织返回 404。页面只为运营方发送 `tenant`。 |
-| 计算 | `from` 为开始日的本地零点，`to` 为结束日次日的本地零点，时区为页头和日期旁标注的浏览器时区，以 UTC RFC 3339 发送；服务端 `to` 不含。 |
+| 计算 | `from` 为开始日的本地零点，`to` 为结束日次日的本地零点，时区为页头和日期旁标注的浏览器时区，以 UTC RFC 3339 发送；服务端 `to` 不含。用量改用 UTC 日期，含起止两天：不填日期时为服务端默认的最近 30 天；只填结束日期时发送其前 30 天，只填开始日期时以今天（UTC）为结束日期。用量合计为已加载行按渠道和服务商求和。 |
 | 模式 | 每个标签页为列表，详情为只读抽屉。无新建或编辑。 |
-| 字段依赖 | 每个标签页只发送自己的筛选：业务通知 `category`；投递 `state`、`channel`、`source`（`im_message`、`im_call`、`business`）；审计 `source`（`platform`、`user`、`console`、`worker`、`migration`）和 `entity`。 |
+| 字段依赖 | 每个标签页只发送自己的筛选：业务通知 `category`；投递 `state`、`channel`、`source`（`im_message`、`im_call`、`business`）、`notification` 和 `actor`（ID）；用量 `channel`；审计 `source`（`platform`、`user`、`console`、`worker`、`migration`）和 `entity`。 |
 | 状态操作 | 无。 |
-| 校验 | 日期为 `YYYY-MM-DD`；分类最多 64 个字符；列表外的选项值会从地址中去掉。 |
+| 校验 | 日期为 `YYYY-MM-DD`；用量范围最多 400 天；分类最多 64 个字符；`notification` 和 `actor` 为最多 19 位的正整数 ID；列表外的选项值会从地址中去掉。 |
 | 数据模型 | 无（无表结构变更）。 |
 | 时间审计 | 无。 |
 | 索引 | 无（使用模块已有索引）。 |
 | DDL | 无。 |
-| 本地化 | zh-CN、en-US、ms-MY。状态、渠道（`apns`、`pushkit`、`fcm`、`sms`、`email`、`whatsapp`、`inbox`）、来源、对象、类型和优先级有名称；未知值显示原始代码。原因始终显示原始代码。 |
+| 本地化 | zh-CN、en-US、ms-MY。状态、渠道（`apns`、`pushkit`、`fcm`、`sms`、`email`、`whatsapp`、`inbox`）、来源、对象（含 `template` 和 `suppression`）、类型和优先级有名称；未知值显示原始代码。原因始终显示原始代码。 |
 | 配置 | 无。 |
 | 状态 | 投递状态 `queued`、`accepted`、`delivered`、`rejected`、`invalid_endpoint`、`expired`、`skipped`、`canceled`；尝试结果另有 `retry`。 |
 | 核心流程影响 | 无。 |
@@ -206,8 +206,8 @@
 | 冲突 | 无。 |
 | 可测试性 | `test/routes.mjs`（地址和各标签页筛选）、`test/sdk.mjs`（接口），以及基于模拟响应的浏览器验证：点击行打开抽屉、关闭返回、筛选和加载更多发送预期查询。 |
 | 验收追溯 | 无 Figma 设计；有 1440、900、390 px 明暗两种主题的截图。 |
-| 响应式交付 | 桌面：表格。平板：筛选换行，表格在带标签的滚动容器中。手机：两列筛选，行显示为卡片，抽屉为全屏页。终端只显示最后四个字符。 |
-| 精确性 | 列表按时间倒序，每页 50 条，不轮询；重新打开标签页或修改筛选时重新加载。 |
+| 响应式交付 | 桌面：表格。平板：筛选换行，表格在带标签的滚动容器中。手机：两列筛选，行显示为卡片（用量合计和按日明细也是），抽屉为全屏页。终端只显示最后四个字符，邮箱只显示域名。 |
+| 精确性 | 列表按时间倒序，每页 50 条，不轮询；重新打开标签页或修改筛选时重新加载。用量一次请求最多 2000 行，按日期倒序；满 2000 行时页面提示已截断，建议缩小日期范围或选择渠道。 |
 
 ## 评审维度
 

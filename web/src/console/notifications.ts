@@ -1,31 +1,39 @@
 import {
   APIError, type NotificationAuditRecord, type NotificationDelivery, type NotificationDeliveryDetail, type NotificationDetail, type NotificationPage,
-  type NotificationRecord, type NotificationRecordQuery, type NotificationState, type SupportClient,
+  type NotificationRecord, type NotificationRecordQuery, type NotificationState, type NotificationUsage, type NotificationUsageQuery, type SupportClient,
 } from "../sdk";
 import {
   type ConsoleRoute, type NotificationFilters, type NotificationTab, auditEntities, auditSources, deliverySources, formatConsole, notificationChannels, notificationStates,
 } from "../routes";
 import { tenantPicker } from "./live";
-import { type Column, type ConsoleAddress, type Key, type View, badge, dateTime, errorText, h, notice, num, skeleton, t, table, tCount, timeZone, tOr } from "./ui";
+import {
+  type Column, type ConsoleAddress, type Key, type View, badge, dateTime, errorText, h, locale, notice, num, skeleton, t, table, tCount, timeZone, tOr,
+} from "./ui";
 
 /**
  * Notification records (docs/notifications.md): business notifications with
  * their delivery counts, every delivery with its provider attempts, and the
- * audit trail. Read only. Administrators see their own organization; operators
- * pick any organization or all of them. Each tab is a list loaded a page at a
- * time; a notification or a delivery opens in a drawer (a full-screen sheet on phones).
+ * audit trail, and daily usage per channel and provider. Read only.
+ * Administrators see their own organization; operators pick any organization or
+ * all of them. Records are loaded a page at a time; a notification or a
+ * delivery opens in a drawer (a full-screen sheet on phones). Usage is one
+ * request of up to 2000 rows for at most 400 UTC days.
  */
 
 type Route = Extract<ConsoleRoute, { page: "notifications" }>;
 type Row = NotificationRecord | NotificationDelivery | NotificationAuditRecord;
 
 const pageSize = 50;
-const tabs: [NotificationTab, Key][] = [["business", "tabBusiness"], ["deliveries", "tabDeliveries"], ["audit", "tabAudit"]];
+const tabs: [NotificationTab, Key][] = [["business", "tabBusiness"], ["deliveries", "tabDeliveries"], ["audit", "tabAudit"], ["usage", "tabUsage"]];
 /** The filters each tab sends; the address keeps only these. */
 const tabFilters: Record<NotificationTab, (keyof NotificationFilters)[]> = {
-  business: ["category"], deliveries: ["state", "channel", "source"], audit: ["source", "entity"],
+  business: ["category"], deliveries: ["state", "channel", "source", "notification", "actor"], audit: ["source", "entity"], usage: ["channel"],
 };
-const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit" };
+const emptyKey: Record<NotificationTab, Key> = { business: "noNotifications", deliveries: "noDeliveries", audit: "noAudit", usage: "noUsage" };
+/** The server's limits for usage: days between the first and last day, rows per answer, and the default span. */
+const usageMaxDays = 400;
+const usageMaxRows = 2000;
+const usageDefaultDays = 30;
 
 /** Badge tones by state: done, failed, waiting or not sent. */
 const stateTone: Record<string, string> = {
@@ -33,10 +41,61 @@ const stateTone: Record<string, string> = {
 };
 const stateBadge = (state: string) => badge(tOr("state_" + state, state), "state-" + (stateTone[state] ?? ""));
 const channelLabel = (channel?: string) => channel ? tOr("channel_" + channel, channel) : "—";
-/** The stored hint is all the console ever shows of an endpoint. */
-const endpoint = (hint?: string) => hint ? h("code", {}, "…" + hint.slice(-4)) : "—";
+/** The stored hint is all the console ever shows of an endpoint: an email domain, or the last four characters of a token or phone number. */
+const endpoint = (hint?: string) => !hint ? "—" : h("code", {}, hint.includes(".") ? "@" + hint : "…" + hint.slice(-4));
 const reason = (code?: string) => code ? h("code", { class: "reason" }, code) : "—";
 const time = (iso?: string) => iso ? h("time", { datetime: iso }, dateTime(iso)) : "—";
+/** A dialing prefix as it is dialled. */
+const region = (prefix?: string) => prefix ? "+" + prefix : "—";
+const segments = (count?: number) => count ? tCount("segmentsCount", count) : null;
+/** How a delivery was routed: target position, fallback step, SMS provider, dialing prefix and parts; null when nothing is known. */
+function routing(d: NotificationDelivery) {
+  const parts = [
+    d.target_index !== undefined ? h("span", { class: "hint" }, t("targetShort", { n: num(d.target_index + 1) })) : null,
+    d.step ? badge(t("stepFallback", { n: num(d.step) }), "state-warn") : null,
+    d.provider ? h("code", {}, d.provider) : null,
+    d.region ? h("span", {}, region(d.region)) : null,
+    d.segments ? h("span", { class: "hint" }, segments(d.segments)!) : null,
+  ].filter((part): part is HTMLElement => !!part);
+  return parts.length ? h("span", { class: "stack" }, ...parts) : null;
+}
+
+/** A UTC day (YYYY-MM-DD) as a localized date. */
+const utcDay = (day: string) => new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeZone: "UTC" }).format(new Date(day + "T00:00:00Z"));
+/** A UTC day `days` away from `day`, as YYYY-MM-DD. */
+function shiftDay(day: string, days: number) {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+const todayUTC = () => new Date().toISOString().slice(0, 10);
+/**
+ * The UTC days a usage request covers. The server takes the last 30 days without
+ * dates and today without an end; a lone end gets the 30 days before it, and a lone
+ * start an explicit end of today, so the range checked here is the one the server sees.
+ */
+function usageRange(from?: string, to?: string) {
+  const last = to ?? todayUTC();
+  return { from: from ?? shiftDay(last, -usageDefaultDays), to: last };
+}
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
+
+interface UsageTotal { channel: string; provider?: string; accepted: number; delivered: number; failed: number; segments: number }
+/** Sums usage per channel and provider, in the order of the channel list, then by provider. */
+function usageTotals(items: NotificationUsage[]) {
+  const totals = new Map<string, UsageTotal>();
+  for (const item of items) {
+    const key = item.channel + "\u0000" + (item.provider ?? "");
+    const total = totals.get(key) ?? { channel: item.channel, provider: item.provider || undefined, accepted: 0, delivered: 0, failed: 0, segments: 0 };
+    total.accepted += item.accepted; total.delivered += item.delivered; total.failed += item.failed; total.segments += item.segments;
+    totals.set(key, total);
+  }
+  const order = (channel: string) => {
+    const index = (notificationChannels as readonly string[]).indexOf(channel);
+    return index < 0 ? notificationChannels.length : index;
+  };
+  return [...totals.values()].sort((a, b) => order(a.channel) - order(b.channel) || a.channel.localeCompare(b.channel) || (a.provider ?? "").localeCompare(b.provider ?? ""));
+}
 
 /** A day (YYYY-MM-DD) at midnight in the viewer's time zone, as RFC 3339 UTC; `after` gives the next midnight. */
 function dayBound(day: string | undefined, after = false) {
@@ -67,9 +126,12 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
   let tab: NotificationTab = "business";
   let filters: NotificationFilters = {};
   let rows: Row[] = [];
+  let usage: NotificationUsage[] = [];
   let next = "";
   let phase: "loading" | "ready" | "failed" | "more" | "invalid" = "loading";
   let listError = "";
+  /** Why the dates were refused. */
+  let invalid: Key = "rangeInvalid";
   let listKey = "";
   let request = 0;
   /** Picker labels of organizations chosen in this page. */
@@ -130,6 +192,11 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
       "aria-label": t("openDelivery", { id: delivery.id }) }, label);
   }
 
+  /** The deliveries tab filtered to one notification, and to one of its people when `actor` is given. */
+  function deliveriesLink(notification: string, actor: string | undefined, label: string) {
+    return h("a", { class: "record-filter-link", href: formatConsole({ page: "notifications", tab: "deliveries", tenant: filters.tenant, notification, actor }) }, label);
+  }
+
   function notificationDetail(record: NotificationDetail) {
     const targets = record.targets ?? [];
     return h("div", { class: "view-body" },
@@ -138,7 +205,9 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
         ["colPriority", tOr("priority_" + record.priority, record.priority)], ["colTargets", num(record.target_count)],
         ["fieldCreated", time(record.created_at)], ["fieldExpires", time(record.expires_at)], ["fieldCanceled", record.canceled_at ? time(record.canceled_at) : null]),
       h("section", { class: "record-section", "aria-labelledby": "record-counts" }, h("h3", { id: "record-counts" }, t("countsTitle")),
-        Object.values(record.counts ?? {}).some(value => value > 0) ? counts(record.counts) : h("p", { class: "hint" }, t("noCounts"))),
+        Object.values(record.counts ?? {}).some(value => value > 0)
+          ? h("div", { class: "record-counts" }, counts(record.counts), deliveriesLink(record.id, undefined, t("notificationDeliveries")))
+          : h("p", { class: "hint" }, t("noCounts"))),
       h("section", { class: "record-section", "aria-labelledby": "record-targets" }, h("h3", { id: "record-targets" }, t("targetsTitle")),
         targets.length ? h("ul", { class: "record-targets" }, ...targets.map(target => {
           const deliveries = target.deliveries ?? [];
@@ -146,7 +215,8 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
             h("div", { class: "record-target-head" }, h("code", {}, target.sub),
               target.org ? h("span", { class: "hint" }, t("targetOrg", { org: target.org })) : null,
               target.staff ? badge(t("targetStaff")) : null,
-              target.known ? null : badge(t("targetUnknown"), "state-warn")),
+              target.known ? null : badge(t("targetUnknown"), "state-warn"),
+              target.actor && deliveries.length ? deliveriesLink(record.id, target.actor, t("targetDeliveries")) : null),
             target.known ? deliveries.length ? h("ul", { class: "record-deliveries" }, ...deliveries.map(delivery => h("li", {},
               deliveryLink(delivery, h("span", { class: "stack" }, h("span", {}, channelLabel(delivery.channel)), endpoint(delivery.endpoint_hint))),
               stateBadge(delivery.state), delivery.reason ? reason(delivery.reason) : null))) : h("p", { class: "hint" }, t("noTargetDeliveries")) : null);
@@ -162,6 +232,10 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
       facts(["fieldID", h("code", {}, String(record.id))], ["colOrganization", all() ? record.tenant : null], ["colState", stateBadge(record.state)],
         ["colReason", record.reason ? reason(record.reason) : null], ["colSource", tOr("dsource_" + record.source, record.source)],
         ["colChannel", channelLabel(record.channel)], ["colApp", record.app], ["colEndpoint", endpoint(record.endpoint_hint)],
+        ["fieldTarget", record.target_index !== undefined ? t("targetPosition", { n: num(record.target_index + 1) }) : null],
+        ["fieldStep", record.source === "business" ? record.step ? badge(t("stepFallback", { n: num(record.step) }), "state-warn") : t("stepPrimary") : null],
+        ["colProvider", record.provider ? h("code", {}, record.provider) : null], ["colRegion", record.region ? region(record.region) : null],
+        ["colSegments", record.segments ? num(record.segments) : null],
         ["fieldInstallation", record.installation_id ? h("code", {}, record.installation_id) : null], ["fieldPerson", record.actor_id ? h("code", {}, record.actor_id) : null],
         ["fieldNotification", notificationLink], ["fieldConversation", record.conversation_id ? h("code", {}, record.conversation_id) : null],
         ["fieldSequence", record.sequence ? num(record.sequence) : null], ["fieldCall", record.call_id ? h("code", {}, record.call_id) : null],
@@ -217,6 +291,15 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
         select("source", "filterSource", deliverySources, "dsource_"));
     }
     if (tab === "audit") fields.push(select("source", "filterSource", auditSources, "asource_"), select("entity", "filterEntity", auditEntities, "entity_"));
+    if (tab === "usage") fields.push(select("channel", "filterChannel", notificationChannels, "channel_"));
+    // Notification and person come from a notification's drawer; they show as removable chips.
+    const chips = tab === "deliveries" ? ([["notification", "filterNotification"], ["actor", "filterPerson"]] as const)
+      .filter(([name]) => filters[name]).map(([name, label]) => {
+        const text = t(label, { id: filters[name]! });
+        const remove = h("button", { type: "button", class: "outline icon-button", "aria-label": t("removeFilter", { name: text }) }, "×");
+        remove.addEventListener("click", () => address.go(route({ id: undefined, [name]: undefined })));
+        return h("span", { class: "filter-chip" }, h("span", {}, text), remove);
+      }) : [];
     const actions = h("div", { class: "records-actions" });
     if (tab === "business") actions.append(h("button", { type: "submit" }, t("applyFilters")));
     const active = !!(filters.from || filters.to || tabFilters[tab].some(name => filters[name]));
@@ -225,7 +308,9 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
       clear.addEventListener("click", () => address.go({ page: "notifications", tab, tenant: filters.tenant }));
       actions.append(clear);
     }
-    form.append(...fields, actions, h("p", { class: "hint records-days", id: "records-days" }, t("daysHint", { zone: timeZone() })));
+    form.append(...fields, actions);
+    if (chips.length) form.append(h("div", { class: "records-chips" }, ...chips));
+    form.append(h("p", { class: "hint records-days", id: "records-days" }, tab === "usage" ? t("usageDaysHint") : t("daysHint", { zone: timeZone() })));
     return form;
   }
 
@@ -256,6 +341,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
         { label: t("colSource"), value: row => tOr("dsource_" + d(row).source, d(row).source) },
         { label: t("colChannel"), value: row => channelLabel(d(row).channel) },
         { label: t("colEndpoint"), value: row => endpoint(d(row).endpoint_hint) },
+        { label: t("colRoute"), value: row => routing(d(row)) ?? "—" },
         { label: t("colState"), value: row => stateBadge(d(row).state) },
         { label: t("colReason"), value: row => reason(d(row).reason) },
         { label: t("colAttempts"), value: row => num(d(row).attempts), numeric: true },
@@ -278,17 +364,53 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     ];
   }
 
+  function usageView(): Node[] {
+    const organization: Column<NotificationUsage>[] = all() ? [{ label: t("colOrganization"), value: row => row.tenant || "—" }] : [];
+    const figures = <T extends UsageTotal>(): Column<T>[] => [
+      { label: t("colAccepted"), value: row => num(row.accepted), numeric: true },
+      { label: t("colDelivered"), value: row => num(row.delivered), numeric: true },
+      { label: t("colFailed"), value: row => num(row.failed), numeric: true },
+      { label: t("colSegments"), value: row => row.segments ? num(row.segments) : "—", numeric: true },
+    ];
+    const totals = table(t("usageTotalsTitle"), [
+      { label: t("colChannel"), value: row => channelLabel(row.channel), primary: true },
+      { label: t("colProvider"), value: row => row.provider ? h("code", {}, row.provider) : "—" },
+      ...figures<UsageTotal>(),
+    ], usageTotals(usage));
+    const daily = table(t("usageDailyTitle"), [
+      { label: t("colDay"), value: row => h("time", { datetime: row.day }, utcDay(row.day)), primary: true },
+      ...organization,
+      { label: t("colChannel"), value: row => channelLabel(row.channel) },
+      { label: t("colProvider"), value: row => row.provider ? h("code", {}, row.provider) : "—" },
+      { label: t("colRegion"), value: row => region(row.region) },
+      ...figures<NotificationUsage>(),
+    ], usage);
+    for (const list of [totals, daily]) list.classList.add("records-table", "usage-table");
+    return [
+      h("p", { class: "history-count records-count", role: "status" }, tCount("recordsShown", usage.length)),
+      usage.length >= usageMaxRows ? notice(t("usageTruncated", { count: num(usageMaxRows) }), "warn") : null,
+      h("section", { class: "record-section", "aria-labelledby": "usage-totals" }, h("h2", { id: "usage-totals" }, t("usageTotalsTitle")), totals),
+      h("section", { class: "record-section", "aria-labelledby": "usage-daily" }, h("h2", { id: "usage-daily" }, t("usageDailyTitle")), daily),
+    ].filter((node): node is HTMLElement => !!node);
+  }
+
   function drawList() {
     const nodes: Node[] = [];
-    if (phase === "invalid") nodes.push(notice(t("rangeInvalid"), "bad"));
+    const loaded = tab === "usage" ? usage.length : rows.length;
+    if (phase === "invalid") nodes.push(notice(t(invalid), "bad"));
     else if (phase === "loading") nodes.push(h("p", { class: "updated", role: "status", "aria-busy": "true" }, t("loading")), h("div", { class: "queue-rows", "aria-hidden": "true" }, ...Array.from({ length: 6 }, () => h("div", { class: "queue-row skeleton" }))));
-    else if (phase === "failed" && !rows.length) {
+    else if (phase === "failed" && !loaded) {
       const retry = h("button", { type: "button", class: "outline" }, t("retry"));
       retry.addEventListener("click", () => void loadList());
       nodes.push(notice(t("loadFailed") + " " + listError, "bad"), h("div", { class: "actions" }, retry));
-    } else if (!rows.length) {
+    } else if (!loaded) {
       const filtered = !!(filters.from || filters.to || tabFilters[tab].some(name => filters[name]));
-      nodes.push(notice(t(filtered ? "noRecordMatches" : emptyKey[tab])));
+      // Usage always covers some days, so only its channel makes it a filtered result.
+      const narrowed = tab === "usage" ? !!filters.channel : filtered;
+      nodes.push(notice(t(narrowed ? "noRecordMatches" : emptyKey[tab])));
+    } else if (tab === "usage") {
+      nodes.push(...usageView());
+      if (phase === "failed") nodes.push(notice(t("loadFailed") + " " + listError, "bad"));
     } else {
       nodes.push(h("p", { class: "history-count records-count", role: "status" }, tCount("recordsShown", rows.length)));
       const label = t(tabs.find(([name]) => name === tab)![1]);
@@ -321,14 +443,46 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
     const q: NotificationRecordQuery = { tenant: tenant() || undefined, from: dayBound(filters.from), to: dayBound(filters.to, true), cursor, limit: pageSize };
     if (tab === "business") q.category = filters.category;
     if (tab === "deliveries") { q.state = filters.state as NotificationState | undefined; q.channel = filters.channel; q.source = filters.source; }
+    if (tab === "deliveries") { q.notification = filters.notification; q.actor = filters.actor; }
     if (tab === "audit") { q.source = filters.source; q.entity = filters.entity; }
     return q;
   }
 
+  /** Usage takes whole UTC days; a key instead when the server would refuse the range. */
+  function usageQuery(): NotificationUsageQuery | Key {
+    if (!filters.from && !filters.to) return { tenant: tenant() || undefined, channel: filters.channel };
+    const range = usageRange(filters.from, filters.to);
+    const days = daysBetween(range.from, range.to);
+    if (days < 0) return "rangeInvalid";
+    if (days > usageMaxDays) return "rangeTooLong";
+    return { tenant: tenant() || undefined, ...range, channel: filters.channel };
+  }
+
+  async function loadUsage() {
+    const current = ++request;
+    usage = [];
+    const q = usageQuery();
+    if (typeof q === "string") { phase = "invalid"; invalid = q; drawList(); return; }
+    phase = "loading";
+    drawList();
+    try {
+      const answer = await client.consoleNotificationUsage(q);
+      if (current !== request) return;
+      usage = answer.items ?? [];
+      phase = "ready";
+    } catch (cause) {
+      if (deny(cause) || current !== request) return;
+      listError = errorText(cause);
+      phase = "failed";
+    }
+    drawList();
+  }
+
   async function loadList(more = false) {
+    if (tab === "usage") return loadUsage();
     const current = ++request;
     if (!more) { rows = []; next = ""; }
-    if (filters.from && filters.to && filters.from > filters.to) { phase = "invalid"; drawList(); return; }
+    if (filters.from && filters.to && filters.from > filters.to) { phase = "invalid"; invalid = "rangeInvalid"; drawList(); return; }
     phase = more ? "more" : "loading";
     drawList();
     try {
@@ -399,7 +553,7 @@ export function notificationsView(client: SupportClient, operator: boolean, own:
   /** Opens or closes the drawer for the record the address names. */
   function showRecord(next: Route, shown: boolean) {
     const kind = next.tab ?? "business";
-    const wanted = next.id && kind !== "audit" ? kind + ":" + next.id : "";
+    const wanted = next.id && (kind === "business" || kind === "deliveries") ? kind + ":" + next.id : "";
     if (!wanted) {
       pending = undefined;
       if (drawer.open) { quiet = true; drawer.close(); quiet = false; }

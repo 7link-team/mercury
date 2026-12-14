@@ -64,9 +64,10 @@ Excluded:
 | `/console/queues/{queue}` | — | Admins | Edit drawer for one queue; `default` is the organization default |
 | `/console/notifications` | `tenant` (operators: slug or `*`), `from`, `to` (`YYYY-MM-DD`), `category` | Admins | Business notification records |
 | `/console/notifications/{id}` | as above | Admins | Drawer for one business notification with its targets |
-| `/console/notifications/deliveries` | `tenant`, `from`, `to`, `state`, `channel`, `source` | Admins | Delivery records |
+| `/console/notifications/deliveries` | `tenant`, `from`, `to`, `state`, `channel`, `source`, `notification`, `actor` (IDs) | Admins | Delivery records |
 | `/console/notifications/deliveries/{id}` | as above | Admins | Drawer for one delivery with its provider attempts |
 | `/console/notifications/audit` | `tenant`, `from`, `to`, `source`, `entity` | Admins | Notification audit trail |
+| `/console/notifications/usage` | `tenant`, `from`, `to` (UTC days), `channel` | Admins | Daily notification usage by channel and provider |
 | `/console/overview` | `q` | Operators | Platform overview |
 | `/console/settings` | — | Operators | Runtime settings |
 | `/console/settings/{name}` | — | Operators | Editor for one runtime setting |

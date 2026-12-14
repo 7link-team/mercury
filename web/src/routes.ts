@@ -23,20 +23,23 @@ export type WorkbenchRoute =
 
 export type ConsolePage = "live" | "queues" | "notifications" | "overview" | "settings" | "history";
 export type TrendRange = "1h" | "6h" | "24h";
-/** The tabs of the notification records page: business notifications, deliveries and the audit trail. */
-export type NotificationTab = "business" | "deliveries" | "audit";
+/** The tabs of the notification records page: business notifications, deliveries, the audit trail and daily usage. */
+export type NotificationTab = "business" | "deliveries" | "audit" | "usage";
 export const notificationStates = ["queued", "accepted", "delivered", "rejected", "invalid_endpoint", "expired", "skipped", "canceled"] as const;
 export const notificationChannels = ["apns", "pushkit", "fcm", "sms", "email", "whatsapp", "inbox"] as const;
 export const deliverySources = ["im_message", "im_call", "business"] as const;
 export const auditSources = ["platform", "user", "console", "worker", "migration"] as const;
-export const auditEntities = ["device", "category", "preference", "notification", "contact", "policy", "topic"] as const;
+export const auditEntities = ["device", "category", "preference", "notification", "contact", "template", "suppression", "policy", "topic"] as const;
 /**
- * Filters of the notification records page. `from` and `to` are days in the
- * viewer's time zone, both included. Each tab reads only the filters it has:
- * business: category; deliveries: state, channel and source; audit: source and entity.
+ * Filters of the notification records page. `from` and `to` are days, both
+ * included: in the viewer's time zone, except on the usage tab, where they are
+ * UTC days. Each tab reads only the filters it has: business: category;
+ * deliveries: state, channel, source, notification and actor (IDs); audit:
+ * source and entity; usage: channel.
  */
 export interface NotificationFilters {
   tenant?: string; from?: string; to?: string; category?: string; state?: string; channel?: string; source?: string; entity?: string;
+  notification?: string; actor?: string;
 }
 export type ConsoleRoute =
   | { page: "entry" }
@@ -78,6 +81,12 @@ function oneOf<T extends string>(query: URLSearchParams, name: string, allowed: 
   const value = query.get(name) ?? "";
   return allowed.includes(value) ? value as T : undefined;
 }
+/** A record ID: a positive decimal of up to 19 digits. */
+const idPattern = /^[1-9]\d{0,18}$/;
+const recordID = (query: URLSearchParams, name: string) => {
+  const value = query.get(name) ?? "";
+  return idPattern.test(value) ? value : undefined;
+};
 const day = (query: URLSearchParams, name: string) => {
   const value = query.get(name) ?? "";
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z")) ? value : undefined;
@@ -163,21 +172,24 @@ export function parseConsole(pathname: string, search = ""): ConsoleRoute {
     case "queues":
       return { page: "queues", queue: item, q: text(query, "q"), customized: query.get("customized") === "1" || undefined };
     case "notifications": {
-      // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit
-      const tab: NotificationTab = item === "deliveries" || item === "audit" ? item : "business";
+      // /console/notifications[/{id}], /console/notifications/deliveries[/{id}], /console/notifications/audit, /console/notifications/usage
+      const tab: NotificationTab = item === "deliveries" || item === "audit" || item === "usage" ? item : "business";
       const id = tab === "business" ? item : sub;
-      if ((tab === "business" && sub) || (tab === "audit" && sub) || (tab === "deliveries" && sub && !/^[1-9]\d{0,18}$/.test(sub))) return { page: "not-found" };
+      if ((tab === "business" && sub) || ((tab === "audit" || tab === "usage") && sub) || (tab === "deliveries" && sub && !idPattern.test(sub))) return { page: "not-found" };
       const filters: NotificationFilters = { tenant: text(query, "tenant", 63)?.toLowerCase(), from: day(query, "from"), to: day(query, "to") };
       if (tab === "business") filters.category = text(query, "category", 64);
       if (tab === "deliveries") {
         filters.state = oneOf(query, "state", notificationStates);
         filters.channel = oneOf(query, "channel", notificationChannels);
         filters.source = oneOf(query, "source", deliverySources);
+        filters.notification = recordID(query, "notification");
+        filters.actor = recordID(query, "actor");
       }
       if (tab === "audit") {
         filters.source = oneOf(query, "source", auditSources);
         filters.entity = oneOf(query, "entity", auditEntities);
       }
+      if (tab === "usage") filters.channel = oneOf(query, "channel", notificationChannels);
       return { page: "notifications", tab, id, ...filters };
     }
     case "overview":
@@ -197,9 +209,10 @@ export function formatConsole(route: ConsoleRoute): string {
     case "live": return address(["console", "live"], [["tenant", route.tenant], ["range", route.range]]);
     case "queues": return address(["console", "queues", route.queue], [["q", route.q], ["customized", route.customized ? "1" : undefined]]);
     case "notifications":
-      return address(["console", "notifications", route.tab === "business" ? undefined : route.tab, route.tab === "audit" ? undefined : route.id],
-        [["tenant", route.tenant], ["from", route.from], ["to", route.to], ["category", route.category], ["state", route.state],
-          ["channel", route.channel], ["source", route.source], ["entity", route.entity]]);
+      return address(["console", "notifications", route.tab === "business" ? undefined : route.tab,
+        route.tab === "audit" || route.tab === "usage" ? undefined : route.id],
+      [["tenant", route.tenant], ["from", route.from], ["to", route.to], ["category", route.category], ["state", route.state],
+        ["channel", route.channel], ["source", route.source], ["entity", route.entity], ["notification", route.notification], ["actor", route.actor]]);
     case "overview": return address(["console", "overview"], [["q", route.q]]);
     case "settings": return address(["console", "settings", route.setting]);
     case "history": return address(["console", "history"], [["setting", route.setting], ["q", route.q]]);
