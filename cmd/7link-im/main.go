@@ -285,11 +285,13 @@ func run(ctx context.Context, address string, logger *slog.Logger) error {
 			if err != nil {
 				return fmt.Errorf("load push configuration: %w", err)
 			}
-			pushCtx, stopPush := context.WithCancel(ctx)
-			pushDone := make(chan struct{})
-			go func() { defer close(pushDone); chat.DeliverPush(pushCtx, logger) }()
-			defer func() { stopPush(); <-pushDone }()
 		}
+		// The loop also runs without providers: the inbox, scheduled sends,
+		// topic and broadcast fan-out and expiry need no configuration.
+		pushCtx, stopPush := context.WithCancel(ctx)
+		pushDone := make(chan struct{})
+		go func() { defer close(pushDone); chat.DeliverPush(pushCtx, logger) }()
+		defer func() { stopPush(); <-pushDone }()
 		addresses, err := support.ParseTrustedProxies(os.Getenv("IM_TRUSTED_PROXY_CIDRS"))
 		if err != nil {
 			return err
