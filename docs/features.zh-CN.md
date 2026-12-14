@@ -261,7 +261,7 @@
 
 - `IM_PUSH_CONFIG` 指向共享的配置文件。`apps` 把 1–32 个应用 ID 对应到各自的凭据（以前的单应用文件仍然有效，作为应用 `default`）。APNs：`key_file`、`key_id`、`team_id`、`topic`、`sandbox`，后台来电加 `pushkit: true`（`.voip` topic）。FCM：`credentials_file`、`project_id`。可选的 `sms`、`email`、`whatsapp` 部分用于配置其他通知渠道；见 [notifications.zh-CN.md](notifications.zh-CN.md)。
 - 应用用已登录的会话注册设备令牌，并提供本地化文案 `IM_NEW_MESSAGE`（iOS）或 `im_new_message`（Android）。
-- 发送前重新校验登录会话、会话权限、设备绑定和已读状态。最多尝试 6 次，通知最长有效 15 分钟。应用通过会话接口获取正文。
+- 发送前，发送任务重新确认：设备仍以同一令牌登记在该用户名下且未过期，用户仍处于启用状态，消息对会话参与者仍未读（来电：仍在向其振铃且主叫会话有效）。设备不再与登录会话绑定：设备保留到退出登录、被撤销、员工被停用、令牌无效，或最后一次注册 90 天后。最多尝试 6 次，通知最长有效 15 分钟。应用通过会话接口获取正文。
 - 来电使用 `incoming_call` 事件（会话 ID、呼叫 ID、过期时间）：iOS 走 PushKit，Android 走 FCM 高优先级数据消息。
 
 ## 语音通话

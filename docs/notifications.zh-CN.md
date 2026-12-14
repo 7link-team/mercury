@@ -34,8 +34,8 @@
 | P1b | Android、iOS 和 Web SDK：注册时带上应用、语言和时区；读取和修改偏好 | P1 接口 |
 | P1c | 控制台的记录和审计页面 | P1 接口；页面评审见下文 |
 | P2 | 短信（阿里云、OneWaySMS）、邮件、WhatsApp 和应用内收件箱渠道；联系方式、直接地址、模板、降级、服务商回执、屏蔽名单、一键退订、按地址限频、每日用量 | 后端已实现并在本地测试 |
-| P3 | 主题、租户广播、定时发送和取消 | P1 |
-| P4 | 频率限制、免打扰时段、按渠道的每日上限 | P1、P3 |
+| P3 | 主题、租户广播、定时发送和取消 | 后端已实现并在本地测试 |
+| P4 | 频率限制、免打扰时段、按渠道的每日上限 | 后端已实现并在本地测试 |
 
 每个阶段都带有自己的迁移、测试和验收。
 
@@ -51,7 +51,7 @@
 | O4 | 应用内收件箱 | **内置。**推送是尽力而为的，否则每个业务都要重做同样的列表；收件箱复用通知记录、偏好和保留期。丰富的业务页面仍由业务方通过 `link` 和 `data` 提供。 |
 | O4 | WhatsApp | **内置，仅限模板消息**（WhatsApp Cloud API）。它与短信形态相同（预先审核的模板、手机号、送达回执）。对话、回复和 24 小时会话窗口仍由业务方或 IM 自己的渠道处理。 |
 | O4 | Webhook 渠道 | 不做：平台本来就知道自己发了什么。 |
-| O5 | 模板 | 推送、收件箱和邮件可以用内联内容或模板；短信和 WhatsApp 只能用模板。`provider_refs` 把服务商映射到它自己已审核的模板（阿里云模板编号、WhatsApp 模板名称）；OneWaySMS 发送渲染后的正文。 |
+| O5 | 模板 | 推送、收件箱和邮件可以用内联内容或模板；短信和 WhatsApp 只能用模板。`provider_refs` 把服务商映射到它自己已审核的模板：阿里云模板编号放在 `sms.providers` 中该短信服务商的名称下（例如 `aliyun-cn`），WhatsApp 模板名称放在 `whatsapp` 下；OneWaySMS 发送渲染后的正文。 |
 | O6 | 降级 | 当前步骤没有任何投递被接受时，按顺序对每个人尝试 `fallback` 渠道：没有接收端、已关闭、已屏蔽、超过限频、被服务商拒绝，或送达回执为失败。收件箱永远不算已触达。 |
 
 ## 架构
@@ -126,12 +126,12 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 
 `notify_deliveries` 增加 `target_index` 和 `step`（降级）、`endpoint`（地址，投递结束时清空，由 CHECK 约束保证）、`locale`、`provider`、`region` 和 `segments`。
 
-### 后续的表
+### P3 和 P4 的表
 
-| 阶段 | 表 | 用途 |
+| 表 | 用途 | 关键列 |
 |---|---|---|
-| P3 | `notify_topic_members` | 主题订阅 |
-| P4 | `notify_policies` | 带时区的免打扰时段、每日上限、发送速率；第 0 行为平台默认值 |
+| `notify_topic_members` | 主题订阅 | 主键 `(tenant_id, app_id, topic, actor_id)`；`created_at`、`created_by` |
+| `notify_policies` | 发送策略；租户 0 为平台默认值 | 主键 `tenant_id`；`quiet_start`、`quiet_end`（本地午夜之后的分钟数，CHECK 要求两者同时有或同时没有，且不相等）、`time_zone`、`marketing_daily`（按渠道的 JSON）、`sms_daily`、`sends_per_minute`；`updated_at`、`updated_by` |
 
 ### 从现有表迁移
 
@@ -150,7 +150,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 - 设备不再随注册它的 IM 会话结束。由此改变的行为：会话过期的人在 90 天内仍会收到提醒，除非退出登录；同一个令牌可以在两个组织中注册（以前返回 409）；只要请求方有已注册的设备，排队中的会话就不会被判定为放弃而关闭（以前要求是有效会话的设备）。
 - 设备属于调用方的 actor，每个组织一份：同一个客户联系两家店铺，两家都能提醒到他。如果某个令牌在同一组织、同一应用中由另一个 actor 持有，注册会把它转过来：旧行被删除并记审计（`device.moved`）。现在的行为是第二次注册返回 409。
 - 注册会把 `expires_at` 延长到 90 天后。过期设备由保留任务删除。
-- 退出登录删除该会话注册的设备。平台撤销或员工被停用会删除该 actor 的所有设备。APNs 或 FCM 返回令牌无效时删除对应设备。每次删除都会连同原因记入审计。
+- 退出登录删除该会话注册的设备。平台撤销或员工被停用会删除该 actor 的所有设备；撤销还会删除其联系方式和收件箱。APNs 或 FCM 返回令牌无效时删除对应设备。每次删除都会连同原因记入审计。
 
 ### 类别和偏好
 
@@ -196,12 +196,12 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
     },
     "email": { "url": "https://mail-gateway.example.com/send", "token": "32+ characters", "from": "notify@example.com",
                "message_id_domain": "example.com", "public_url": "https://im.example.com", "callback_key": "32+ characters" },
-    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "…", "verify_token": "16+ characters" }
+    "whatsapp": { "phone_number_id": "1234567890", "access_token": "…", "app_secret": "32+ characters", "verify_token": "16+ characters" }
   }
   ```
 
-  OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
-- **谁收到什么。**已知用户的短信和 WhatsApp 发到其联系手机号，邮件发到其联系邮箱，使用联系方式中的语言（否则使用请求的 `locale`）。单独的 `{phone}` 或 `{email}` 接收人使用请求的 `locale`。偏好按渠道生效；屏蔽名单和按地址限频（`notify.address_hourly`，默认每小时 10 条，跨组织计算）对每个地址都生效。
+  OneWaySMS 的 `prefix`（例如马来西亚的 `RM0.00 `）是配置，不写在代码里。WhatsApp 还可选配 `api_version` 和 `endpoint`。阿里云发往 +86 的号码不带国家代码，其他号码带国家代码。
+- **谁收到什么。**已知用户的短信和 WhatsApp 发到其联系手机号，邮件发到其联系邮箱，使用联系方式中的语言（否则使用请求的 `locale`）。单独的 `{phone}` 或 `{email}` 接收人使用请求的 `locale`。偏好按渠道生效；屏蔽名单和按地址限频（`notify.address_hourly`，默认每个地址每个渠道每小时 10 条，跨组织计算）对每个地址都生效。
 - **发送。**每次短信、邮件或 WhatsApp 投递都在发送时渲染，所以期间修正过的模板会生效。重试规则与推送相同。无效的号码或地址以 `invalid_endpoint` 结束。
 - **送达回执**把 `accepted` 变为 `delivered` 或 `rejected`，失败时开始下一个降级步骤：
   - OneWaySMS：`GET /v1/notification-callbacks/onewaysms/{callback_key}?mtid=&status=`。状态 0 和 1 为已送达，100 为中间状态并忽略，其余为失败。v3 只把 1 当作成功；这一点须在正式账号上与 OneWaySMS 确认。
@@ -211,6 +211,23 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 - **退订。**发给已知用户的营销邮件带有签名的一键退订链接（`List-Unsubscribe`，RFC 8058），指向 `/v1/notification-unsubscribe`。GET 显示确认页面，POST 关闭该类别的邮件。签名密钥由邮件网关令牌派生，因此不需要新增配置。
 - **收件箱。**`channels` 中的 `inbox` 为每个没有关闭该类别的已知用户保存这条通知；应用用 `GET /v1/notification-inbox` 列出，标记为已读并删除。文本在列出时按读者的语言渲染。条目保留 `notify.inbox_days`（默认 90）天。
 - **用量。**每个最终状态都会计入 `notify_usage_daily`；短信条数按文本计算（GSM 160/153，UCS-2 70/67）。保留 `notify.usage_days`（默认 400）天。
+
+### 主题、广播和定时
+
+- **主题。**平台按应用在主题中添加和移除用户（`sub`）；未知的主体会在响应中列出，不会被创建。用户可以列出自己的主题并退出其中一个。主题键遵循类别键的规则。
+- **接收人。**一次发送必须且只能有 `targets`（最多 100 个）、`topic` 或 `audience` 之一：`customers`（组织的所有请求方身份）或 `staff`。
+- **展开。**主题和人群发送立即返回 `scheduled: true` 和全为零的计数；发送任务在后台每步展开 500 人，因此大人群不会占住请求或长事务。偏好、策略和降级按人生效，与直接发送相同。
+- **定时。**`send_at`（RFC 3339，最多提前 30 天）让整次发送等到该时间；过去的时间或空值表示立即发送。
+- **取消。**`notification-cancellations` 按 ID 或 `client_ref` 把排队中的投递标记为 `canceled`，并停止尚未完成的展开或定时。已被接受的投递不会撤回。再次取消返回 `already: true`。
+
+### 策略
+
+- **范围。**运营方设置平台默认值（租户 0）；组织设置自己的策略。组织留空的每个字段继承默认值；默认值为空表示不限制。控制台显示组织自己的策略和实际生效的策略。
+- **免打扰时段**只作用于营销类别。落在其中的投递等到时段在该用户的时区结束（时区取自设备，否则取策略的 `time_zone`，否则为 UTC），不消耗尝试次数；如果时段持续到投递过期之后，则以 `quiet_hours` 记为 `skipped`。事务类类别不受影响。
+- **`marketing_daily`** 按人、渠道和 UTC 日限制营销通知数量；推送到多台设备只算一次。超出上限：`skipped`，原因 `capped`。
+- **`sms_daily`** 按组织和 UTC 日限制短信数量：`skipped`，原因 `tenant_cap`。
+- **`sends_per_minute`** 限制每个组织的平台发送次数；超出时发送返回 429 和 `Retry-After: 60`，不保存任何内容。
+- 每次策略和主题变更都会记入审计（实体 `policy`、`topic`）。
 
 ## 接口
 
@@ -228,6 +245,12 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | `POST /v1/platform/notification-contacts` | 平台，`act: notify.contact` | 设置或清除用户的手机号、邮箱和语言 |
 | `POST /v1/platform/notification-templates` | 平台，`act: notify.template` | 创建、修改或停用模板；`shared` 只接受运营方提交 |
 | `POST /v1/platform/notification-suppressions` | 平台，`act: notify.suppression` | 屏蔽或解除屏蔽一个地址 |
+| `POST /v1/platform/notification-topics` | 平台，`act: notify.topic` | 在主题中添加或移除用户 |
+| `GET /v1/notification-topics?app=` | 已登录用户 | 该用户的主题 |
+| `DELETE /v1/notification-topics/{app}/{topic}` | 已登录用户 | 退出一个主题 |
+| `POST /v1/platform/notification-cancellations` | 平台，`act: notify.cancel` | 按 ID 或 `client_ref` 取消一条通知 |
+| `POST /v1/platform/notification-policies` | 平台，`act: notify.policy` | 设置组织的策略；`shared`（默认值）只接受运营方提交 |
+| `GET /v1/console/notification-policy` | 组织管理员 | 自己的策略和实际生效的策略 |
 | `GET /v1/console/notification-usage` | 组织管理员；运营方可选任一组织或 `*` | 按渠道、服务商和地区的每日用量 |
 | `/v1/notification-callbacks/…`、`/v1/notification-unsubscribe` | 服务商；邮件收件人 | 送达回执和退订，见上文 |
 | `GET /v1/console/notifications` | 组织管理员；运营方可以选择任一组织或 `*` | 平台发送的通知及各状态数量，可按时间和类别筛选；用 `cursor` 分页 |
@@ -268,9 +291,9 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | 范围 | 包含：上述各阶段。不包含：按属性细分的营销人群、A/B 测试、打开率分析、模板编辑界面 |
 | 发布 | 迁移 00005，保留旧表；旧 SDK 不变；IM 推送行为不变 |
 | 流程 | 投递：queued → accepted / rejected / invalid_endpoint / expired / skipped / canceled；P2 增加 accepted → delivered。其他转换由租约检查拒绝。类别：enabled ↔ disabled。通知：只有在仍有排队中的投递时才能 created → canceled |
-| 异常 | 未知应用或类别：400。未知接收人：在响应中列出。没有设备：记为 skipped。服务商不可达：重试，之后记为 rejected。内容或断言过大：400 |
+| 异常 | 未知应用或类别：400。未知接收人：在响应中列出。没有设备：记为 skipped。请求的渠道未配置：503（推送到未配置的应用：400）。每分钟发送过多：429。服务商不可达：重试，之后记为 rejected。内容或断言过大：400 |
 | 审计 | `notify_audit_events`，以及上文的尝试记录和发送记录 |
-| 删除和保留 | 超过保留设置后物理删除；设备在退出登录、撤销、令牌无效或 90 天后删除 |
+| 删除和保留 | 超过保留设置后物理删除；设备在退出登录、撤销、令牌无效或 90 天后删除；联系方式和收件箱在撤销时删除 |
 | 访问控制 | 平台凭断言并限于组织；用户只能操作自己的偏好；控制台限组织管理员，运营方可跨组织；跨组织返回 404 |
 | 计算 | 只有重试间隔和 TTL |
 | 模式 | 控制台的记录和审计是只读列表加详情；偏好是一个开关列表 |
@@ -289,7 +312,7 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
 | 外部服务依赖 | APNs、FCM；阿里云短信、OneWaySMS、HTTP 邮件网关、WhatsApp Cloud API |
 | 兼容性 | 兼容升级 |
 | 冲突 | 目前没有已知冲突 |
-| 可测试性 | `internal/notify` 单元测试（配置、APNs 和 FCM 载荷、语言选择、内容校验；地址、路由、模板、OneWaySMS、阿里云签名、WhatsApp、邮件网关、回执解析、退订令牌）；`TestNotificationChannelsMySQL`（短信、邮件、WhatsApp、收件箱、降级、回执、屏蔽名单、退订、按地址限频、用量、撤销）；`TestBusinessNotificationsMySQL`（类别、发送、幂等、投递、状态、偏好、记录、隔离、退出登录、撤销、审计、保留）；`TestPushDevicesMySQL` 和 `TestCallMySQL`（IM 提醒、重试、无效和更换的令牌、两个发送任务） |
+| 可测试性 | `internal/notify` 单元测试（配置、APNs 和 FCM 载荷、语言选择、内容校验；地址、路由、模板、OneWaySMS、阿里云签名、WhatsApp、邮件网关、回执解析、退订令牌）；`TestNotificationSchedulingMySQL`（取消、定时、主题和退出、主题降级、客户广播、营销和短信上限、免打扰时段、事务类绕过、每分钟发送数、策略查看和审计）；`TestNotificationChannelsMySQL`（短信、邮件、WhatsApp、收件箱、降级、回执、屏蔽名单、退订、按地址限频、用量、撤销）；`TestBusinessNotificationsMySQL`（类别、发送、幂等、投递、状态、偏好、记录、隔离、退出登录、撤销、审计、保留）；`TestPushDevicesMySQL` 和 `TestCallMySQL`（IM 提醒、重试、无效和更换的令牌、两个发送任务） |
 | 验收追溯 | P1c 控制台页面在该步骤之前设计 |
 | 响应式交付 | P1c 控制台页面：桌面为表格，平板为可折叠筛选，手机为卡片；用 1440、900 和 390 px 截图评审 |
 | 精度 | 上文的限制和默认值均以数字给出 |

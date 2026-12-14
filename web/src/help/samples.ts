@@ -570,6 +570,7 @@ export const notifySent: Sample = { lang: "json", code: `{
   "duplicate": false,
   "queued": 2,
   "skipped": 1,
+  "scheduled": false,
   "unknown": [{ "sub": "account-90" }]
 }` };
 
@@ -696,6 +697,62 @@ Authorization: Bearer <administrator session token>
   { "day": "2026-12-14", "tenant": "1789", "channel": "sms", "provider": "oneway", "region": "60",
     "accepted": 120, "delivered": 117, "failed": 3, "segments": 131 }
 ] }` };
+
+export const notifyTopics: Sample = { lang: "json", code: `// act notify.topic: add and remove up to 100 people each. Topics need no registration.
+{ "act": "notify.topic", "tenant": { "id": "1789" }, "topic": {
+  "app": "default", "topic": "price.alerts",
+  "add": [ { "sub": "account-77" }, { "sub": "account-78" } ],
+  "remove": [ { "sub": "account-12" } ] } }
+
+// Response
+{ "added": 2, "removed": 1, "unknown": [] }` };
+
+export const notificationTopics: Sample = { lang: "http", code: `GET /v1/notification-topics?app=default
+Authorization: Bearer <the person's session token>
+
+{ "topics": [ { "topic": "price.alerts", "subscribed_at": "2026-12-14T09:30:00Z" } ] }
+
+DELETE /v1/notification-topics/default/price.alerts` };
+
+export const notifyBroadcast: Sample = { lang: "json", code: `// Everyone in a topic, at 09:00 Kuala Lumpur time on 20 December
+{ "act": "notify", "tenant": { "id": "1789" }, "notification": {
+  "client_ref": "flash-sale-1220", "category": "promo.flash", "topic": "price.alerts",
+  "send_at": "2026-12-20T09:00:00+08:00", "channels": ["push", "inbox"],
+  "content": { "title": { "en-US": "Flash sale" }, "body": { "en-US": "Prices drop at noon" } } } }
+
+// Every customer of the organization, now
+{ "act": "notify", "tenant": { "id": "1789" }, "notification": {
+  "client_ref": "terms-2027", "category": "account.notice", "audience": "customers",
+  "content": { "title": { "en-US": "New terms" }, "body": { "en-US": "Our terms change on 1 January" } } } }
+
+// Response to either: nothing is counted yet
+{ "id": "1880000000000004400", "client_ref": "flash-sale-1220", "duplicate": false,
+  "queued": 0, "skipped": 0, "scheduled": true, "unknown": [] }` };
+
+export const notifyCancel: Sample = { lang: "json", code: `// act notify.cancel: by client_ref or by id, not both
+{ "act": "notify.cancel", "tenant": { "id": "1789" }, "query": { "client_ref": "flash-sale-1220" } }
+
+// Response; canceling again answers "already": true
+{ "id": "1880000000000004400", "canceled": 0, "already": false }` };
+
+export const notifyPolicy: Sample = { lang: "json", code: `// act notify.policy replaces the organization's policy; a field left out inherits the platform default.
+{ "act": "notify.policy", "tenant": { "id": "1789" }, "policy": {
+  "quiet_start": 1320, "quiet_end": 480, "time_zone": "Asia/Kuala_Lumpur",
+  "marketing_daily": { "push": 3 }, "sms_daily": 5000 } }
+
+// The operator organization sets the platform default with "shared": true.
+{ "act": "notify.policy", "tenant": { "id": "operator" }, "policy": {
+  "marketing_daily": { "email": 2 }, "sends_per_minute": 600, "shared": true } }` };
+
+export const notificationPolicy: Sample = { lang: "http", code: `GET /v1/console/notification-policy
+Authorization: Bearer <administrator session token>
+
+{ "own": { "quiet_start": 1320, "quiet_end": 480, "time_zone": "Asia/Kuala_Lumpur",
+           "marketing_daily": { "push": 3 }, "sms_daily": 5000 },
+  "effective": { "quiet_start": 1320, "quiet_end": 480, "time_zone": "Asia/Kuala_Lumpur",
+                 "marketing_daily": { "email": 2, "push": 3 }, "sms_daily": 5000, "sends_per_minute": 600 } }
+
+# Operators add tenant=<organization ID> for another organization.` };
 
 export const rtcConfig: Sample = { lang: "json", code: `{
   "agora": [
