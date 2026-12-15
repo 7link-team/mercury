@@ -82,13 +82,16 @@ created="$("${request[@]}" "${auth[@]}" -H 'Content-Type: application/json' \
 room="$(jq -er '.id | select(length > 0)' <<<"$created")"
 
 "${stack[@]}" stop im-a
-"${request[@]}" "$origin/readyz" | jq -e '.status == "ready"' >/dev/null
+# Wait for the gateway's five-second Docker DNS cache to expire after stopping a replica.
+sleep 5
+"${request[@]}" --retry 6 --retry-delay 1 "$origin/readyz" | jq -e '.status == "ready"' >/dev/null
 "${request[@]}" "${auth[@]}" -H 'Content-Type: application/json' \
     -d '{"body":"Message after stopping im-a","request_key":"compose-message"}' \
     "$origin/v1/conversations/$room/messages" | jq -e '.sequence >= 1 and .body == "Message after stopping im-a"' >/dev/null
 
 "${stack[@]}" up -d --wait im-a
 "${stack[@]}" stop im-b
+sleep 5
 "${request[@]}" --retry 6 --retry-delay 1 "${auth[@]}" "$origin/v1/conversations/$room/messages" |
     jq -e '.[-1].body == "Message after stopping im-a"' >/dev/null
 printf '%s\n' 'Compose deployment, frontend assets, session and replica failover passed.'

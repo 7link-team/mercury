@@ -5686,7 +5686,7 @@
   "info": {
     "description": "The 7link-IM customer support API. Requests and responses are JSON; errors use RFC 9457 problem details.\n\n## Connecting your application\n\n1. Publish your backend's public keys as a JWKS document and set `IM_PLATFORM_JWKS_URL` to its address. Nothing else is configured.\n2. When a user signs in to your application, your backend signs a short-lived assertion (RS256, ES256 or EdDSA; `aud` `7link-im`, at most 5 minutes, a unique `jti`) naming the organization, the person and optionally a queue.\n3. Your backend posts it to **POST /v1/platform/sessions**. Organizations, queues and people are created on first use. The response holds a session token and a one-time `handoff` code.\n4. Open the support page with `#handoff=\u003ccode\u003e`, or pass the token to the Web, Android or iOS SDK. On sign-out, post a `revoke` assertion to **POST /v1/platform/revocations**.\n\nThe step-by-step guide is in the help center at [/help/en-US/integration-principle](/help/en-US/integration-principle).",
     "title": "7link-IM API",
-    "version": "0.0.0"
+    "version": "3.0.0"
   },
   "openapi": "3.1.0",
   "paths": {

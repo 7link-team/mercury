@@ -6,8 +6,8 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 )
 
-// openAPIVersion is fixed so the published document only changes with the API.
-const openAPIVersion = "0.0.0"
+// openAPIVersion identifies the published contract baseline for the v1 paths.
+const openAPIVersion = "3.0.0"
 
 // Tag is one group of operations in the API reference.
 type Tag struct {
