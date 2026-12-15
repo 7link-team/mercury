@@ -244,10 +244,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check API compatibility
+        shell: bash
+        run: |
+          # The first supported contract applies even if older tags are deleted.
+          first_supported=fe994df61334b73ea4cf0489af9c16a5f0447e88
+          baseline="$first_supported"
+          while IFS= read -r tag; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+            [[ "$GITHUB_REF" != "refs/tags/$tag" ]] || continue
+            if git merge-base --is-ancestor "$first_supported" "$tag" &&
+              git merge-base --is-ancestor "$tag" HEAD; then
+              baseline="$tag"
+              break
+            fi
+          done < <(git tag --sort=-version:refname)
+          git show "$baseline:docs/openapi.json" > "$RUNNER_TEMP/api-baseline.json"
+          go run github.com/oasdiff/oasdiff@v1.45.0 breaking --fail-on ERR "$RUNNER_TEMP/api-baseline.json" docs/openapi.json
       - name: Format and vet
         run: |
           test -z "$(gofmt -l cmd internal)"
