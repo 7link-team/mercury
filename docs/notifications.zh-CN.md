@@ -208,7 +208,6 @@ DDL 见 `internal/storage/00005_notifications.sql`，它是唯一来源，这里
   - OneWaySMS：`GET /v1/notification-callbacks/sms/{provider}/{callback_key}?mtid=&status=`。状态 0 和 1 为已送达，100 为中间状态并忽略，其余为失败。v3 只把 1 当作成功；这一点须在正式账号上与 OneWaySMS 确认。
   - 阿里云：`POST /v1/notification-callbacks/sms/{provider}/{callback_key}`，请求体为 SmsReport 数组，应答 `{"code":0,"msg":"成功"}`；按 `out_id`（我们的投递 ID）匹配。
   - 未知服务商、密钥错误，或使用另一类型的方法（阿里云用 GET、OneWaySMS 用 POST）时返回 404。
-  - 自本版本起弃用、为 v2.1.0 配置保留：`GET /v1/notification-callbacks/onewaysms/{key}` 和 `POST /v1/notification-callbacks/aliyun/{key}`，使用共享的 `sms.callback_key`；它们在所有服务商的投递中按消息 ID 匹配。
   - WhatsApp：`GET` 和 `POST /v1/notification-callbacks/whatsapp`，用 `verify_token` 和 `X-Hub-Signature-256` HMAC 校验。
   - 邮件网关：`POST /v1/notification-callbacks/email/{callback_key}`，请求体为 `{events: [{message_id, event}]}`；`bounced` 和 `complained` 还会屏蔽该地址。
 - **退订。**发给已知用户的营销邮件带有签名的一键退订链接（`List-Unsubscribe`，RFC 8058），指向 `/v1/notification-unsubscribe`。GET 显示确认页面，POST 关闭该类别的邮件。签名密钥由邮件网关令牌派生，因此不需要新增配置。

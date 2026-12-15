@@ -602,7 +602,7 @@ const content: HelpContent = {
                   ["Meta (WhatsApp)", ["Papan pemuka aplikasi, konfigurasi WhatsApp: URL panggil balik dan ", c("verify_token"), "; langgan medan messages"], [c("GET"), " dan ", c("POST /v1/notification-callbacks/whatsapp")]],
                   ["Get laluan mel", ["Menghantar ", c("{events: [{message_id, event}]}"), ", event ", c("delivered"), ", ", c("bounced"), ", ", c("complained"), " atau ", c("failed"), ", sehingga 500 setiap panggilan"], [c("POST /v1/notification-callbacks/email/{email.callback_key}")]],
                 ] },
-                { type: "note", tone: "note", text: [c("{provider}"), " ialah nama pembekal dalam ", c("sms.providers"), ". Laporan hanya mengubah mesej pembekal itu, jadi dua akaun pembekal yang sama boleh berkongsi ID mesej. Setiap jenis hanya menjawab pada kaedahnya sendiri; selainnya 404. URL v2.1.0 ", c("POST /v1/notification-callbacks/aliyun/{sms.callback_key}"), " dan ", c("GET /v1/notification-callbacks/onewaysms/{sms.callback_key}"), " masih berfungsi tetapi lapuk: ia memadankan laporan antara mesej semua pembekal."] },
+                { type: "note", tone: "note", text: [c("{provider}"), " ialah nama pembekal dalam ", c("sms.providers"), ". Laporan hanya mengubah mesej pembekal itu, jadi dua akaun pembekal yang sama boleh berkongsi ID mesej. Setiap jenis hanya menjawab pada kaedahnya sendiri; selainnya 404. "] },
                 { type: "note", tone: "note", text: ["Status OneWaySMS 0 dan 1 dikira sebagai dihantar, 100 ialah sementara dan diabaikan, selainnya gagal; sahkan perkara ini dengan OneWaySMS pada akaun langsung anda. E-mel yang melantun atau diadukan turut menyekat alamat itu: lihat ", a("Sekatan dan berhenti langgan", "#notify-suppressions"), "."] },
               ],
             },
@@ -1147,7 +1147,6 @@ const content: HelpContent = {
                   [[c("IM_PUSH_CONFIG")], ["Nilai permulaan setiap item (sumber Persekitaran). Nilai konsol mengatasi item itu; Tetapkan semula kepada nilai persekitaran membuang nilai konsol. Item yang hanya wujud dalam konsol akan dibuang. Lihat ", a("E-mel, pemberitahuan tolak dan panggilan", "#channels"), "."]],
                   [[c("IM_CONSOLE_LOCK")], ["Jenis yang dipisahkan koma dan dikekalkan dalam persekitaran: ", c("push"), ", ", c("sms"), " (dengan laluannya), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp"), ". Jenis yang dikunci hanya boleh dibaca (simpan dan set semula menjawab 409) dan nilai konsol yang disimpan diabaikan; ujian masih berfungsi. Jenis yang tidak dikenali menghentikan pelayan semasa dimulakan."]],
                 ] },
-                { type: "note", tone: "note", text: ["URL laporan v2.1.0 ", c("/v1/notification-callbacks/aliyun/{key}"), " dan ", c("/onewaysms/{key}"), ", dengan ", c("sms.callback_key"), " dikongsi daripada ", c("IM_PUSH_CONFIG"), ", masih berfungsi tetapi lapuk. Simpan setiap pembekal dalam Integrasi dan tukar pembekal kepada URLnya sendiri."] },
               ],
             },
             {

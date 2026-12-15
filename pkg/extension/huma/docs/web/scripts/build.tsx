@@ -78,20 +78,8 @@ function Document({ page }: { page: (typeof pages)[number]["id"] }) {
             <span className="brand-mark" data-api-mark aria-hidden="true" />
             <span><strong data-api-name>API</strong><small>Documentation</small></span>
           </a>
-          <nav className="renderer-tabs" aria-label="Documentation renderer">
-            {renderers.map((item) => (
-              <a
-                key={item.id}
-                href={`/docs/${item.id}/`}
-                aria-current={item.id === page ? "page" : undefined}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
           <nav className="resource-links" aria-label="API resources">
-            <a href="/docs/openapi-json/" aria-current={page === "openapi-json" ? "page" : undefined}>JSON</a>
-            <a href="/docs/openapi-yaml/" aria-current={page === "openapi-yaml" ? "page" : undefined}>YAML</a>
+            <a href="/openapi.json" data-openapi-json>OpenAPI JSON</a>
           </nav>
         </header>
         <main id="renderer-root" className={`renderer renderer-${page}`} aria-live="polite">

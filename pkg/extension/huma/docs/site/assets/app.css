@@ -23,7 +23,7 @@ a { color: inherit; }
   position: relative;
   z-index: 20;
   display: grid;
-  grid-template-columns: minmax(180px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   min-height: 56px;
   padding: 0 16px;
@@ -88,24 +88,12 @@ a { color: inherit; }
 
 .brand small { color: #67716c; font-size: 11px; }
 
-.renderer-tabs,
 .resource-links {
   display: flex;
   align-items: center;
   gap: 4px;
 }
 
-.renderer-tabs {
-  min-width: 0;
-  height: 56px;
-  overflow-x: auto;
-  padding: 0 12px;
-  scrollbar-width: none;
-}
-
-.renderer-tabs::-webkit-scrollbar { display: none; }
-
-.renderer-tabs a,
 .resource-links a {
   display: inline-flex;
   min-height: 44px;
@@ -121,15 +109,10 @@ a { color: inherit; }
   transition: background-color 160ms ease, color 160ms ease;
 }
 
-.renderer-tabs a { padding: 0 12px; }
 .resource-links a { padding: 0 9px; }
 
-.renderer-tabs a:hover,
 .resource-links a:hover { background: #edf2ef; color: #18201c; }
-.renderer-tabs a[aria-current="page"],
-.resource-links a[aria-current="page"] { background: #dff3e7; color: #0b653c; }
 
-.renderer-tabs a:focus-visible,
 .resource-links a:focus-visible,
 .brand:focus-visible { outline: 2px solid #137a4b; outline-offset: 2px; }
 
@@ -288,27 +271,8 @@ a { color: inherit; }
 .tree-value-boolean { color: #7b2b83; }
 .tree-value-null { color: #7a847f; font-style: italic; }
 
-@media (max-width: 980px) {
-  .app-header { grid-template-columns: auto minmax(0, 1fr); }
-  .resource-links {
-    grid-column: 1 / -1;
-    min-width: 0;
-    min-height: 44px;
-    overflow-x: auto;
-    border-top: 1px solid #edf0ee;
-  }
-  .renderer {
-    height: calc(100vh - 101px);
-    height: calc(100dvh - 101px);
-  }
-}
-
 @media (max-width: 640px) {
-  .app-header { grid-template-columns: 48px minmax(0, 1fr); padding: 0 8px; }
-  .brand > span:last-child { display: none; }
-  .renderer-tabs { padding: 0 4px; }
-  .renderer-tabs a { min-height: 44px; padding: 0 10px; }
-  .resource-links { padding-left: 4px; }
+  .app-header { padding: 0 8px; }
   .spec-toolbar { padding: 0 12px; }
   .spec-toolbar { align-items: flex-start; flex-direction: column; padding-top: 8px; padding-bottom: 8px; }
   .spec-actions { width: 100%; overflow-x: auto; }

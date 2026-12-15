@@ -51,6 +51,7 @@ type lintOperation struct {
 	Tags        []string                   `json:"tags"`
 	Parameters  []map[string]any           `json:"parameters"`
 	Samples     []map[string]any           `json:"x-codeSamples"`
+	Deprecated  bool                       `json:"deprecated"`
 	Security    []map[string]any           `json:"security"`
 	Responses   map[string]json.RawMessage `json:"responses"`
 }
@@ -104,6 +105,9 @@ func TestOpenAPIConventions(t *testing.T) {
 				t.Errorf("operationId %q used by %s and %s", operation.OperationID, other, where)
 			}
 			seen[operation.OperationID] = where
+			if (operation.OperationID == "reportAliyunSMS" || operation.OperationID == "reportOneWaySMS") && !operation.Deprecated {
+				t.Errorf("%s: legacy SMS callback must be marked deprecated", where)
+			}
 			if len(operation.Tags) != 1 || !described[operation.Tags[0]] {
 				t.Errorf("%s: tags %v, want exactly one listed tag", where, operation.Tags)
 			}
@@ -119,6 +123,13 @@ func TestOpenAPIConventions(t *testing.T) {
 			if operation.Tags[0] == "Integration" && (operation.Summary == "" || len(operation.Samples) == 0) {
 				t.Errorf("%s: integration operations need a summary and code samples", where)
 			}
+			if method == "post" && strings.HasPrefix(path, "/v1/platform/") {
+				for _, required := range []string{"Signed claims and HTTP request", "Claims:", "signed-jwt"} {
+					if !strings.Contains(string(raw), required) {
+						t.Errorf("%s: signed assertion example missing %q", where, required)
+					}
+				}
+			}
 			// Guest sessions are held to quotas on every bearer operation.
 			for _, scheme := range operation.Security {
 				if _, bearer := scheme["bearer"]; bearer && operation.Responses["429"] == nil {
@@ -131,7 +142,7 @@ func TestOpenAPIConventions(t *testing.T) {
 	if !slices.Contains(document.Components.Schemas["SetupRequest"].Required, "code") {
 		t.Errorf("SetupRequest.code is not required: %v", document.Components.Schemas["SetupRequest"].Required)
 	}
-	for _, id := range []string{"openPlatformSession", "revokePlatformIdentity", "openGuestSession"} {
+	for _, id := range []string{"openPlatformSession", "revokePlatformIdentity", "openGuestSession", "reportAliyunSMS", "reportOneWaySMS"} {
 		if seen[id] == "" {
 			t.Errorf("operation %s is missing", id)
 		}
@@ -150,6 +161,10 @@ func TestDocsRoutes(t *testing.T) {
 		return recorder
 	}
 	on := handler(&ready, nil)
+	home := get(on, "/docs", "").Body.String()
+	if !strings.Contains(home, `href="/openapi.json"`) || strings.Contains(home, "renderer-tabs") {
+		t.Error("docs navigation must point to the canonical OpenAPI document")
+	}
 	for _, path := range []string{"/docs", "/docs/config.js", "/openapi.json", "/openapi.yaml"} {
 		if code := get(on, path, "").Code; code != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200", path, code)

@@ -602,7 +602,7 @@ const content: HelpContent = {
                   ["Meta（WhatsApp）", ["应用面板的 WhatsApp 配置：回调地址和 ", c("verify_token"), "；订阅 messages 字段"], [c("GET"), " 和 ", c("POST /v1/notification-callbacks/whatsapp")]],
                   ["邮件网关", ["提交 ", c("{events: [{message_id, event}]}"), "，event 为 ", c("delivered"), "、", c("bounced"), "、", c("complained"), " 或 ", c("failed"), "，每次最多 500 条"], [c("POST /v1/notification-callbacks/email/{email.callback_key}")]],
                 ] },
-                { type: "note", tone: "note", text: [c("{provider}"), " 是服务商在 ", c("sms.providers"), " 中的名称。回执只改变该服务商的消息，因此同一服务商的两个账号可以有相同的消息 ID。每种类型只接受自己的请求方法，其他情况返回 404。v2.1.0 的地址 ", c("POST /v1/notification-callbacks/aliyun/{sms.callback_key}"), " 和 ", c("GET /v1/notification-callbacks/onewaysms/{sms.callback_key}"), " 仍然可用但已弃用：它们在所有服务商的消息中匹配回执。"] },
+                { type: "note", tone: "note", text: [c("{provider}"), " 是服务商在 ", c("sms.providers"), " 中的名称。回执只改变该服务商的消息，因此同一服务商的两个账号可以有相同的消息 ID。每种类型只接受自己的请求方法，其他情况返回 404。"] },
                 { type: "note", tone: "note", text: ["OneWaySMS 的状态 0 和 1 视为已送达，100 是中间状态并忽略，其余视为失败；请在正式账号上与 OneWaySMS 确认。邮件退信或被投诉时还会屏蔽该地址：见", a("屏蔽与退订", "#notify-suppressions"), "。"] },
               ],
             },
@@ -1147,7 +1147,6 @@ const content: HelpContent = {
                   [[c("IM_PUSH_CONFIG")], ["每一项的初始值（来源为环境变量）。控制台的值覆盖该项；“重置为环境变量的值”删除控制台的值。只存在于控制台的项则会被删除。见", a("邮件、推送与通话", "#channels"), "。"]],
                   [[c("IM_CONSOLE_LOCK")], ["以逗号分隔、保留在环境变量中的类型：", c("push"), "、", c("sms"), "（含其路由）、", c("sms_routes"), "、", c("email"), "、", c("whatsapp"), "。被锁定的类型只读（保存和重置返回 409），已保存的控制台值被忽略；仍可测试。未知的类型会导致服务端启动失败。"]],
                 ] },
-                { type: "note", tone: "note", text: ["v2.1.0 的回执地址 ", c("/v1/notification-callbacks/aliyun/{key}"), " 和 ", c("/onewaysms/{key}"), "（使用 ", c("IM_PUSH_CONFIG"), " 中共享的 ", c("sms.callback_key"), "）仍然可用但已弃用。请在“集成配置”中保存每个服务商，并把服务商改为使用它自己的地址。"] },
               ],
             },
             {

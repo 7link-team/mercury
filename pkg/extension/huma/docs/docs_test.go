@@ -74,14 +74,12 @@ func TestGeneratedRendererPages(t *testing.T) {
 	}
 }
 
-func TestRendererTabsFollowGitHubStarOrder(t *testing.T) {
+func TestDocsHomeLinksToOpenAPI(t *testing.T) {
 	body := request(t, newDocsRouter(), "/docs/").Body.String()
-	ordered := []string{"Swagger UI", "ReDoc", "Scalar", "RapiDoc"}
-	previous := -1
-	for _, label := range ordered {
-		current := strings.Index(body, ">"+label+"<")
-		require.Greater(t, current, previous, label)
-		previous = current
+	assert.Contains(t, body, `data-renderer="swagger"`)
+	assert.Contains(t, body, `href="/openapi.json"`)
+	for _, route := range []string{"swagger", "redoc", "scalar", "rapidoc", "openapi-json", "openapi-yaml"} {
+		assert.NotContains(t, body, `href="/docs/`+route+`/"`)
 	}
 }
 
@@ -90,7 +88,7 @@ func TestSpecViewerPagesOfferPrettyViewAndDownload(t *testing.T) {
 	for _, route := range []string{"/docs/openapi-json", "/docs/openapi-yaml"} {
 		body := request(t, handler, route).Body.String()
 		assert.Contains(t, body, `/docs/assets/app.js`)
-		assert.Contains(t, body, `aria-current="page"`)
+		assert.Contains(t, body, `href="/docs/"`)
 	}
 	app := request(t, handler, "/docs/assets/app.js").Body.String()
 	assert.Contains(t, app, `Expand all`)

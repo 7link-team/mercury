@@ -7,6 +7,7 @@ import { parse as parseYAML } from "yaml";
   var serviceName = String(config.name || "").trim();
   var renderer = document.body.dataset.renderer;
   var root = document.getElementById("renderer-root");
+  document.querySelector("[data-openapi-json]").href = config.specJSON;
 
   document.querySelectorAll("[data-api-mark]").forEach(function (element) {
     var mark = Array.from(serviceName)[0];
@@ -47,7 +48,13 @@ import { parse as parseYAML } from "yaml";
         var swagger = document.createElement("div");
         swagger.id = "swagger-ui";
         root.appendChild(swagger);
-        window.ui = window.SwaggerUIBundle({ url: config.specJSON, dom_id: "#swagger-ui" });
+        window.ui = window.SwaggerUIBundle({
+          url: config.specJSON,
+          dom_id: "#swagger-ui",
+          deepLinking: true,
+          docExpansion: "list",
+          validatorUrl: null
+        });
         return;
       }
       case "redoc": {

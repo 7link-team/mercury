@@ -97,7 +97,7 @@ public SupportSession openSession(User user, Organization org) throws JOSEExcept
             .body(SupportSession.class);
 }`
 
-const assertionCurl = `# $ASSERTION is a JWT signed by the platform backend, valid for at most 5 minutes and used once.
+const assertionCurl = `# Claims: {"act":"requester","tenant":{"id":"1789"},"sub":"account-77"}
 curl -X POST https://support.example.com/v1/platform/sessions \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
@@ -112,7 +112,8 @@ public void revoke(String target, String subject, Map<String, Object> tenant) th
             .toBodilessEntity();
 }`
 
-const platformRevokeCurl = `curl -X POST https://support.example.com/v1/platform/revocations \
+const platformRevokeCurl = `# Claims: {"act":"revoke","tenant":{"id":"1789"},"target":"requester","sub":"account-77"}
+curl -X POST https://support.example.com/v1/platform/revocations \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
@@ -126,7 +127,8 @@ public void setDisabled(Map<String, Object> tenant, boolean disabled) throws JOS
             .toBodilessEntity();
 }`
 
-const tenantStateCurl = `curl -X POST https://support.example.com/v1/platform/tenant-states \
+const tenantStateCurl = `# Claims: {"act":"tenant","tenant":{"id":"1789"},"disabled":true}
+curl -X POST https://support.example.com/v1/platform/tenant-states \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
 
@@ -219,8 +221,6 @@ curl -X POST https://support.example.com/v1/platform/notifications \
 const notifyMultiCurl = `# Claims: {"act":"notify","tenant":{"id":"1789"},"notification":{"client_ref":"otp-5521",
 #   "category":"account.security","channels":["sms"],"template":{"key":"login_code","vars":{"code":"482913"}},
 #   "locale":"ms-MY","targets":[{"phone":"+60123456789"}]}}
-# Push first, then SMS for people no device reached:
-#   "channels":["push","inbox"],"fallback":["sms"],"template":{"key":"order_shipped","vars":{"order":"1029"}}
 curl -X POST https://support.example.com/v1/platform/notifications \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
@@ -252,8 +252,6 @@ curl -X POST https://support.example.com/v1/platform/notification-cancellations 
 
 const notifyTopicCurl = `# Claims: {"act":"notify.topic","tenant":{"id":"1789"},"topic":{"app":"default","topic":"store-12-news",
 #   "add":[{"sub":"account-77"}],"remove":[{"sub":"account-80"}]}}
-# Then send to everyone in it: "notification":{..., "topic":"store-12-news"} (no targets),
-# or to every customer: "audience":"customers"; add "send_at":"2026-12-20T02:00:00Z" to schedule.
 curl -X POST https://support.example.com/v1/platform/notification-topics \
   -H "Content-Type: application/json" \
   -d "{\"assertion\":\"$ASSERTION\"}"`
@@ -285,7 +283,6 @@ const guestCurl = `curl -X POST https://support.example.com/v1/tenants/shop-7/gu
 
 type integration struct {
 	summary, description string
-	example              any
 	samples              []map[string]string
 }
 
@@ -299,7 +296,6 @@ var integrations = map[string]integration{
 			"`attributes` and `queue` (a name; created if missing), and returns a one-hour session. " +
 			"`act` `staff` takes `sub`, `name`, `role` (`agent` or `admin`), `position` and `queues` (names; when present, the memberships become exactly this list), " +
 			"and returns an eight-hour staff session. A disabled organization or ancestor is refused with 403.",
-		example: map[string]any{"assertion": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIn0.eyJhY3QiOiJyZXF1ZXN0ZXIiLCJ0ZW5hbnQiOnsiaWQiOiIxNzg5In19.c2lnbmF0dXJl"},
 		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": assertionJava}, {"lang": "Shell", "label": "curl", "source": assertionCurl}},
 	},
 	"revokePlatformIdentity": {
@@ -323,15 +319,16 @@ var integrations = map[string]integration{
 			"Instead of `targets`, `topic` sends to everyone in a topic of the app and `audience` `customers` or `staff` to everyone of the organization; " +
 			"`send_at` (RFC 3339, up to 30 days ahead) schedules the send. These answer `scheduled` true with zero counts and are fanned out in the background, 500 people per step. " +
 			"Known people get SMS, email and WhatsApp at the contacts set with `notify.contact`. Suppressed addresses and more than `notify.address_hourly` messages to one address per hour are skipped. " +
-			"`client_ref` (1–64 printable ASCII) makes the call idempotent: repeating it returns the first send with `duplicate` true. " +
+			"`client_ref` (1–64 printable ASCII) makes the call idempotent. A repeat returns the same notification ID with `duplicate` true and counts from the recorded deliveries. " +
 			"`app` names an app of `IM_PUSH_CONFIG` (default `default`); `category` must be registered and enabled. " +
 			"`targets` lists 1–100 people as `{sub}`, `{sub, org}` for someone speaking for an organization, or `{sub, staff: true}`. " +
 			"`content` has `title` and `body` per locale (the device's locale picks the text, then its language, then en-US), or `loc_key` with `loc_args`; " +
 			"optional `link`, `data` (up to 20 strings), `badge`, `sound` and an https `image`. `ttl_seconds` is 0–604800, default 86400. " +
-			"The response counts queued deliveries (one per device, address or inbox) and skipped ones (no device or address, switched off, suppressed, over the limit), " +
-			"and lists `unknown` targets IM has never seen. A channel without a configured provider answers 503; more sends than the policy's `sends_per_minute` answer 429.",
-		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "curl", "source": notifyCurl},
-			{"lang": "Shell", "label": "curl (SMS, fallback)", "source": notifyMultiCurl}},
+			"The response counts deliveries per device, address or inbox. Inbox items may already be available. " +
+			"`unknown` lists the submitted `sub` identities IM could not resolve, with `org` or `staff` where applicable. " +
+			"Use `POST /v1/platform/notification-queries` for delivery status.",
+		samples: []map[string]string{{"lang": "Java", "label": "Spring Boot", "source": notifyJava}, {"lang": "Shell", "label": "Immediate push", "source": notifyCurl},
+			{"lang": "Shell", "label": "SMS template", "source": notifyMultiCurl}},
 	},
 	"cancelPlatformNotification": {
 		summary: "Cancel a notification",
@@ -379,8 +376,9 @@ var integrations = map[string]integration{
 	"queryPlatformNotification": {
 		summary: "Delivery status of a notification",
 		description: "`act` `notify.read` with `query` `{id}` or `{client_ref}`. Returns counts per state and, for each target, " +
-			"whether IM knows the person and each delivery with its state and reason " +
-			"(`accepted`, `rejected`, `invalid_endpoint`, `expired`, `skipped` with `no_endpoint` or `opted_out`, `canceled`). " +
+			"the resolved IM identity and its deliveries with state and reason. `known` indicates that IM resolved an identity. " +
+			"Direct phone or email targets also have `known: false` and an empty per-target `deliveries` list. Use the aggregate `counts` for those deliveries. " +
+			"`accepted` means a provider accepted a delivery. `delivered` indicates a recorded delivery confirmation. " +
 			"Records are kept for `notify.record_days` (default 30).",
 		samples: []map[string]string{{"lang": "Shell", "label": "curl", "source": notifyQueryCurl}},
 	},
@@ -465,15 +463,14 @@ func describeOpenAPI(document *huma.OpenAPI) {
 			if tag := TagFor(path); tag != "" {
 				operation.Tags = []string{tag}
 			}
+			describeReferenceOperation(operation)
 			guide, found := integrations[operation.OperationID]
 			if !found {
 				continue
 			}
 			operation.Summary, operation.Description = guide.summary, guide.description
-			if guide.example != nil && operation.RequestBody != nil {
-				if media := operation.RequestBody.Content["application/json"]; media != nil {
-					media.Example = guide.example
-				}
+			if strings.HasPrefix(path, "/v1/platform/") && operation.Method == "POST" {
+				describePlatformAssertion(operation, guide)
 			}
 			if len(guide.samples) > 0 {
 				if operation.Extensions == nil {

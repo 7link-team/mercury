@@ -89,7 +89,7 @@ C1 实施中确定了设计未定的内容，或与设计有出入的地方：
 - `provider_config_changes` 有 `tenant_id`、`action`（`save`、`disable`、`reset`、`test`）和 `result`（测试结果和地址末尾）。`revision` 是该项最近一次非测试变更的 ID，与运行时设置相同；`provider_configs.revision` 保存写入该行的变更 ID。
 - 短信分为两种类型：每个服务商一项的 `sms`，以及保存路由的 `sms_routes`（`default`）。在路由存在之前保存的服务商不发送。
 - 每个短信服务商和邮件网关都有自己的 `callback_key`，这是一个密钥字段。控制台保存时如果没有它或为 `""`，就会生成（32 个随机字节，base64url）；`"callback_key": {"rotate": true}` 替换它，各副本应用变更后旧地址立即失效。审计中该密钥显示为 `***`。`GET /v1/console/integrations` 为这些项返回 `report_path`，即带密钥的回执地址路径，控制台在前面加上自己的源地址，供运营复制；其他密钥仍然隐藏。短信回执地址为 `/v1/notification-callbacks/sms/{provider}/{key}`，只匹配该服务商的投递。
-- 控制台保存 `sms_routes` 时如果省略 `IM_PUSH_CONFIG` 的共享 `callback_key`，则保留它（v2.1.0 的地址 `/v1/notification-callbacks/onewaysms/{key}` 和 `/aliyun/{key}`，现已弃用）；控制台不再编辑它。没有自己密钥的环境变量服务商需要这个共享密钥。
+- 环境变量配置的服务商可以使用共享的 `sms.callback_key` 作为回执地址密钥的后备值。
 - 停用和启用是 `PUT` 的 `disabled` 标志；停用的项即使环境变量中有也会被排除。
 - `IM_CONSOLE_LOCK` 接受 `push`、`sms`（含其路由）、`sms_routes`、`email`、`whatsapp`，以及已预留的 `mailbox`、`storage`、`rtc`。被锁定的类型对保存和重置返回 409，在解除锁定前其已保存的控制台值被忽略。测试仍然允许。
 - 控制台文档携带密钥内容（`apns.key`、`fcm.credentials`），拒绝文件路径，因此控制台不能让服务端读取它自己的文件。

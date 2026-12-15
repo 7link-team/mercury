@@ -208,7 +208,6 @@ Audit events record before and after values with tokens and addresses masked, th
   - OneWaySMS: `GET /v1/notification-callbacks/sms/{provider}/{callback_key}?mtid=&status=`. Status 0 and 1 are delivered, 100 is interim and ignored, anything else failed. v3 treated only 1 as success; this must be confirmed with OneWaySMS on the live account.
   - Aliyun: `POST /v1/notification-callbacks/sms/{provider}/{callback_key}` with the SmsReport array, answered `{"code":0,"msg":"成功"}`; matched by `out_id` (our delivery ID).
   - An unknown provider, a wrong key, or the other type's method (GET for Aliyun, POST for OneWaySMS) answers 404.
-  - Deprecated since this release, kept for v2.1.0 configurations: `GET /v1/notification-callbacks/onewaysms/{key}` and `POST /v1/notification-callbacks/aliyun/{key}` with the shared `sms.callback_key`; they match by message ID among every provider's deliveries.
   - WhatsApp: `GET` and `POST /v1/notification-callbacks/whatsapp`, verified by `verify_token` and the `X-Hub-Signature-256` HMAC.
   - Mail gateway: `POST /v1/notification-callbacks/email/{callback_key}` with `{events: [{message_id, event}]}`; `bounced` and `complained` also suppress the address.
 - **Unsubscribe.** Marketing email to a known person carries a signed one-click link (`List-Unsubscribe`, RFC 8058) to `/v1/notification-unsubscribe`. GET shows a confirmation page, POST switches the category off for email. The signing key is derived from the mail gateway token, so nothing new is configured.

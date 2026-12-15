@@ -602,7 +602,7 @@ const content: HelpContent = {
                   ["Meta (WhatsApp)", ["App dashboard, WhatsApp configuration: callback URL and ", c("verify_token"), "; subscribe to the messages field"], [c("GET"), " and ", c("POST /v1/notification-callbacks/whatsapp")]],
                   ["Mail gateway", ["Posts ", c("{events: [{message_id, event}]}"), ", event ", c("delivered"), ", ", c("bounced"), ", ", c("complained"), " or ", c("failed"), ", up to 500 per call"], [c("POST /v1/notification-callbacks/email/{email.callback_key}")]],
                 ] },
-                { type: "note", tone: "note", text: [c("{provider}"), " is the provider's name in ", c("sms.providers"), ". A report changes only that provider's messages, so two accounts of one provider can share message IDs. Each type answers on its own method only; anything else is 404. The v2.1.0 URLs ", c("POST /v1/notification-callbacks/aliyun/{sms.callback_key}"), " and ", c("GET /v1/notification-callbacks/onewaysms/{sms.callback_key}"), " keep working but are deprecated: they match a report among every provider's messages."] },
+                { type: "note", tone: "note", text: [c("{provider}"), " is the provider's name in ", c("sms.providers"), ". A report changes only that provider's messages, so two accounts of one provider can share message IDs. Each type answers on its own method only; anything else is 404. "] },
                 { type: "note", tone: "note", text: ["OneWaySMS status 0 and 1 count as delivered, 100 is interim and ignored, anything else failed; confirm this with OneWaySMS on your live account. A bounced or complained email also blocks the address: see ", a("Suppressions and unsubscribe", "#notify-suppressions"), "."] },
               ],
             },
@@ -1147,7 +1147,6 @@ const content: HelpContent = {
                   [[c("IM_PUSH_CONFIG")], ["The starting value of each item (source Environment). A console value overrides that item; Reset to environment value removes the console value. An item that exists only in the console is removed instead. See ", a("Email, push and calls", "#channels"), "."]],
                   [[c("IM_CONSOLE_LOCK")], ["Comma-separated kinds kept in the environment: ", c("push"), ", ", c("sms"), " (with its routes), ", c("sms_routes"), ", ", c("email"), ", ", c("whatsapp"), ". A locked kind is read-only (save and reset answer 409) and its stored console values are ignored; tests still work. An unknown kind stops the server at startup."]],
                 ] },
-                { type: "note", tone: "note", text: ["The v2.1.0 report URLs ", c("/v1/notification-callbacks/aliyun/{key}"), " and ", c("/onewaysms/{key}"), ", with the shared ", c("sms.callback_key"), " of ", c("IM_PUSH_CONFIG"), ", keep working but are deprecated. Save each provider in Integrations and move the provider to its own URL."] },
               ],
             },
             {
