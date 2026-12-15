@@ -94,7 +94,8 @@ func TestNotificationChannelsMySQL(t *testing.T) {
 	smsKey, emailKey := strings.Repeat("s", 40), strings.Repeat("e", 40)
 	service.Notifier().ConfigureChannels(notify.Channels{
 		SMS: map[string]notify.Sender{"oneway": oneway, "aliyun-cn": aliyun}, Routes: map[string]string{"60": "oneway", "*": "aliyun-cn"},
-		Email: mail, WhatsApp: whatsapp, SMSKey: smsKey, EmailKey: emailKey, WhatsAppSecret: "wa-secret", WhatsAppVerify: "verify-token-123",
+		SMSTypes: map[string]string{"oneway": "onewaysms"}, SMSKeys: map[string]string{"oneway": smsKey},
+		Email: mail, WhatsApp: whatsapp, EmailKey: emailKey, WhatsAppSecret: "wa-secret", WhatsAppVerify: "verify-token-123",
 		PublicURL: "https://im.example.com", UnsubscribeKey: []byte("unsubscribe-key"),
 	})
 	// The per-address limit spans organizations and runs; this test checks it with a fresh number.
