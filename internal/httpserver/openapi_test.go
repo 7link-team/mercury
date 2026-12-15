@@ -51,7 +51,6 @@ type lintOperation struct {
 	Tags        []string                   `json:"tags"`
 	Parameters  []map[string]any           `json:"parameters"`
 	Samples     []map[string]any           `json:"x-codeSamples"`
-	Deprecated  bool                       `json:"deprecated"`
 	Security    []map[string]any           `json:"security"`
 	Responses   map[string]json.RawMessage `json:"responses"`
 }
@@ -105,9 +104,6 @@ func TestOpenAPIConventions(t *testing.T) {
 				t.Errorf("operationId %q used by %s and %s", operation.OperationID, other, where)
 			}
 			seen[operation.OperationID] = where
-			if (operation.OperationID == "reportAliyunSMS" || operation.OperationID == "reportOneWaySMS") && !operation.Deprecated {
-				t.Errorf("%s: legacy SMS callback must be marked deprecated", where)
-			}
 			if len(operation.Tags) != 1 || !described[operation.Tags[0]] {
 				t.Errorf("%s: tags %v, want exactly one listed tag", where, operation.Tags)
 			}
@@ -142,7 +138,7 @@ func TestOpenAPIConventions(t *testing.T) {
 	if !slices.Contains(document.Components.Schemas["SetupRequest"].Required, "code") {
 		t.Errorf("SetupRequest.code is not required: %v", document.Components.Schemas["SetupRequest"].Required)
 	}
-	for _, id := range []string{"openPlatformSession", "revokePlatformIdentity", "openGuestSession", "reportAliyunSMS", "reportOneWaySMS"} {
+	for _, id := range []string{"openPlatformSession", "revokePlatformIdentity", "openGuestSession"} {
 		if seen[id] == "" {
 			t.Errorf("operation %s is missing", id)
 		}

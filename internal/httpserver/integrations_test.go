@@ -312,7 +312,7 @@ func TestIntegrationsMySQL(t *testing.T) {
 	check("GET", saved.ReportPath+"?mtid=1&status=1", "", "", 200, nil)
 	check("GET", reportPrefix+strings.Repeat("x", 43)+"?mtid=1&status=1", "", "", 404, nil)
 	check("POST", saved.ReportPath, "", `[]`, 404, nil)
-	check("GET", "/v1/notification-callbacks/onewaysms/"+callbackKey+"?mtid=1&status=1", "", "", 200, nil)
+	check("GET", "/v1/notification-callbacks/onewaysms/"+callbackKey+"?mtid=1&status=1", "", "", 404, nil)
 
 	// The editor queues; the worker replica sends with the console provider.
 	org := map[string]any{"id": tenant}

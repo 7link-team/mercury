@@ -246,10 +246,10 @@ func TestNotificationChannelsMySQL(t *testing.T) {
 	if record.Provider != "oneway" || record.Region != "60" || record.EndpointHint != "1111" || record.Segments != 1 {
 		t.Fatalf("sms record %+v", record)
 	}
-	if response := call("GET", "/v1/notification-callbacks/onewaysms/wrong?mtid=oneway-1&status=1", "", "", "", nil); response.Code != 404 {
+	if response := call("GET", "/v1/notification-callbacks/sms/oneway/wrong?mtid=oneway-1&status=1", "", "", "", nil); response.Code != 404 {
 		t.Fatalf("wrong callback key: %d", response.Code)
 	}
-	if response := call("GET", "/v1/notification-callbacks/onewaysms/"+smsKey+"?mtid="+oneway.id(1)+"&status=1", "", "", "", nil); response.Code != 200 {
+	if response := call("GET", "/v1/notification-callbacks/sms/oneway/"+smsKey+"?mtid="+oneway.id(1)+"&status=1", "", "", "", nil); response.Code != 200 {
 		t.Fatalf("oneway report: %d %s", response.Code, response.Body)
 	}
 	waitDelivery("channel=sms&notification="+otp.ID.String(), "delivered")
@@ -573,7 +573,8 @@ func TestSMSProviderReportsMySQL(t *testing.T) {
 		t.Fatalf("aliyun reply %+v", reply)
 	}
 	wait(map[string]string{"oneway-a": "accepted", "oneway-b": "delivered", "aliyun-cn": "rejected"})
-	// The v2.1.0 URL with the shared key still applies reports, across providers.
-	check("GET", "/v1/notification-callbacks/onewaysms/"+shared+"?mtid="+mtid+"&status=1", "", "", 200, nil)
-	wait(map[string]string{"oneway-a": "delivered", "oneway-b": "delivered", "aliyun-cn": "rejected"})
+	// Both retired paths return 404 even with a formerly valid shared key.
+	check("GET", "/v1/notification-callbacks/onewaysms/"+shared+"?mtid="+mtid+"&status=1", "", "", 404, nil)
+	check("POST", "/v1/notification-callbacks/aliyun/"+shared, "", "[]", 404, nil)
+	wait(map[string]string{"oneway-a": "accepted", "oneway-b": "delivered", "aliyun-cn": "rejected"})
 }
